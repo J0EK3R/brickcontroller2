@@ -960,4 +960,13 @@
   <data name="Input" xml:space="preserve">
     <value>Eingabe</value>
   </data>
+  <data name="UsbStick" xml:space="preserve">
+    <value>USB-Stick</value>
+  </data>
+  <data name="UsbAdvertiser" xml:space="preserve">
+    <value>USB-Advertiser</value>
+  </data>
+  <data name="UsbGatt" xml:space="preserve">
+    <value>Bluetooth-LE-Geräte (GATT)</value>
+  </data>
 </root>
