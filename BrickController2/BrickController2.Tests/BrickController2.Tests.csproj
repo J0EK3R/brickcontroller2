@@ -9,6 +9,7 @@
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Moq" />
+    <PackageReference Include="MQTTnet.Server" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
@@ -17,6 +18,7 @@
     <ProjectReference Include="..\BrickController2.Tools\BrickController2.Tools.csproj" />
     <ProjectReference Include="..\BrickController2\BrickController2.csproj" />
     <ProjectReference Include="..\BrickController2.McpServer\BrickController2.McpServer.csproj" />
+    <ProjectReference Include="..\BrickController2.Mqtt\BrickController2.Mqtt.csproj" />
   </ItemGroup>
 
   <ItemGroup>
