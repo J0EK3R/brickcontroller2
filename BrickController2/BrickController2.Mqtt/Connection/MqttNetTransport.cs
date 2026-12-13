@@ -141,6 +141,8 @@ public sealed class MqttNetTransport : IMqttTransport, IDisposable
     }
 
     // MQTTnet 5 reports a refused connection as MqttConnectingFailedException that carries the result code only in its text.
+    // Pinned to MQTTnet 5.2.0.1603 (exception text only; no result code is exposed). Re-check when upgrading:
+    // the integration test Credentials_AreAcceptedOrRejectedByTheBroker guards it.
     private static bool IsAuthorizationFailure(MqttConnectingFailedException ex)
         => ex.Message.Contains(nameof(MqttClientConnectResultCode.BadUserNameOrPassword), StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains(nameof(MqttClientConnectResultCode.NotAuthorized), StringComparison.OrdinalIgnoreCase);
