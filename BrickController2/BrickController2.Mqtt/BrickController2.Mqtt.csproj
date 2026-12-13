@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Bolt-on MQTT client. Plain net10.0 like the core project, so the three platform heads and the Linux unit tests
+    can all reference it. Registered through one Autofac module (DI/MqttModule.cs).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>BrickController2.Mqtt</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Client only; the broker (MQTTnet.Server) is referenced by the test project and never shipped. -->
+    <PackageReference Include="MQTTnet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BrickController2\BrickController2.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrickController2.Tests" />
+  </ItemGroup>
+
+</Project>
