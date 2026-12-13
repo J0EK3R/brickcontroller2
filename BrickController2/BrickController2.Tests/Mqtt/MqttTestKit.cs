@@ -388,8 +388,8 @@ public sealed class ClientRig : IDisposable
         var manager = new Mock<IDeviceManager>();
         manager.SetupGet(m => m.Devices).Returns(Devices);
 
-        Status = new BrickController2.Mqtt.Publishing.StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), Clock);
-        DevicePublisher = new BrickController2.Mqtt.Publishing.DevicePublisher(manager.Object, Queue, Topics);
+        Status = new BrickController2.Mqtt.Publishing.StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), Clock, []);
+        DevicePublisher = new BrickController2.Mqtt.Publishing.DevicePublisher(manager.Object, Queue, Topics, Preferences);
         Log = new BrickController2.Mqtt.Publishing.MqttLogPipeline(Queue, Topics, Settings, Clock);
         Service = new MqttClientService(Settings, Secrets, Transport, Queue, Topics, [Status, DevicePublisher, Log], Clock, () => 0.5);
     }
@@ -397,6 +397,7 @@ public sealed class ClientRig : IDisposable
     public FakeClock Clock { get; } = new();
     public FakeTransport Transport { get; } = new();
     public MemorySecretStore Secrets { get; } = new();
+    public MemoryPreferences Preferences { get; } = new();
     public MqttSettings Settings { get; } = new(new MemoryPreferences(), new FakeMqttEnvironment());
     public OutgoingQueue Queue { get; } = new();
     public BrickController2.Mqtt.Publishing.MqttTopics Topics { get; } = new();

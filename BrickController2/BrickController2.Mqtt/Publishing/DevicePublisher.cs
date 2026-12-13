@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Linq;
 using BrickController2.DeviceManagement;
 using BrickController2.Mqtt.Connection;
+using BrickController2.UI.Services.Preferences;
 
 namespace BrickController2.Mqtt.Publishing;
 
@@ -13,15 +14,21 @@ namespace BrickController2.Mqtt.Publishing;
 /// Observes <see cref="IDeviceManager.Devices"/> and each <see cref="Device"/> and queues the retained topics of the contract.
 /// Event handlers only format the payload and enqueue it (never block, never touch the network). A payload is queued only
 /// when it differs from the last one sent for the topic; a snapshot (after a reconnect) sends everything again.
+/// The topic ids that were published for the current prefix are stored in the preferences: a device that was removed
+/// while the broker was unreachable (or MQTT was off) gets its retained topics cleared by the next snapshot.
 /// </summary>
 public sealed class DevicePublisher : IMqttFeature
 {
+    private const string PreferencesSection = "Mqtt";
+
     private readonly IDeviceManager _deviceManager;
     private readonly IMqttOutbox _outbox;
     private readonly MqttTopics _topics;
+    private readonly IPreferencesService _preferences;
     private readonly object _lock = new();
     private readonly Dictionary<string, string> _lastPayloads = [];
     private readonly List<Device> _observed = [];
+    private readonly HashSet<string> _published = [];
     private bool _running;
 
     /// <summary>
@@ -30,11 +37,13 @@ public sealed class DevicePublisher : IMqttFeature
     /// <param name="deviceManager">The device manager to observe.</param>
     /// <param name="outbox">Where messages are queued.</param>
     /// <param name="topics">Topic builder.</param>
-    public DevicePublisher(IDeviceManager deviceManager, IMqttOutbox outbox, MqttTopics topics)
+    /// <param name="preferences">Storage of the topic ids that were published (section "Mqtt").</param>
+    public DevicePublisher(IDeviceManager deviceManager, IMqttOutbox outbox, MqttTopics topics, IPreferencesService preferences)
     {
         _deviceManager = deviceManager;
         _outbox = outbox;
         _topics = topics;
+        _preferences = preferences;
     }
 
     /// <inheritdoc />
@@ -43,6 +52,7 @@ public sealed class DevicePublisher : IMqttFeature
         lock (_lock)
         {
             _running = true;
+            LoadPublished();
             _deviceManager.Devices.CollectionChanged += OnDevicesChanged;
             foreach (var device in CurrentDevices())
             {
@@ -65,6 +75,7 @@ public sealed class DevicePublisher : IMqttFeature
 
             _observed.Clear();
             _lastPayloads.Clear();
+            _published.Clear();
         }
     }
 
@@ -75,6 +86,7 @@ public sealed class DevicePublisher : IMqttFeature
         {
             // Forget what was sent: the broker may have lost its retained data or the client was away.
             _lastPayloads.Clear();
+            ClearVanishedDevices();
             PublishDeviceList();
             foreach (var device in _observed)
             {
@@ -106,6 +118,10 @@ public sealed class DevicePublisher : IMqttFeature
                 Attach(added);
                 PublishAllTopics(added);
             }
+
+            // Removed ids stay in the stored set until the next snapshot: the clearing messages above are lost
+            // when the connection is down, the snapshot repeats them.
+            RememberObserved();
 
             PublishDeviceList();
         }
@@ -172,10 +188,55 @@ public sealed class DevicePublisher : IMqttFeature
     private void PublishInfo(Device device)
         => Publish(_topics.DeviceInfo(MqttTopics.ToTopicId(device.Id)), MqttPayloads.DeviceInfo(device));
 
-    // A removed device leaves no stale retained data: empty retained payloads delete the topics at the broker.
-    private void ClearTopics(Device device)
+    private string PublishedKey => $"PublishedDevices:{_topics.Prefix}";
+
+    // Reads the stored topic ids of the current prefix. Caller holds the lock.
+    private void LoadPublished()
     {
-        var tid = MqttTopics.ToTopicId(device.Id);
+        _published.Clear();
+        foreach (var tid in _preferences.Get(PublishedKey, string.Empty, PreferencesSection).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            _published.Add(tid);
+        }
+    }
+
+    private void SavePublished()
+        => _preferences.Set(PublishedKey, string.Join('\n', _published.Order(StringComparer.Ordinal)), PreferencesSection);
+
+    // Adds the ids of all observed devices to the stored set (written only when it changed). Caller holds the lock.
+    private void RememberObserved()
+    {
+        var before = _published.Count;
+        _published.UnionWith(_observed.Select(d => MqttTopics.ToTopicId(d.Id)));
+        if (_published.Count != before)
+        {
+            SavePublished();
+        }
+    }
+
+    // Snapshot after a (re)connect: ids that were published earlier but belong to no current device lose their retained
+    // topics (the device was removed while the clearing message could not be sent); then the stored set equals the current one.
+    private void ClearVanishedDevices()
+    {
+        var current = _observed.Select(d => MqttTopics.ToTopicId(d.Id)).ToHashSet();
+        foreach (var vanished in _published.Where(tid => !current.Contains(tid)).ToList())
+        {
+            ClearTopics(vanished);
+        }
+
+        if (!_published.SetEquals(current))
+        {
+            _published.Clear();
+            _published.UnionWith(current);
+            SavePublished();
+        }
+    }
+
+    // A removed device leaves no stale retained data: empty retained payloads delete the topics at the broker.
+    private void ClearTopics(Device device) => ClearTopics(MqttTopics.ToTopicId(device.Id));
+
+    private void ClearTopics(string tid)
+    {
         foreach (var topic in new[] { _topics.DeviceState(tid), _topics.DeviceBattery(tid), _topics.DeviceInfo(tid) })
         {
             _lastPayloads.Remove(topic);
