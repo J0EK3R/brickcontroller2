@@ -111,6 +111,17 @@ namespace BrickController2.DeviceManagement
 
         public abstract void SetOutput(int channel, float value);
 
+        /// <summary>
+        /// Sets the output like <see cref="SetOutput"/> and then informs the registered <see cref="IDeviceOutputObserver"/>s.
+        /// Used for values that come from the playback of creations. If <see cref="SetOutput"/> throws, nothing is published.
+        /// The published value is the requested one, not the value the device may have quantised it to.
+        /// </summary>
+        public void ApplyOutput(int channel, float value)
+        {
+            SetOutput(channel, value);
+            DeviceOutputObservers.Publish(this, channel, value);
+        }
+
         public virtual bool CanSetOutputLevel => false;
         public virtual void SetOutputLevel(int value) { }
 
