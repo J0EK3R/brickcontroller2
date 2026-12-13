@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using BrickController2.DeviceManagement;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Publishing;
 using FluentAssertions;
 using Xunit;
 
@@ -191,6 +192,89 @@ public class MqttDevicePublisherTests
         var json = JsonDocument.Parse(info.Payload).RootElement;
         json.GetProperty("clientId").GetString().Should().Be(rig.Settings.ClientId);
         json.GetProperty("features").GetProperty("log").GetBoolean().Should().BeTrue();
+    }
+
+    private const string StoreKey = "PublishedDevices:bc2/test";
+    private const string GonePrefix = "bc2/test/device/sbrick_112233445566/";
+
+    [Fact]
+    public void StoredIdOfAnAbsentDevice_IsClearedAtTheSnapshot()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.Preferences.Set(StoreKey, "sbrick_112233445566", "Mqtt");
+        rig.DevicePublisher.Start();
+
+        rig.DevicePublisher.PublishSnapshot();
+
+        var cleared = take().Where(m => m.Topic.StartsWith(GonePrefix)).ToList();
+        cleared.Select(m => m.Topic).Should().BeEquivalentTo(GonePrefix + "state", GonePrefix + "battery", GonePrefix + "info");
+        cleared.Should().OnlyContain(m => m.Payload == string.Empty && m.Retain && m.QosLevel == 1);
+        rig.Preferences.Get(StoreKey, string.Empty, "Mqtt").Should().Be("mk6_aabbccddeeff");
+    }
+
+    [Fact]
+    public void DeviceRemovedWhileTheSessionWasOff_IsClearedAfterTheNextStart()
+    {
+        var gone = new TestDevice("11:22:33:44:55:66", type: DeviceType.SBrick);
+        var (rig, _, take) = Create(Crane(), gone);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+        rig.DevicePublisher.Stop();
+
+        rig.Devices.Remove(gone); // nobody listens: no clearing message exists
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+
+        take().Where(m => m.Topic.StartsWith(GonePrefix)).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty);
+    }
+
+    [Fact]
+    public void RemovalWithADownConnection_IsRepeatedBySnapshotAfterTheQueueWasCleared()
+    {
+        var gone = new TestDevice("11:22:33:44:55:66", type: DeviceType.SBrick);
+        var (rig, _, take) = Create(Crane(), gone);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        rig.Devices.Remove(gone);
+        rig.Queue.Clear(); // what a (re)connect does with messages queued while the connection was down
+        rig.DevicePublisher.PublishSnapshot();
+
+        take().Where(m => m.Topic.StartsWith(GonePrefix)).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void PresentDevices_ProduceNoClears_AndTheStoredSetSurvivesANewPublisher()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take().Should().OnlyContain(m => m.Payload != string.Empty || m.Topic.EndsWith("/battery"));
+        rig.Preferences.Get(StoreKey, string.Empty, "Mqtt").Should().Be("mk6_aabbccddeeff");
+
+        // a second instance (app restart) with an empty device list clears what the first one had published
+        var manager = new Moq.Mock<IDeviceManager>();
+        manager.SetupGet(m => m.Devices).Returns(new System.Collections.ObjectModel.ObservableCollection<Device>());
+        var second = new DevicePublisher(manager.Object, rig.Queue, rig.Topics, rig.Preferences);
+        second.Start();
+        second.PublishSnapshot();
+
+        take().Where(m => m.Topic.StartsWith(Prefix)).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty);
+    }
+
+    [Fact]
+    public void AddedDevice_IsStored_WithoutAnotherSnapshot()
+    {
+        var (rig, _, take) = Create();
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        rig.Devices.Add(Crane());
+
+        rig.Preferences.Get(StoreKey, string.Empty, "Mqtt").Should().Be("mk6_aabbccddeeff");
     }
 
     [Fact]
