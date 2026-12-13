@@ -1,6 +1,7 @@
 // The MQTT client: lifecycle, connection loop with backoff, snapshot publishing and the single sender.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
@@ -114,14 +115,21 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
     }
 
     /// <summary>
-    /// Ends the session (publishing <c>offline</c> best effort).
+    /// Ends the session (publishing <c>offline</c> best effort). Blocks the caller for at most about
+    /// <see cref="OfflineTimeout"/> (1 s) in total, the budget is shared by waiting for the gate and the stop.
     /// </summary>
     public void Dispose()
     {
         try
         {
-            _gate.Wait(TimeSpan.FromSeconds(3));
-            StopSessionAsync().Wait(TimeSpan.FromSeconds(3));
+            var watch = Stopwatch.StartNew();
+            if (!_gate.Wait(OfflineTimeout))
+            {
+                return;
+            }
+
+            var left = OfflineTimeout - watch.Elapsed;
+            StopSessionAsync().Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero);
         }
         catch (Exception)
         {
@@ -244,7 +252,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
 
             _queue.SetConnected(false);
             await DisconnectQuietlyAsync().ConfigureAwait(false);
-            if (_status.State != MqttState.Reconnecting)
+            if (Status.State != MqttState.Reconnecting)
             {
                 SetStatus(new MqttStatus(MqttState.Reconnecting));
             }
@@ -264,7 +272,17 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
     private async Task ConnectAndSendAsync(MqttConnectOptions options, ReconnectBackoff backoff, CancellationToken stop)
     {
         using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        void OnDisconnected(object? sender, EventArgs e) => lost.Cancel();
+        void OnDisconnected(object? sender, EventArgs e)
+        {
+            try
+            {
+                lost.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // an event that was already in flight when this connection ended: nothing left to cancel
+            }
+        }
         _transport.Disconnected += OnDisconnected;
         try
         {
