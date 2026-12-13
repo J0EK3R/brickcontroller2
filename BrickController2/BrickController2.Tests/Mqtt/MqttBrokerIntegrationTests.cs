@@ -54,7 +54,7 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
     // The client under test: real transport, real clock, devices and log features like the module wires them.
     private sealed class LiveClient : IDisposable
     {
-        public LiveClient(int port, ObservableCollectionHost devices, string? user = null, string? password = null)
+        public LiveClient(int port, ObservableCollectionHost devices, string? user = null, string? password = null, MemoryPreferences? published = null)
         {
             Settings = new MqttSettings(new MemoryPreferences(), new FakeMqttEnvironment())
             {
@@ -70,7 +70,7 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
             Transport = new MqttNetTransport();
             Service = new MqttClientService(
                 Settings, Secrets, Transport, Queue, Topics,
-                [new StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), time), new DevicePublisher(devices.Manager, Queue, Topics), Log],
+                [new StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), time, []), new DevicePublisher(devices.Manager, Queue, Topics, published ?? new MemoryPreferences()), Log],
                 time, () => 0.5);
         }
 
@@ -136,6 +136,28 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
         received.Single(m => m.Topic == "bc2/it/status").Should().Be(new MqttReceived("bc2/it/status", "online", true));
         received.Select(m => m.Topic).Should().Contain(["bc2/it/info", "bc2/it/devices", "bc2/it/device/mk6_aabbccddeeff/state"]);
         received.Should().OnlyContain(m => m.Retain);
+    }
+
+    [Fact]
+    public async Task RetainedTopicsOfADeviceRemovedWhileOffline_AreGoneForALateSubscriber()
+    {
+        var published = new MemoryPreferences(); // survives the "app restart" between the two clients
+        using (var first = new LiveClient(_broker.Port, new ObservableCollectionHost(Crane()), published: published))
+        {
+            await first.Service.RestartAsync();
+            await Wait.UntilAsync(() => _seen.Any(m => m.Topic.EndsWith("/battery")), "device topics published");
+        }
+
+        // the device was removed while the app was closed; the second start sees an empty device list
+        using var second = new LiveClient(_broker.Port, new ObservableCollectionHost(), published: published);
+        await second.Service.RestartAsync();
+        await Wait.UntilAsync(() => second.Service.Status.State == MqttState.Connected, "connected");
+        await Wait.UntilAsync(() => _seen.Count(m => m.Topic.EndsWith("/state") && m.Payload.Length == 0) >= 1, "clearing message arrived");
+
+        var (watcher, received) = await SubscribeAsync(_broker.Port, "bc2/it/device/#");
+        using var _ = watcher;
+        await Task.Delay(300); // retained messages would arrive right after the subscription
+        received.Should().BeEmpty();
     }
 
     [Fact]
