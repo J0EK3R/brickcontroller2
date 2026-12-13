@@ -35,7 +35,7 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Location access is required to use SBrick, BuWizz or Powered-Up devices.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>The optional MCP diagnostics server accepts connections from your local network.</string>
+	<string>The optional MCP diagnostics server and MQTT client use your local network.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera is required in order to import a creation via QR code from another application.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
