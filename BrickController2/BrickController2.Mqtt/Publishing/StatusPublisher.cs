@@ -1,0 +1,57 @@
+// Publishes the application info topic (the status topic itself is handled by the client service).
+using System;
+using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Settings;
+
+namespace BrickController2.Mqtt.Publishing;
+
+/// <summary>
+/// Publishes <c>P/info</c> (retained JSON) after every (re)connect.
+/// </summary>
+public sealed class StatusPublisher : IMqttFeature
+{
+    private readonly IMqttOutbox _outbox;
+    private readonly MqttTopics _topics;
+    private readonly IMqttSettings _settings;
+    private readonly IMqttEnvironment _environment;
+    private readonly TimeProvider _time;
+    private DateTimeOffset _started;
+
+    /// <summary>
+    /// Creates the publisher.
+    /// </summary>
+    /// <param name="outbox">Where messages are queued.</param>
+    /// <param name="topics">Topic builder.</param>
+    /// <param name="settings">Source of client id and log level.</param>
+    /// <param name="environment">Source of version and platform.</param>
+    /// <param name="time">Clock.</param>
+    public StatusPublisher(IMqttOutbox outbox, MqttTopics topics, IMqttSettings settings, IMqttEnvironment environment, TimeProvider time)
+    {
+        _outbox = outbox;
+        _topics = topics;
+        _settings = settings;
+        _environment = environment;
+        _time = time;
+    }
+
+    /// <inheritdoc />
+    public void Start() => _started = _time.GetUtcNow();
+
+    /// <inheritdoc />
+    public void Stop()
+    {
+        // nothing to detach
+    }
+
+    /// <inheritdoc />
+    public void PublishSnapshot()
+    {
+        var payload = MqttPayloads.AppInfo(
+            _environment.Version,
+            _environment.Platform,
+            _settings.ClientId,
+            _started,
+            _settings.LogLevel != MqttLogLevelSetting.Off);
+        _outbox.Enqueue(new MqttOutgoing(_topics.Info, payload, 1, true));
+    }
+}

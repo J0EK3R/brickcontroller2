@@ -1,0 +1,53 @@
+// Settings row "MQTT topic prefix": validated, default bc2/<device name>.
+using System;
+using System.Threading.Tasks;
+using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Publishing;
+using BrickController2.UI.Services.Dialog;
+using BrickController2.UI.Services.Translation;
+
+namespace BrickController2.Mqtt.Settings;
+
+/// <summary>
+/// Topic prefix row. An empty text restores the default prefix.
+/// </summary>
+public sealed class MqttPrefixSettingsItem : MqttTextSettingsItemBase
+{
+    private readonly IMqttSettings _settings;
+
+    /// <summary>
+    /// Creates the row.
+    /// </summary>
+    /// <param name="settings">The settings.</param>
+    /// <param name="client">The client service.</param>
+    /// <param name="dialogService">Shows the input dialog.</param>
+    /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="dispatch">Runs an action on the UI thread.</param>
+    public MqttPrefixSettingsItem(IMqttSettings settings, IMqttClientService client, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
+        : base(client, dialogService, translationService, dispatch)
+    {
+        _settings = settings;
+    }
+
+    /// <inheritdoc />
+    public override string TitleKey => "MQTT topic prefix";
+
+    /// <inheritdoc />
+    public override int Order => 350;
+
+    /// <inheritdoc />
+    public override string Value => _settings.TopicPrefix;
+
+    /// <inheritdoc />
+    protected override string CurrentText => _settings.TopicPrefix;
+
+    /// <inheritdoc />
+    protected override bool IsValid(string text) => text.Trim().Length == 0 || MqttTopics.IsValidPrefix(text);
+
+    /// <inheritdoc />
+    protected override Task StoreAsync(string text)
+    {
+        _settings.TopicPrefix = text;
+        return Task.CompletedTask;
+    }
+}
