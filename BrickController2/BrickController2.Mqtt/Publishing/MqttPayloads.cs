@@ -69,7 +69,14 @@ public static class MqttPayloads
     /// <param name="clientId">MQTT client id.</param>
     /// <param name="started">Start time of the MQTT session.</param>
     /// <param name="logEnabled">Whether log lines are published.</param>
-    public static string AppInfo(string version, string platform, string clientId, DateTimeOffset started, bool logEnabled)
+    /// <param name="flags">Feature flags of other blocks by name; <c>values</c> and <c>control</c> override their default false.</param>
+    public static string AppInfo(
+        string version,
+        string platform,
+        string clientId,
+        DateTimeOffset started,
+        bool logEnabled,
+        System.Collections.Generic.IReadOnlyDictionary<string, bool>? flags = null)
         => Json(w =>
         {
             w.WriteNumber("payloadVersion", PayloadVersion);
@@ -80,10 +87,14 @@ public static class MqttPayloads
             w.WriteString("started", Timestamp(started));
             w.WriteStartObject("features");
             w.WriteBoolean("log", logEnabled);
-            w.WriteBoolean("values", false);
-            w.WriteBoolean("control", false);
+            w.WriteBoolean("values", Flag(flags, "values"));
+            w.WriteBoolean("control", Flag(flags, "control"));
             w.WriteEndObject();
         });
+
+    // State of a named feature flag; false when the flag is not registered.
+    private static bool Flag(System.Collections.Generic.IReadOnlyDictionary<string, bool>? flags, string name)
+        => flags is not null && flags.TryGetValue(name, out var enabled) && enabled;
 
     /// <summary>
     /// Payload of the device list topic.
