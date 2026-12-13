@@ -1,0 +1,147 @@
+// IMqttTransport over the MQTTnet client library. The only file that knows MQTTnet types (API names of v5).
+using System;
+using System.Buffers;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using MQTTnet;
+using MQTTnet.Adapter;
+using MQTTnet.Exceptions;
+using MQTTnet.Formatter;
+using MQTTnet.Protocol;
+
+namespace BrickController2.Mqtt.Connection;
+
+/// <summary>
+/// Adapter of <see cref="IMqttClient"/> (MQTT 3.1.1, clean session). One instance holds one reusable client.
+/// MQTTnet's own event logger is deliberately not subscribed: forwarding it could create a log feedback loop.
+/// </summary>
+public sealed class MqttNetTransport : IMqttTransport, IDisposable
+{
+    private readonly IMqttClient _client;
+
+    /// <summary>
+    /// Creates the transport.
+    /// </summary>
+    public MqttNetTransport()
+    {
+        _client = new MqttClientFactory().CreateMqttClient();
+        _client.DisconnectedAsync += _ =>
+        {
+            Disconnected?.Invoke(this, EventArgs.Empty);
+            return Task.CompletedTask;
+        };
+        _client.ApplicationMessageReceivedAsync += args =>
+        {
+            var payload = Encoding.UTF8.GetString(args.ApplicationMessage.Payload.ToArray());
+            MessageReceived?.Invoke(this, new MqttReceived(args.ApplicationMessage.Topic, payload, args.ApplicationMessage.Retain));
+            return Task.CompletedTask;
+        };
+    }
+
+    /// <inheritdoc />
+    public event EventHandler? Disconnected;
+
+    /// <inheritdoc />
+    public event EventHandler<MqttReceived>? MessageReceived;
+
+    /// <inheritdoc />
+    public bool IsConnected => _client.IsConnected;
+
+    /// <inheritdoc />
+    public async Task ConnectAsync(MqttConnectOptions options, CancellationToken token)
+    {
+        try
+        {
+            var result = await _client.ConnectAsync(BuildOptions(options), token).ConfigureAwait(false);
+            if (result.ResultCode is MqttClientConnectResultCode.BadUserNameOrPassword or MqttClientConnectResultCode.NotAuthorized)
+            {
+                throw new MqttAuthorizationException("not authorised");
+            }
+
+            if (result.ResultCode != MqttClientConnectResultCode.Success)
+            {
+                throw new InvalidOperationException($"broker refused the connection ({result.ResultCode})");
+            }
+        }
+        catch (MqttConnectingFailedException ex) when (IsAuthorizationFailure(ex))
+        {
+            throw new MqttAuthorizationException("not authorised");
+        }
+    }
+
+    /// <inheritdoc />
+    public Task DisconnectAsync(CancellationToken token)
+        => _client.IsConnected ? _client.DisconnectAsync(new MqttClientDisconnectOptions(), token) : Task.CompletedTask;
+
+    /// <inheritdoc />
+    public async Task PublishAsync(MqttOutgoing message, CancellationToken token)
+    {
+        var builder = new MqttApplicationMessageBuilder()
+            .WithTopic(message.Topic)
+            .WithPayload(Encoding.UTF8.GetBytes(message.Payload))
+            .WithQualityOfServiceLevel((MqttQualityOfServiceLevel)message.QosLevel)
+            .WithRetainFlag(message.Retain);
+        await _client.PublishAsync(builder.Build(), token).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task SubscribeAsync(string filter, int qos, CancellationToken token)
+    {
+        var options = new MqttClientSubscribeOptionsBuilder()
+            .WithTopicFilter(filter, (MqttQualityOfServiceLevel)qos)
+            .Build();
+        await _client.SubscribeAsync(options, token).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _client.Dispose();
+
+    // Maps the settings-level options to the MQTTnet builder (the single place where WS/TLS/will are configured).
+    private static MqttClientOptions BuildOptions(MqttConnectOptions options)
+    {
+        var builder = new MqttClientOptionsBuilder()
+            .WithClientId(options.ClientId)
+            .WithProtocolVersion(MqttProtocolVersion.V311)
+            .WithCleanSession()
+            .WithKeepAlivePeriod(options.KeepAlive)
+            .WithWillTopic(options.WillTopic)
+            .WithWillPayload(Encoding.UTF8.GetBytes(options.WillPayload))
+            .WithWillQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+            .WithWillRetain(true);
+
+        if (options.Address.IsWebSocket)
+        {
+            builder.WithWebSocketServer(ws => ws.WithUri(options.Address.Uri!));
+        }
+        else
+        {
+            builder.WithTcpServer(options.Address.Host, options.Address.Port);
+        }
+
+        if (options.User is not null)
+        {
+            builder.WithCredentials(options.User, options.Password ?? string.Empty);
+        }
+
+        if (options.UseTls)
+        {
+            builder.WithTlsOptions(tls =>
+            {
+                tls.UseTls();
+                if (options.AcceptAnyCertificate)
+                {
+                    // Explicit user choice for self-signed brokers; labelled as such in the settings row.
+                    tls.WithCertificateValidationHandler(_ => true);
+                }
+            });
+        }
+
+        return builder.Build();
+    }
+
+    // MQTTnet 5 reports a refused connection as MqttConnectingFailedException that carries the result code only in its text.
+    private static bool IsAuthorizationFailure(MqttConnectingFailedException ex)
+        => ex.Message.Contains(nameof(MqttClientConnectResultCode.BadUserNameOrPassword), StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains(nameof(MqttClientConnectResultCode.NotAuthorized), StringComparison.OrdinalIgnoreCase);
+}
