@@ -178,6 +178,32 @@ run "$UPD" --all; ok "update --all exits 0" rc_is 0
 ok "a rebased exactly once" [ "$(grep -c 'rebasing featureblock/a ' <<<"$OUT")" = 1 ]
 ok "wip/m and b on new upstream" all_on_top wip/m featureblock/b
 
+echo "# 8: several needs (base + companions)"
+new_sandbox
+block featureblock/d featureblock/a D.txt $'d1\n' "block d"; git -C "$F" checkout -q --detach
+C="$SB/fork.meta/channels"
+printf 'featureblock/a\nfeatureblock/b\nfeatureblock/d featureblock/a,featureblock/b\n' >"$C/main.conf"
+up_commit up1.txt $'u\n' "upstream 2"
+run "$UPD" main; ok "update exits 0" rc_is 0
+ok "all blocks on new upstream" all_on_top featureblock/a featureblock/b featureblock/d
+ok "d sits on the new a" git -C "$F" merge-base --is-ancestor featureblock/a featureblock/d
+ok "d has exactly its own commit" [ "$(git -C "$F" rev-list --count featureblock/a..featureblock/d)" = 1 ]
+ok "d is not based on b" bash -c "! git -C '$F' merge-base --is-ancestor featureblock/b featureblock/d"
+ok "b rebased exactly once" [ "$(grep -c 'rebasing featureblock/b ' <<<"$OUT")" = 1 ]
+run "$REB" main --no-fetch; ok "rebuild exits 0" rc_is 0
+ok "order: a, b, d, workflows" [ "$(subjects "$UP..main")" = "block a|block b|block d|workflows" ]
+printf 'featureblock/a\nfeatureblock/d featureblock/a,featureblock/z\nfeatureblock/z\n' >"$C/main.conf"
+git -C "$F" branch featureblock/z "$UP"
+run "$REB" main --no-fetch; ok "companion listed later: exit 1" rc_is 1; ok "reason shown" has "must be listed EARLIER"
+printf 'featureblock/a\nfeatureblock/d featureblock/a,featureblock/a\n' >"$C/main.conf"
+run "$REB" main --no-fetch; ok "duplicate need: exit 1" rc_is 1
+printf 'featureblock/a\nfeatureblock/d featureblock/a,featureblock/nope\n' >"$C/main.conf"
+run "$REB" main --no-fetch; ok "unknown need: exit 1" rc_is 1
+printf 'featureblock/a\nfeatureblock/b\nfeatureblock/d featureblock/a, featureblock/b\n' >"$C/main.conf"
+run "$REB" main --no-fetch; ok "space in needs: exit 1" rc_is 1; ok "hint shown" has "without spaces"
+printf 'featureblock/a\nfeatureblock/d -,featureblock/a\n' >"$C/main.conf"
+run "$REB" main --no-fetch; ok "dash in list: exit 1" rc_is 1
+
 echo
 if (( FAILS )); then echo "$FAILS FAILURE(S)"; exit 1; fi
 echo "ALL PASSED"

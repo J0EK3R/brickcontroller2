@@ -9,6 +9,8 @@
 #
 # Every block is rebased in manifest order: an independent block (needs `-`) onto
 # vicocz/default, a stacked block with `rebase --onto` onto its (already moved) dependency.
+# A block with several needs (comma separated) is stacked on the FIRST one only; the others are
+# companions that are moved in their own place.
 # wip/* and PR/vicocz/* branches listed in a channel are moved too.  Commits that are already
 # upstream (same patch-id) are dropped by git, so a block that landed upstream becomes empty.
 # Exit codes: 0 ok, 1 error, 2 conflict (resolve, then re-run), see README.md.
@@ -51,7 +53,8 @@ build_union() {
 
 # base_of_union <i>: base ref of union entry i.
 base_of_union() {
-  if [[ "${U_NEEDS[$1]}" == - ]]; then echo "$FB_UP"; else echo "refs/heads/${U_NEEDS[$1]}"; fi
+  local p; p="$(primary_need "${U_NEEDS[$1]}")"
+  if [[ "$p" == - ]]; then echo "$FB_UP"; else echo "refs/heads/$p"; fi
 }
 
 # print_status: how far behind its base every block is.
@@ -81,7 +84,7 @@ rebase_block() {
 
 # update_block <i>: move block i onto its base (see header).
 update_block() {
-  local i="$1" ref base wt old
+  local i="$1" ref base wt old need
   ref="${U_REFS[$i]}"; base="$(base_of_union "$i")"
   wt="$FB_WORK/rebase-${ref//\//_}"
   # a worktree left over from an earlier, interrupted run
@@ -104,9 +107,11 @@ update_block() {
   if [[ "${U_NEEDS[$i]}" == - ]]; then
     rebase_block "$wt" "$base" || conflict "$ref" "$wt"
   else
-    old="refs/featureblock-old/${U_NEEDS[$i]}"
+    # companions (further needs) are independent branches, moved at their own manifest position
+    need="$(primary_need "${U_NEEDS[$i]}")"
+    old="refs/featureblock-old/$need"
     g show-ref --verify --quiet "$old" \
-      || die "cannot rebase $ref: no saved old tip of ${U_NEEDS[$i]} ($old); rebase it manually with 'git rebase --onto ${U_NEEDS[$i]} <old tip> $ref'"
+      || die "cannot rebase $ref: no saved old tip of $need ($old); rebase it manually with 'git rebase --onto $need <old tip> $ref'"
     rebase_block "$wt" --onto "$base" "$old" || conflict "$ref" "$wt"
   fi
   g worktree remove --force "$wt"

@@ -6,6 +6,9 @@
 #   * A "channel" is a generated branch: `main`, or `releases/<name>` for every other channel.
 #   * A channel file `channels/<name>.conf` lists the blocks (branches) of the channel in
 #     cherry-pick order.  `featureblock/workflows` is appended implicitly and is always last.
+#   * A block may name several needs (comma separated, no spaces): the FIRST need is the base the
+#     block is stacked on, every further need is a "companion" (e.g. a hook branch) that must be
+#     listed earlier but is not part of the block's ancestry.
 #   * Nothing in this file (or in the scripts that use it) ever pushes.
 
 set -euo pipefail
@@ -92,6 +95,11 @@ _load_channel() {
       (( ${#words[@]} == 2 )) || die "$file: 'include' needs exactly one channel name"
       _load_channel "${words[1]}" "$stack"
     else
+      # the third word must be a check; anything else means the needs list contained a space
+      if [[ -n "${words[2]:-}" && "${words[2]}" != test && "${words[2]}" != none ]] \
+         || [[ "${words[1]:-}" == *, ]]; then
+        die "$file: needs must be separated by ',' without spaces (got '${words[*]:1}')"
+      fi
       REFS+=("${words[0]}")
       NEEDS+=("${words[1]:--}")
       CHECKS+=("${words[2]:-test}")
@@ -99,10 +107,17 @@ _load_channel() {
   done <"$file"
 }
 
+# primary_need <needs>: the base of a block = the first need, or `-` (upstream).
+primary_need() { echo "${1%%,*}"; }
+
+# needs_list <needs>: one need per line (nothing for `-`).
+needs_list() { [[ "$1" == - ]] || tr ',' '\n' <<<"$1"; }
+
 # read_manifest <channel>: resolve a channel into the global arrays REFS[] NEEDS[] CHECKS[]
 # (blocks in cherry-pick order, workflows appended last) and validate it.
 read_manifest() {
-  local channel="$1" i j ref needs found
+  local channel="$1" i j ref needs found need
+  local -a seen
   REFS=(); NEEDS=(); CHECKS=()
   _load_channel "$channel" ""
   for i in "${!REFS[@]}"; do
@@ -121,19 +136,29 @@ read_manifest() {
     for (( j = 0; j < i; j++ )); do
       [[ "${REFS[$j]}" != "$ref" ]] || die "$ref is listed twice in channel $channel"
     done
-    if [[ "$needs" != - ]]; then
+    # every need (first = base, others = companions) must be a distinct branch listed EARLIER
+    seen=()
+    while IFS= read -r need; do
+      [[ -n "$need" && "$need" != - ]] || die "$ref: empty or '-' entry in needs '$needs'"
+      [[ "$need" != "$ref" ]] || die "$ref needs itself"
+      for found in "${seen[@]+"${seen[@]}"}"; do
+        [[ "$found" != "$need" ]] || die "$ref lists need $need twice"
+      done
+      seen+=("$need")
       found=0
-      for (( j = 0; j < i; j++ )); do [[ "${REFS[$j]}" == "$needs" ]] && found=1; done
-      (( found )) || die "$ref needs $needs, which must be listed EARLIER in channel $channel"
-    fi
+      for (( j = 0; j < i; j++ )); do [[ "${REFS[$j]}" == "$need" ]] && found=1; done
+      (( found )) || die "$ref needs $need, which must be listed EARLIER in channel $channel"
+    done < <(needs_list "$needs")
   done
   branch_exists "$FB_WORKFLOWS" || die "branch $FB_WORKFLOWS does not exist"
   REFS+=("$FB_WORKFLOWS"); NEEDS+=(-); CHECKS+=(none)
 }
 
-# base_of <i>: the commit/ref block i is stacked on (upstream, or the block it needs).
+# base_of <i>: the commit/ref block i is stacked on (upstream, or its first need; companions
+# are not part of the ancestry).
 base_of() {
-  if [[ "${NEEDS[$1]}" == - ]]; then echo "$FB_UP"; else echo "refs/heads/${NEEDS[$1]}"; fi
+  local p; p="$(primary_need "${NEEDS[$1]}")"
+  if [[ "$p" == - ]]; then echo "$FB_UP"; else echo "refs/heads/$p"; fi
 }
 
 # fetch_upstream: update the local ref of vicocz/default by URL.

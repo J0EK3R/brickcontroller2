@@ -10,6 +10,8 @@
 # backup/<branch with / -> ->-<date> was created.  Fix problems in the block branch,
 # never on the channel branch.  Exit codes: 0 ok, 1 error, 2 cherry-pick conflict,
 # 3 failed check.  Never pushes.
+# A block with several needs (`base,companion,...`) is cherry-picked as base..block; its
+# companions (e.g. a hook branch) were picked earlier, so the check sees them in the worktree.
 
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -20,7 +22,7 @@ for arg in "$@"; do
     --all) ALL=1 ;;
     --no-fetch) FETCH=0 ;;
     --no-check) CHECK=0 ;;
-    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "unknown option $arg" ;;
     *) CHANNEL="$arg" ;;
   esac

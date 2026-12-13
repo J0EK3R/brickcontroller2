@@ -26,11 +26,15 @@ cherry-pick order, `#` starts a comment:
 <branch>   [<needs>]   [<check>]
 include <channel>          # inserts all entries of another channel here
 ```
-* `<needs>`: `-` (default, based on `vicocz/default`) or a branch listed EARLIER that the block is stacked on.
+* `<needs>`: `-` (default, based on `vicocz/default`) or one or more branches listed EARLIER, comma separated
+  without spaces (`featureblock/mqtt,PR/vicocz/output-observer`). The FIRST is the *base* (the block is stacked
+  on it: rebase onto it, cherry-pick `base..block`); every further one is a *companion* (typically a hook
+  branch): it must be listed earlier so it is picked first, but the block is not based on it. Such a block
+  does not build alone, it is built and tested in the channel.
 * `<check>`: `test` (default) runs `$FB_TEST_CMD` (default `dotnet test` of `BrickController2.Tests`) after the
   block, `none` skips it.
 * `featureblock/workflows` must NOT be listed. `backlog/*` is rejected everywhere, `wip/*` in `main`
-  (also via `include`). A block may depend on at most one other block.
+  (also via `include`).
 
 ## Scripts (run from the meta worktree; never push)
 * `scripts/update-blocks.sh [<channel>|--all] [--no-fetch] [--status]` - fetch `vicocz/default`, rebase every
