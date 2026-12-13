@@ -1,5 +1,6 @@
 // Publishes the application info topic (the status topic itself is handled by the client service).
 using System;
+using System.Collections.Generic;
 using BrickController2.Mqtt.Connection;
 using BrickController2.Mqtt.Settings;
 
@@ -15,6 +16,7 @@ public sealed class StatusPublisher : IMqttFeature
     private readonly IMqttSettings _settings;
     private readonly IMqttEnvironment _environment;
     private readonly TimeProvider _time;
+    private readonly IReadOnlyList<IMqttFeatureFlag> _flags;
     private DateTimeOffset _started;
 
     /// <summary>
@@ -25,8 +27,16 @@ public sealed class StatusPublisher : IMqttFeature
     /// <param name="settings">Source of client id and log level.</param>
     /// <param name="environment">Source of version and platform.</param>
     /// <param name="time">Clock.</param>
-    public StatusPublisher(IMqttOutbox outbox, MqttTopics topics, IMqttSettings settings, IMqttEnvironment environment, TimeProvider time)
+    /// <param name="flags">Optional features of other blocks that switch a flag of <c>features</c> in the info payload.</param>
+    public StatusPublisher(
+        IMqttOutbox outbox,
+        MqttTopics topics,
+        IMqttSettings settings,
+        IMqttEnvironment environment,
+        TimeProvider time,
+        IEnumerable<IMqttFeatureFlag> flags)
     {
+        _flags = [.. flags];
         _outbox = outbox;
         _topics = topics;
         _settings = settings;
@@ -43,6 +53,18 @@ public sealed class StatusPublisher : IMqttFeature
         // nothing to detach
     }
 
+    // Current state of the registered flags by name (a later flag of the same name wins).
+    private Dictionary<string, bool> FlagValues()
+    {
+        var values = new Dictionary<string, bool>();
+        foreach (var flag in _flags)
+        {
+            values[flag.Name] = flag.IsEnabled;
+        }
+
+        return values;
+    }
+
     /// <inheritdoc />
     public void PublishSnapshot()
     {
@@ -51,7 +73,8 @@ public sealed class StatusPublisher : IMqttFeature
             _environment.Platform,
             _settings.ClientId,
             _started,
-            _settings.LogLevel != MqttLogLevelSetting.Off);
+            _settings.LogLevel != MqttLogLevelSetting.Off,
+            FlagValues());
         _outbox.Enqueue(new MqttOutgoing(_topics.Info, payload, 1, true));
     }
 }
