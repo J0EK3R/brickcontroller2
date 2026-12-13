@@ -13,6 +13,8 @@ using Xunit;
 
 namespace BrickController2.Tests.BusinessLogic;
 
+// the observer registry is static: classes that use it run one after the other
+[Collection("DeviceOutputObservers")]
 public class PlayLogicTests
 {
     private const string DeviceId = "device-1";
@@ -316,6 +318,33 @@ public class PlayLogicTests
     }
 
     [Fact]
+    public void ProcessGameControllerEvent_ReportsButtonOutputToObservers()
+    {
+        _playLogic.ActiveProfile = CreateProfile(CreateEvent(CreateControllerAction(channel: 2)));
+        var observer = new RecordingObserver(_deviceMock.Object);
+        using var reg = DeviceOutputObservers.Add(observer);
+
+        _playLogic.ProcessGameControllerEvent(ButtonEvent(1f));
+        _playLogic.ProcessGameControllerEvent(ButtonEvent(0f));
+
+        observer.Calls.Should().Equal((2, 1f), (2, 0f));
+    }
+
+    [Fact]
+    public void ProcessGameControllerEvent_ReportsAnUnchangedAxisValueOnlyOnce()
+    {
+        _playLogic.ActiveProfile = CreateProfile(CreateEvent(CreateControllerAction(channel: 0), InputDeviceEventType.Axis));
+        var observer = new RecordingObserver(_deviceMock.Object);
+        using var reg = DeviceOutputObservers.Add(observer);
+
+        _playLogic.ProcessGameControllerEvent(AxisEvent(0.5f));
+        _playLogic.ProcessGameControllerEvent(AxisEvent(0.5f));
+
+        observer.Calls.Should().Equal((0, 0.5f));
+        _deviceMock.Verify(d => d.SetOutput(0, 0.5f), Times.Exactly(2));
+    }
+
+    [Fact]
     public void ProcessGameControllerEvent_SetsOutputForAxisValue()
     {
         _playLogic.ActiveProfile = CreateProfile(CreateEvent(CreateControllerAction(channel: 0), InputDeviceEventType.Axis));
@@ -583,6 +612,22 @@ public class PlayLogicTests
         _playLogic.ActiveProfile = CreateProfile(CreateEvent(action, InputDeviceEventType.Axis));
 
         return sequence;
+    }
+
+    /// <summary>
+    /// Records the output changes reported for one device (the observer registry is static, other tests run in parallel).
+    /// </summary>
+    private sealed class RecordingObserver(Device device) : IDeviceOutputObserver
+    {
+        public System.Collections.Generic.List<(int Channel, float Value)> Calls { get; } = [];
+
+        public void OnOutputChanged(Device source, int channel, float value)
+        {
+            if (ReferenceEquals(source, device))
+            {
+                lock (Calls) { Calls.Add((channel, value)); }
+            }
+        }
     }
 
     private static InputDeviceEventArgs AxisEvent(float value, string controllerId = ControllerId)
