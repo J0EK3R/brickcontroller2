@@ -1,0 +1,215 @@
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using BrickController2.DeviceManagement;
+using BrickController2.Mqtt.Connection;
+using FluentAssertions;
+using Xunit;
+
+namespace BrickController2.Tests.Mqtt;
+
+/// <summary>
+/// Device topics: snapshot, change-only publishing, clearing, list changes. The queue is drained directly
+/// (no service), so the tests see exactly what the publishers produce.
+/// </summary>
+public class MqttDevicePublisherTests
+{
+    private const string Prefix = "bc2/test/device/mk6_aabbccddeeff/";
+
+    private static TestDevice Crane() => new("AA:BB:CC:DD:EE:FF", name: "Crane", type: DeviceType.MK6);
+
+    // Builds the rig without a service: only the publisher on an active queue.
+    private static (ClientRig Rig, List<MqttOutgoing> Drained, System.Func<MqttOutgoing[]> Take) Create(params Device[] devices)
+    {
+        var rig = new ClientRig(true, "broker", devices);
+        rig.Topics.SetPrefix("bc2/test");
+        rig.Queue.SetActive(true);
+        var drained = new List<MqttOutgoing>();
+        MqttOutgoing[] Take()
+        {
+            var items = new List<MqttOutgoing>();
+            while (rig.Queue.Reader.TryRead(out var message))
+            {
+                items.Add(message);
+            }
+
+            drained.AddRange(items);
+            return [.. items];
+        }
+
+        return (rig, drained, Take);
+    }
+
+    [Fact]
+    public void Snapshot_PublishesListAndThreeTopicsPerDevice_Retained()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.DevicePublisher.Start();
+
+        rig.DevicePublisher.PublishSnapshot();
+
+        var messages = take();
+        messages.Select(m => m.Topic).Should().Equal(
+            "bc2/test/devices", Prefix + "info", Prefix + "state", Prefix + "battery");
+        messages.Should().OnlyContain(m => m.Retain && m.QosLevel == 1);
+        messages.Single(m => m.Topic == Prefix + "state").Payload.Should().Be("Disconnected");
+        messages.Single(m => m.Topic == Prefix + "battery").Payload.Should().BeEmpty("battery text '-' is unparseable and clears the topic");
+        JsonDocument.Parse(messages[0].Payload).RootElement.GetProperty("devices").GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public void StateAndBatteryChanges_ArePublishedOnlyWhenTheValueChanged()
+    {
+        var device = Crane();
+        var (rig, _, take) = Create(device);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        device.SetState(DeviceState.Connected);
+        device.SetState(DeviceState.Connected);
+        device.Set("BatteryVoltage", "7.45");
+        device.Set("BatteryVoltage", "7.45");
+
+        take().Select(m => (m.Topic, m.Payload)).Should().Equal((Prefix + "state", "Connected"), (Prefix + "battery", "7.45"));
+    }
+
+    [Fact]
+    public void UnparseableBattery_ClearsTheRetainedTopic()
+    {
+        var device = Crane();
+        var (rig, _, take) = Create(device);
+        rig.DevicePublisher.Start();
+        device.Set("BatteryVoltage", "7.45");
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        device.Set("BatteryVoltage", "-");
+
+        var cleared = take().Should().ContainSingle().Subject;
+        (cleared.Topic, cleared.Payload, cleared.Retain).Should().Be((Prefix + "battery", string.Empty, true));
+    }
+
+    [Fact]
+    public void Rename_UpdatesInfoAndTheDeviceList_FirmwareOnlyInfo()
+    {
+        var device = Crane();
+        var (rig, _, take) = Create(device);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        device.Set("Name", "Big Crane");
+        var rename = take();
+        rename.Select(m => m.Topic).Should().Equal(Prefix + "info", "bc2/test/devices");
+        rename[0].Payload.Should().Contain("Big Crane");
+
+        device.Set("FirmwareVersion", "1.9");
+        var firmware = take().Should().ContainSingle().Subject;
+        firmware.Topic.Should().Be(Prefix + "info");
+        JsonDocument.Parse(firmware.Payload).RootElement.GetProperty("firmware").GetString().Should().Be("1.9");
+    }
+
+    [Fact]
+    public void AddedDevice_IsPublished_RemovedDeviceIsCleared()
+    {
+        var (rig, _, take) = Create();
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+        var device = Crane();
+
+        rig.Devices.Add(device);
+        var added = take();
+        added.Select(m => m.Topic).Should().Equal(Prefix + "info", Prefix + "state", Prefix + "battery", "bc2/test/devices");
+
+        rig.Devices.Remove(device);
+        var removed = take();
+        removed.Where(m => m.Topic.StartsWith(Prefix)).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty && m.Retain);
+        JsonDocument.Parse(removed.Single(m => m.Topic == "bc2/test/devices").Payload).RootElement.GetProperty("devices").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public void ResetOfTheCollection_IsHandledLikeRemoveAndAdd()
+    {
+        var keep = Crane();
+        var gone = new TestDevice("11:22:33:44:55:66", type: DeviceType.SBrick);
+        var (rig, _, take) = Create(keep, gone);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        rig.Devices.Clear();
+        rig.Devices.Add(keep);
+
+        var messages = take();
+        messages.Where(m => m.Topic.StartsWith("bc2/test/device/sbrick_112233445566/")).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty);
+        messages.Last(m => m.Topic == Prefix + "state").Payload.Should().Be("Disconnected", "the kept device is published again after the reset");
+    }
+
+    [Fact]
+    public void Snapshot_RepublishesEverything_EvenWhenNothingChanged()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        rig.DevicePublisher.PublishSnapshot();
+
+        take().Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void AfterStop_NothingIsPublishedAnyMore()
+    {
+        var device = Crane();
+        var (rig, _, take) = Create(device);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        rig.DevicePublisher.Stop();
+        device.SetState(DeviceState.Connected);
+        rig.Devices.Add(new TestDevice("11:22", type: DeviceType.SBrick));
+
+        take().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StatusPublisher_PublishesInfoWithClientIdAndLogFeature()
+    {
+        var (rig, _, take) = Create();
+        rig.Status.Start();
+
+        rig.Status.PublishSnapshot();
+
+        var info = take().Should().ContainSingle().Subject;
+        (info.Topic, info.QosLevel, info.Retain).Should().Be(("bc2/test/info", 1, true));
+        var json = JsonDocument.Parse(info.Payload).RootElement;
+        json.GetProperty("clientId").GetString().Should().Be(rig.Settings.ClientId);
+        json.GetProperty("features").GetProperty("log").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task EventsFromOtherThreads_AreHandledSafely()
+    {
+        var device = Crane();
+        var (rig, _, take) = Create(device);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+        {
+            for (var n = 0; n < 50; n++)
+            {
+                device.Set("BatteryVoltage", $"{i}.{n}");
+            }
+        })));
+
+        take().Should().NotBeEmpty().And.OnlyContain(m => m.Topic == Prefix + "battery");
+    }
+}

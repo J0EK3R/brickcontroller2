@@ -6,6 +6,7 @@ using BrickController2.Database.DI;
 using BrickController2.DeviceManagement.DI;
 using BrickController2.Extensions;
 using BrickController2.InputDeviceManagement.DI;
+using BrickController2.Mqtt.DI;
 using BrickController2.UI.Controls;
 using BrickController2.UI.DI;
 using BrickController2.Windows.PlatformServices.DI;
@@ -57,6 +58,8 @@ public partial class App : MauiWinUIApplication
                 autofacBuilder.RegisterModule<DeviceManagementModule>();
                 autofacBuilder.RegisterModule<InputDeviceManagementModule>();
                 autofacBuilder.RegisterModule<UiModule>();
+                // MQTT client (bolt-on, off by default); keep it registered after all core modules.
+                autofacBuilder.RegisterModule<MqttModule>();
             });
 
         return builder.Build();
