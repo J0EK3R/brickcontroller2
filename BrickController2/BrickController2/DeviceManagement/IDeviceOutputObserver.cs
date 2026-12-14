@@ -14,6 +14,9 @@ namespace BrickController2.DeviceManagement
         /// Called on whatever thread applied the value (input thread, sequence timer) while an internal per-device lock is held,
         /// which keeps the order of the values of a channel. The implementation must be fast, thread-safe, must not throw
         /// and must not call back into the play logic.
+        /// An observer may be called once more shortly after its registration was disposed: the notification list is copied
+        /// before the call, so a notification that is already in flight still reaches it. Implementations must tolerate this
+        /// (e.g. ignore the call after they were stopped).
         /// </remarks>
         /// <param name="device">The device the value was applied to.</param>
         /// <param name="channel">The channel of the device.</param>
