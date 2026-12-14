@@ -205,10 +205,14 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
 
         _proxy.CutAll();
 
-        await Wait.UntilAsync(() => received.Any(m => m.Payload == "offline"), "last will", seconds: 15);
+        // first the client has to notice the cut, otherwise the state below could still be the old "Connected"
+        await Wait.UntilAsync(() => client.Service.Status.State != MqttState.Connected, "client sees the cut", seconds: 20);
+        await Wait.UntilAsync(() => received.Any(m => m.Payload == "offline"), "last will", seconds: 20);
         _seen.Should().Contain(m => m.Topic == "bc2/it/status" && m.Payload == "offline" && m.Qos == 1 && m.Retain);
-        await Wait.UntilAsync(() => received.Count(m => m.Payload == "online") >= 2, "reconnect publishes online again", seconds: 20);
-        client.Service.Status.State.Should().Be(MqttState.Connected);
+        await Wait.UntilAsync(
+            () => received.Count(m => m.Payload == "online") >= 2 && client.Service.Status.State == MqttState.Connected,
+            "reconnect publishes online again and the client is connected",
+            seconds: 30);
     }
 
     [Fact]
