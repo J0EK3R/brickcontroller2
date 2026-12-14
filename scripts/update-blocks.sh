@@ -109,9 +109,11 @@ update_block() {
   else
     # companions (further needs) are independent branches, moved at their own manifest position
     need="$(primary_need "${U_NEEDS[$i]}")"
+    # old tip of the need: saved when the need itself was rebased; when it was only appended to (no rebase),
+    # nothing is saved and the merge-base of need and block is its old tip
     old="refs/featureblock-old/$need"
-    g show-ref --verify --quiet "$old" \
-      || die "cannot rebase $ref: no saved old tip of $need ($old); rebase it manually with 'git rebase --onto $need <old tip> $ref'"
+    g show-ref --verify --quiet "$old" || old="$(g merge-base "refs/heads/$need" "refs/heads/$ref")" \
+      || die "cannot rebase $ref: no common ancestor with $need; rebase it manually with 'git rebase --onto $need <old tip> $ref'"
     rebase_block "$wt" --onto "$base" "$old" || conflict "$ref" "$wt"
   fi
   g worktree remove --force "$wt"

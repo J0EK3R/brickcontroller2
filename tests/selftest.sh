@@ -204,6 +204,14 @@ run "$REB" main --no-fetch; ok "space in needs: exit 1" rc_is 1; ok "hint shown"
 printf 'featureblock/a\nfeatureblock/d -,featureblock/a\n' >"$C/main.conf"
 run "$REB" main --no-fetch; ok "dash in list: exit 1" rc_is 1
 
+echo "# 9: a need was only appended to (no upstream change): the dependent block is rebased automatically"
+new_sandbox
+git -C "$F" checkout -q featureblock/a; commit_file "$F" A2.txt $'a2\n' "block a appended"; git -C "$F" checkout -q --detach
+run "$UPD" main; ok "update exits 0" rc_is 0
+ok "c sits on the appended a" git -C "$F" merge-base --is-ancestor featureblock/a featureblock/c
+ok "c has exactly its own commit" [ "$(git -C "$F" rev-list --count featureblock/a..featureblock/c)" = 1 ]
+ok "c contains the appended file" git -C "$F" cat-file -e featureblock/c:A2.txt
+
 echo
 if (( FAILS )); then echo "$FAILS FAILURE(S)"; exit 1; fi
 echo "ALL PASSED"
