@@ -18,5 +18,11 @@ namespace BrickController2.BusinessLogic
         /// Stops the sequence running for the given device channel and resets its output; no-op if none is running.
         /// </summary>
         void StopSequence(string deviceId, int channel);
+
+        /// <summary>
+        /// Stops every running sequence and resets the output of each of its channels to zero; no-op if none is running.
+        /// A failing device does not prevent the other outputs from being reset.
+        /// </summary>
+        void StopAllSequences();
     }
 }
