@@ -103,6 +103,28 @@ namespace BrickController2.BusinessLogic
             }
         }
 
+        public void StopAllSequences()
+        {
+            // same lock as StopSequence: the player tick cannot re-drive a sequence that was removed here
+            lock (_sequences)
+            {
+                var running = new List<(string DeviceId, int Channel)>(_sequences.Keys);
+                _sequences.Clear();
+
+                foreach (var (deviceId, channel) in running)
+                {
+                    try
+                    {
+                        _deviceManager.GetDeviceById(deviceId)?.SetOutput(channel, 0);
+                    }
+                    catch
+                    {
+                        // best effort: one failing device must not keep the others running
+                    }
+                }
+            }
+        }
+
         private void ProcessSequences()
         {
             try
