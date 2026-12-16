@@ -277,6 +277,100 @@ public class MqttDevicePublisherTests
         rig.Preferences.Get(StoreKey, string.Empty, "Mqtt").Should().Be("mk6_aabbccddeeff");
     }
 
+    // ---- a changed topic prefix ---------------------------------------------------------------------------------------
+
+    private const string OldDevicePrefix = "bc2/test/device/mk6_aabbccddeeff/";
+
+    private static void Reconnect(ClientRig rig, string prefix)
+    {
+        rig.DevicePublisher.Stop();
+        rig.Topics.SetPrefix(prefix);
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+    }
+
+    [Fact]
+    public void AfterAPrefixChange_TheRetainedTopicsOfTheOldPrefixAreClearedOnce_AndItsStatusStaysOffline()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        Reconnect(rig, "bc2/new");
+
+        var old = take().Where(m => m.Topic.StartsWith("bc2/test/")).ToList();
+        old.Where(m => m.Payload == string.Empty).Select(m => m.Topic).Should().BeEquivalentTo(
+            "bc2/test/devices", "bc2/test/info", OldDevicePrefix + "state", OldDevicePrefix + "battery", OldDevicePrefix + "info");
+        old.Single(m => m.Topic == "bc2/test/status").Payload.Should().Be("offline");
+        old.Should().OnlyContain(m => m.Retain && m.QosLevel == 1);
+
+        rig.DevicePublisher.PublishSnapshot();
+        take().Should().NotContain(m => m.Topic.StartsWith("bc2/test/"), "the old prefix is cleaned exactly once");
+    }
+
+    [Fact]
+    public void TheCleanupSurvivesAnAppRestart_AndABrokerThatWasDownAtTheChange()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        // prefix changed while the broker is down: no snapshot runs, the app is restarted (new publisher, same preferences)
+        rig.DevicePublisher.Stop();
+        rig.Topics.SetPrefix("bc2/new");
+        var manager = new Moq.Mock<IDeviceManager>();
+        manager.SetupGet(m => m.Devices).Returns(rig.Devices);
+        var restarted = new DevicePublisher(manager.Object, rig.Queue, rig.Topics, rig.Preferences);
+        restarted.Start();
+        take().Should().NotContain(m => m.Topic.StartsWith("bc2/test/"), "nothing is sent before a connect");
+
+        restarted.PublishSnapshot();
+
+        take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Should().HaveCount(5);
+    }
+
+    [Fact]
+    public void SwitchingBackToTheOldPrefix_BeforeAConnect_DeletesNothing()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+        take();
+
+        rig.DevicePublisher.Stop();
+        rig.Topics.SetPrefix("bc2/new");
+        rig.DevicePublisher.Start(); // no connect: no snapshot
+        rig.DevicePublisher.Stop();
+        rig.Topics.SetPrefix("bc2/test");
+        rig.DevicePublisher.Start();
+        rig.DevicePublisher.PublishSnapshot();
+
+        var messages = take();
+        messages.Should().NotContain(m => m.Topic.StartsWith("bc2/new/"), "the never-used prefix is not touched either");
+        messages.Should().Contain(m => m.Topic == "bc2/test/devices" && m.Payload != string.Empty);
+        messages.Where(m => m.Payload == string.Empty).Select(m => m.Topic).Should().OnlyContain(t => t.EndsWith("/battery"));
+    }
+
+    [Fact]
+    public void OnlyTheIdsThisAppStored_AreClearedUnderTheOldPrefix_AndNothingFromOtherPrefixes()
+    {
+        var (rig, _, take) = Create(Crane());
+        rig.Preferences.Set("PublishedDevices:bc2/test", "mk6_aabbccddeeff\nsbrick_112233445566", "Mqtt");
+        rig.Preferences.Set("PublishedPrefixes", "bc2/test", "Mqtt");
+        rig.Topics.SetPrefix("bc2/new");
+        rig.DevicePublisher.Start();
+
+        rig.DevicePublisher.PublishSnapshot();
+
+        var cleared = take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Select(m => m.Topic).ToList();
+        cleared.Should().Contain("bc2/test/device/sbrick_112233445566/state").And.Contain(OldDevicePrefix + "state");
+        cleared.Should().HaveCount(2 * 3 + 2).And.OnlyContain(t => t.StartsWith("bc2/test/"));
+        rig.Preferences.Get("PublishedPrefixes", string.Empty, "Mqtt").Should().Be("bc2/new");
+        rig.Preferences.Get("PublishedDevices:bc2/test", string.Empty, "Mqtt").Should().BeEmpty();
+    }
+
     [Fact]
     public async Task EventsFromOtherThreads_AreHandledSafely()
     {
