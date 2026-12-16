@@ -28,6 +28,13 @@ the default level is *Warning*, *Off* disables it. Mobile systems drop the conne
 
 Consumers must treat the retained device topics as valid only while `P/status` is `online` (after an app crash only `status` is cleared by the Last Will).
 
+### Changing the topic prefix
+The app remembers the prefixes it published to. After the prefix was changed, the first successful connect under the new prefix clears the
+retained topics of the old one once: `devices`, `info` and `device/<tid>/{state,battery,info}` of the device ids this app stored itself;
+`status` of the old prefix is set to `offline`. This also works after an app restart or when the broker was unreachable at the change;
+switching back to an old prefix never deletes the topics in use. A changed **broker address** cannot be cleaned up (the old broker is not
+contacted). Another instance that still uses the old prefix may lose its retained topics until its next snapshot.
+
 ## Broker setup for a real test
 **A. Mosquitto on Windows 11**
 1. Install Mosquitto 2.x (mosquitto.org -> Download -> Windows installer; service `mosquitto`).
