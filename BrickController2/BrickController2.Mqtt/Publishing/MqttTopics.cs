@@ -44,6 +44,17 @@ public sealed class MqttTopics
     public void SetPrefix(string prefix) => _prefix = Normalize(prefix);
 
     /// <summary>
+    /// Creates a topic builder for another prefix than the one of the session (used to clear the topics of an old prefix).
+    /// </summary>
+    /// <param name="prefix">The prefix.</param>
+    public static MqttTopics ForPrefix(string prefix)
+    {
+        var topics = new MqttTopics();
+        topics.SetPrefix(prefix);
+        return topics;
+    }
+
+    /// <summary>
     /// Topic of the connection state of one device.
     /// </summary>
     /// <param name="tid">Topic id of the device, see <see cref="ToTopicId"/>.</param>
