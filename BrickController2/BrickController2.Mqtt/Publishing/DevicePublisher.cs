@@ -16,10 +16,14 @@ namespace BrickController2.Mqtt.Publishing;
 /// when it differs from the last one sent for the topic; a snapshot (after a reconnect) sends everything again.
 /// The topic ids that were published for the current prefix are stored in the preferences: a device that was removed
 /// while the broker was unreachable (or MQTT was off) gets its retained topics cleared by the next snapshot.
+/// The prefixes that were published to (and connected successfully) are stored as well: after the prefix was changed, the
+/// first snapshot under the new prefix clears the retained topics of every old prefix once (devices, info, the device topics
+/// of the stored ids) and leaves its status as <c>offline</c>. A changed broker address cannot be cleaned up this way.
 /// </summary>
 public sealed class DevicePublisher : IMqttFeature
 {
     private const string PreferencesSection = "Mqtt";
+    private const string KnownPrefixesKey = "PublishedPrefixes";
 
     private readonly IDeviceManager _deviceManager;
     private readonly IMqttOutbox _outbox;
@@ -86,6 +90,7 @@ public sealed class DevicePublisher : IMqttFeature
         {
             // Forget what was sent: the broker may have lost its retained data or the client was away.
             _lastPayloads.Clear();
+            ClearOldPrefixes();
             ClearVanishedDevices();
             PublishDeviceList();
             foreach (var device in _observed)
@@ -188,7 +193,49 @@ public sealed class DevicePublisher : IMqttFeature
     private void PublishInfo(Device device)
         => Publish(_topics.DeviceInfo(MqttTopics.ToTopicId(device.Id)), MqttPayloads.DeviceInfo(device));
 
-    private string PublishedKey => $"PublishedDevices:{_topics.Prefix}";
+    private static string PublishedKeyOf(string prefix) => $"PublishedDevices:{prefix}";
+
+    private string PublishedKey => PublishedKeyOf(_topics.Prefix);
+
+    private List<string> LoadKnownPrefixes()
+        => [.. _preferences.Get(KnownPrefixesKey, string.Empty, PreferencesSection).Split('\n', StringSplitOptions.RemoveEmptyEntries)];
+
+    private void SaveKnownPrefixes(IEnumerable<string> prefixes)
+        => _preferences.Set(KnownPrefixesKey, string.Join('\n', prefixes.Order(StringComparer.Ordinal)), PreferencesSection);
+
+    // Snapshot after a successful connect: every stored prefix other than the current one lost its owner. Its retained topics
+    // are cleared (only the device ids this app stored itself), its status is set to offline, and it is forgotten, so this
+    // happens once even when the broker refuses the messages. The current prefix is recorded for the next change. The
+    // current prefix is never touched, so switching back to an old prefix cannot delete the topics in use. Caller holds the lock.
+    private void ClearOldPrefixes()
+    {
+        var known = LoadKnownPrefixes();
+        foreach (var old in known.Where(p => p != _topics.Prefix).ToList())
+        {
+            var topics = MqttTopics.ForPrefix(old);
+            var ids = _preferences.Get(PublishedKeyOf(old), string.Empty, PreferencesSection).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var tid in ids)
+            {
+                foreach (var topic in new[] { topics.DeviceState(tid), topics.DeviceBattery(tid), topics.DeviceInfo(tid) })
+                {
+                    _outbox.Enqueue(new MqttOutgoing(topic, string.Empty, 1, true));
+                }
+            }
+
+            _outbox.Enqueue(new MqttOutgoing(topics.Devices, string.Empty, 1, true));
+            _outbox.Enqueue(new MqttOutgoing(topics.Info, string.Empty, 1, true));
+            _outbox.Enqueue(new MqttOutgoing(topics.Status, MqttPayloads.Status(false), 1, true));
+            _preferences.Set(PublishedKeyOf(old), string.Empty, PreferencesSection);
+            known.Remove(old);
+        }
+
+        if (!known.Contains(_topics.Prefix))
+        {
+            known.Add(_topics.Prefix);
+        }
+
+        SaveKnownPrefixes(known);
+    }
 
     // Reads the stored topic ids of the current prefix. Caller holds the lock.
     private void LoadPublished()
