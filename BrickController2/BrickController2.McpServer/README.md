@@ -29,3 +29,61 @@ Every change to MCP tools (any mcp* block) bumps the version in the same commit.
 * BLE: everything that passes `IBluetoothLEService` (GATT write/read/notify, advertiser telegrams, connect/disconnect, throttled scan results).
   Not captured: code that talks to hardware without that service (e.g. Android infrared output).
 * Capture only runs while the server is enabled; the buffers are bounded (ring buffers).
+
+## Control and raw send (stage 2, `Control/`)
+Device control is a second, separate opt-in on top of the server. Registered by `DI/McpControlModule.cs`, which the heads register
+**after** `McpServerModule` (its BLE decorator wraps the traffic capture, so the capture still records every write, raw ones too).
+Nothing in the core project is changed and the block has no compile-time reference to a device type: the raw profile is chosen by
+`DeviceType.ToString()` at runtime (`MKH4` today, so raw works only in channels that contain that device).
+
+### Switches (settings page, group MCP, both off by default, both ask for confirmation when switched on)
+* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`. While off every call answers `control_disabled`.
+* **MCP allow raw send** (persisted, off by default, switching *allow control* off clears it; it may be switched on while control is off and then stays on, but is only effective together with *allow control*): `send_raw`, answers `raw_disabled` otherwise. The row title carries a warning sign (⚠).
+
+Anyone with the token can move your models while *allow control* is on: enable it only on a trusted network and regenerate the token afterwards.
+
+### Tools
+Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
+* `connect_device {deviceId, channels?, requestInfo?, timeoutMs?}`: connects through the UI thread like a page does (synchronous, max 25 s). Optional channel configuration (`motor` or `servo` with `maxServoAngle`, `servoBaseAngle`).
+  Repeated calls on an MCP connection are idempotent. Codes: `control_disabled unknown_device device_in_use connect_failed connect_timeout cancelled ui_unavailable`.
+* `disconnect_device {deviceId, timeoutMs?}`: zeroes all channels, then disconnects. `wasConnected:false` when already disconnected. Codes: `not_owned disconnect_timeout ui_unavailable`.
+* `set_output {deviceId, channel+value | outputs[], ttlMs?}`: value -1..1, **every value is a lease** of `ttlMs` (100..10000, default 1000); the channel returns to 0 by itself
+  (a servo to its centre). Repeat the call to keep driving, use `ttlMs <= 2000`. Value 0 stops at once. Codes: `not_connected not_owned rate_limited set_failed` (20 calls/s per device).
+* `send_raw {deviceId, ascii | hex, holdMs?, awaitMs?}`: for protocol probes. Max 128 bytes and 4 messages per call, 10 calls/s and 2 KB/s per device. Only complete, well-formed messages are written
+  (grammar and allow-list of the device profile; the firmware-update command `T00DW` is rejected as ascii, hex, embedded in other messages and as a fragment), in chunks of at most 20 bytes through
+  the same write path as the device itself. A drive telegram gets a hold: the stop telegram follows after `holdMs`. Codes: `raw_unsupported denied_command malformed_telegram payload_too_large device_busy write_failed rate_limited`.
+* `set_device_settings {deviceId, settings{name:value}}`: changes device settings like the save button of the settings page (1..32 entries, **all or nothing**: one invalid entry changes and persists nothing).
+  Names and values exactly as `get_device` shows them: `bool` = `true`/`false`, `enum` = member name (case-insensitive, no numbers), `percent` = number 0..100 (**rejected, not clamped**, no `"63%"` strings), `double` = finite number;
+  other types (colours) are refused. The answer has `deviceState`, `applied` (`live` = connected by MCP and applied by the device, `next_connect` = disconnected, applied at the next connect, `none` = nothing changed), `changed`
+  and per setting `name kind old new oldDisplay newDisplay changed`; **to restore, pass `old` back** (bit-identical, `get_device.value` shows only the rounded "63%"). Every change is written to the audit trace with old -> new.
+  Refused with `device_in_use` when the app uses the device (connected by the app, open on a page, used by a creation), `device_busy` while a connect/disconnect is running or a `set_output` lease / raw hold / raw write is active
+  (`set_output 0` or `stop_all` first), `settings_failed` when persisting failed (the values in memory are restored). Argument errors for unknown names and bad values. Codes: `control_disabled unknown_device unsupported device_in_use device_busy settings_failed`.
+  The device itself decides what a connected device sends (MKH4: only changed stall protection / strength / limits, best effort). **An open device settings page is not detected**: it keeps its old copies but saves only what the user changed, so a value
+  set over MCP survives unless the user edits the same setting there (last save wins).
+* Changed stage 1 tools: `get_device` adds `kind`, `raw`, `options` (enum) and `min`/`max` (percent) to every setting (`value` stays the display form); `app_info` shows the real switches and `mcp.control`; `stop_all` also cancels all leases and holds; `get_outputs.lastTelegram` is the last **complete drive message** the device wrote
+  (never the acknowledge byte or the heartbeat; `null` until the first one), the old value is `lastWrite`; new `owner`, `leases`, `rawHold`.
+
+### Ownership
+MCP only drives connections it created itself. Connections of the app (device page, player) are never touched except by `stop_all`.
+`connect_device` is refused (`device_in_use`) while a page or a creation uses the device or the app has it connected. If the user opens a page for an MCP-owned device,
+MCP stops it, releases it and disconnects, so the page connects with its own configuration (one extra connecting dialog); the next MCP call answers `not_owned`/`not_connected`.
+Page detection reads the public view-model members of the page stack on the UI thread (best effort, checked every 500 ms).
+
+### Safety
+Motors stop when: the lease ends, `set_output 0`, `stop_all`, *allow control* is switched off, the server stops/restarts/fails, the app goes to sleep, the container is disposed, the connection is lost,
+a page takes the device over, or the stop of a lease fails repeatedly (then the device is disconnected; a raw stop that cannot be written is retried 3 times and then the device is disconnected as well; it is also written once more after a raw send that still held the device). A connect that completes after control was switched off or the server stopped is undone at once (`control_disabled`). All stop paths run on the calling or timer thread and never wait for the UI thread.
+This is **not an emergency stop** in the safety sense: a lost BLE write, a broken link or a frozen app cannot be covered. Keep the hand near the power switch. A raw stop can take up to about 7.5 s before the device is disconnected (up to about 12 s when a raw send is still writing); `disconnect_device` (and every release of an MCP connection) waits up to 10 s for raw stops that are still pending before it closes the link; if it cannot be written at all a motor can keep running, because no hub failsafe is known (the disconnect is only a last resort).
+
+### Hardware test script (MKH4, Windows, hub with a motor on A, no page open; switches on)
+1. `app_info` (both switches true), `list_devices`, note the id and `get_ble_traffic` `nextCursor`.
+2. `connect_device` with channel 0 motor: `Connected`, `owner:"mcp"`, `rawSupported:true`; traffic shows the handshake. Repeat: `alreadyConnected:true`.
+3. `set_output 0.3, ttlMs 1500`: motor runs; `get_outputs.lastTelegram` is a full 25-character `T144...W` (not `01`, not `T00CW`); after 1.7 s the motor stopped. Then `ttlMs 3000` and no call: stops by itself.
+4. Replace (`0.3` then `-0.3`), `value 0`, bounds (`ttlMs 20000`, `value 1.5` give argument errors without BLE traffic), 25 calls in a second give `rate_limited`.
+5. Servo (needs an encoder motor): reconnect with `type:"servo"`, `set_output 0.5, ttlMs 2000`: moves, returns to centre after 2 s.
+6. Raw reads: `T00EW`, `T00CW`, `T02A01W` with `awaitMs 500`. Blocked: `T00DW` (also hex), `T00CWT00DW`, `T00D`, `T002W`: no traffic, module still answers `T00EW`.
+7. Raw drive `T14407FFF000000000000000W` with `holdMs 800`: stop telegram `T14400000000000000000000W` follows. Interleaving: `set_output 0.3 ttl 5000`, 20 quick `T00CW`: every `T144` stays 20+5 contiguous.
+8. Switch *allow raw* off: `raw_disabled`, motor continues. Switch *allow control* off during `ttl 10000`: motor stops, device disconnected. Server off: motor stops, device disconnected.
+   Switch both on, restart the app: both are still on (persisted). Switch *allow raw* on, *allow control* off, restart, *allow control* on again: *allow raw* is off.
+9. Open the device page of an MCP-connected hub: MCP releases it, page reconnects. Open the page first, then `connect_device`: `device_in_use`.
+10. Settings (MKH4): `get_device`: `MKH4MoveSpeed` has `raw:62.5`, `value:"63%"`. `set_device_settings {"MKH4MoveSpeed":40}`, check `get_device` and the app's settings page, restore with the returned `old` (`raw` is 62.5 again).
+    Connected through `connect_device`: change stall protection, `get_ble_traffic` shows the matching `F` message. With an active `set_output` lease: `device_busy`; hub connected by the app: `device_in_use`.
