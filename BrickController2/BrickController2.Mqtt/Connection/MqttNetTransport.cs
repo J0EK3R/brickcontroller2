@@ -1,6 +1,7 @@
 // IMqttTransport over the MQTTnet client library. The only file that knows MQTTnet types (API names of v5).
 using System;
 using System.Buffers;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,14 @@ namespace BrickController2.Mqtt.Connection;
 /// </summary>
 public sealed class MqttNetTransport : IMqttTransport, IDisposable
 {
+    /// <summary>
+    /// Largest accepted payload of an incoming message in bytes; larger messages are ignored.
+    /// </summary>
+    public const int MaxInboundPayloadBytes = 256;
+
+    // Topics ending like this are delivered even when oversized (without payload): a stop must never be lost to the size cap.
+    private const string StopAllTopicSuffix = "/cmd/stop_all";
+
     private readonly IMqttClient _client;
 
     /// <summary>
@@ -33,7 +42,19 @@ public sealed class MqttNetTransport : IMqttTransport, IDisposable
         };
         _client.ApplicationMessageReceivedAsync += args =>
         {
-            var payload = Encoding.UTF8.GetString(args.ApplicationMessage.Payload.ToArray());
+            // Oversized messages are dropped before they are decoded: no subscriber expects more, and a flood of large
+            // payloads on a subscribed topic must not cost memory. The one exception is the stop command: its payload is
+            // never read, so an oversized one is delivered with an empty payload and still stops.
+            var payload = string.Empty;
+            if (args.ApplicationMessage.Payload.Length <= MaxInboundPayloadBytes)
+            {
+                payload = Encoding.UTF8.GetString(args.ApplicationMessage.Payload.ToArray());
+            }
+            else if (!args.ApplicationMessage.Topic.EndsWith(StopAllTopicSuffix, StringComparison.Ordinal))
+            {
+                return Task.CompletedTask;
+            }
+
             MessageReceived?.Invoke(this, new MqttReceived(args.ApplicationMessage.Topic, payload, args.ApplicationMessage.Retain));
             return Task.CompletedTask;
         };
@@ -86,12 +107,17 @@ public sealed class MqttNetTransport : IMqttTransport, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task SubscribeAsync(string filter, int qos, CancellationToken token)
+    public async Task<bool> SubscribeAsync(string filter, int qos, CancellationToken token)
     {
         var options = new MqttClientSubscribeOptionsBuilder()
             .WithTopicFilter(filter, (MqttQualityOfServiceLevel)qos)
             .Build();
-        await _client.SubscribeAsync(options, token).ConfigureAwait(false);
+        var result = await _client.SubscribeAsync(options, token).ConfigureAwait(false);
+
+        // the SUBACK carries one result code per filter; every "granted" code means the broker accepted it
+        return result.Items.All(item => item.ResultCode is MqttClientSubscribeResultCode.GrantedQoS0
+            or MqttClientSubscribeResultCode.GrantedQoS1
+            or MqttClientSubscribeResultCode.GrantedQoS2);
     }
 
     /// <inheritdoc />
