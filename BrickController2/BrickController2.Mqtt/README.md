@@ -116,7 +116,7 @@ clears the flag), so it acts once; after the next connect only the retained copy
 
 ### Limits and invalid input
 Payloads over 256 bytes (except on `cmd/stop_all`), other topics/controller numbers, invalid codes, unparsable or non-finite numbers (`abc`, `1,5`, `NaN`, `1e999`) and retained messages are dropped without effect and
-never refresh a lease. At most 200 control messages per second, 5 `stop_all` per second (a request over the limit is not lost: one stop follows within about 0.5 s of the last request), 64 held inputs, 256 distinct codes. A summary of dropped messages (reasons only, never the payload) is logged at most once per second.
+never refresh a lease. At most 200 control messages per second, 5 `stop_all` per second (a request over the limit is not lost: one stop follows within about 0.5 s of the last request, unless an accepted request or another stop already served it), 64 held inputs, 256 distinct codes. A summary of dropped messages (reasons only, never the payload) is logged at most once per second.
 
 ### Mapping a controller profile
 Open the creation -> controller profile -> add. While the dialog waits, publish from a shell (`P` = your prefix):
