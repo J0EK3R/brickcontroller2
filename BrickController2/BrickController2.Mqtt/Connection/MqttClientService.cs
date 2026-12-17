@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
@@ -17,7 +18,7 @@ namespace BrickController2.Mqtt.Connection;
 /// Start and stop are serialised, no exception leaves the service (failures only change <see cref="Status"/>), and the
 /// password is only handed to the transport (never logged, published or put into a status text).
 /// </summary>
-public sealed class MqttClientService : IMqttClientService, IStartable, IDisposable
+public sealed class MqttClientService : IMqttClientService, IMqttSessionActions, IStartable, IDisposable
 {
     // Time given to the orderly "offline" message when the session ends.
     private static readonly TimeSpan OfflineTimeout = TimeSpan.FromSeconds(1);
@@ -31,6 +32,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
     private readonly OutgoingQueue _queue;
     private readonly MqttTopics _topics;
     private readonly IReadOnlyList<IMqttFeature> _features;
+    private readonly IReadOnlyList<IMqttSubscriber> _subscribers;
     private readonly TimeProvider _time;
     private readonly Func<double> _random;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -69,6 +71,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         _queue = queue;
         _topics = topics;
         _features = [.. features];
+        _subscribers = [.. _features.OfType<IMqttSubscriber>()];
         _time = time;
         _random = random;
         _logger = loggerFactory?.CreateLogger(typeof(MqttClientService).FullName!);
@@ -282,6 +285,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
             catch (Exception ex)
             {
                 SetStatus(new MqttStatus(MqttState.Reconnecting, ex.Message));
+                NotifyConnectionLost();
             }
 
             if (stop.IsCancellationRequested)
@@ -314,6 +318,8 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         using var lost = CancellationTokenSource.CreateLinkedTokenSource(stop);
         void OnDisconnected(object? sender, EventArgs e)
         {
+            // subscribers (control) must react at once, not only when the send loop notices
+            NotifyConnectionLost();
             try
             {
                 lost.Cancel();
@@ -323,7 +329,9 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
                 // an event that was already in flight when this connection ended: nothing left to cancel
             }
         }
+        void OnMessageReceived(object? sender, MqttReceived message) => DispatchMessage(message);
         _transport.Disconnected += OnDisconnected;
+        _transport.MessageReceived += OnMessageReceived;
         try
         {
             await _transport.ConnectAsync(options, stop).ConfigureAwait(false);
@@ -338,6 +346,9 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
                 feature.PublishSnapshot();
             }
 
+            // subscriptions are part of every connect sequence (clean session: the broker forgets them with the connection)
+            await SubscribeAllAsync(lost.Token).ConfigureAwait(false);
+
             EnqueueDropNotice();
             SetStatus(new MqttStatus(MqttState.Connected));
             await SendQueuedAsync(lost.Token).ConfigureAwait(false);
@@ -345,6 +356,68 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         finally
         {
             _transport.Disconnected -= OnDisconnected;
+            _transport.MessageReceived -= OnMessageReceived;
+        }
+    }
+
+    /// <inheritdoc />
+    public void RequestSnapshot()
+    {
+        foreach (var feature in _features)
+        {
+            try
+            {
+                feature.PublishSnapshot();
+            }
+            catch (Exception)
+            {
+                // one failing feature must not keep the others from republishing
+            }
+        }
+    }
+
+    // Issues the subscriptions of all subscribers; a refusal is reported to the subscriber and does not end the session.
+    private async Task SubscribeAllAsync(CancellationToken token)
+    {
+        foreach (var subscriber in _subscribers)
+        {
+            foreach (var subscription in subscriber.Subscriptions)
+            {
+                var granted = await _transport.SubscribeAsync(subscription.Filter, subscription.Qos, token).ConfigureAwait(false);
+                subscriber.OnSubscribeResult(subscription, granted);
+            }
+        }
+    }
+
+    // Runs on the receive thread of the transport: hands the message to the subscribers (they only parse and enqueue).
+    private void DispatchMessage(MqttReceived message)
+    {
+        foreach (var subscriber in _subscribers)
+        {
+            try
+            {
+                subscriber.OnMessage(message, this);
+            }
+            catch (Exception)
+            {
+                // a failing subscriber must not break the receive loop
+            }
+        }
+    }
+
+    // Tells the subscribers that the connection is gone; each one is isolated from the others' failures.
+    private void NotifyConnectionLost()
+    {
+        foreach (var subscriber in _subscribers)
+        {
+            try
+            {
+                subscriber.OnConnectionLost();
+            }
+            catch (Exception)
+            {
+                // best effort
+            }
         }
     }
 
