@@ -47,6 +47,25 @@ public class MqttModuleTests
     }
 
     [Fact]
+    public void Module_GivesTheClientServiceTheLoggerFactory()
+    {
+        var factory = new Mock<ILoggerFactory>();
+        factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(Mock.Of<ILogger>());
+        var builder = new ContainerBuilder();
+        builder.RegisterInstance(factory.Object).As<ILoggerFactory>();
+        builder.RegisterInstance(new Mock<IDeviceManager>().Object).As<IDeviceManager>();
+        builder.RegisterInstance(new MemoryPreferences()).As<IPreferencesService>();
+        builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
+        builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
+        builder.RegisterModule<MqttModule>();
+        using var container = builder.Build();
+
+        container.Resolve<MqttClientService>();
+
+        factory.Verify(f => f.CreateLogger(typeof(MqttClientService).FullName!), Times.Once);
+    }
+
+    [Fact]
     public void Module_StaysOffByDefault_AndOpensNoConnection()
     {
         using var container = BuildContainer();
