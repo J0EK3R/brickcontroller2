@@ -96,5 +96,6 @@ public interface IMqttTransport
     /// <summary>
     /// Subscribes to a topic filter.
     /// </summary>
-    Task SubscribeAsync(string filter, int qos, CancellationToken token);
+    /// <returns>True when the broker granted the subscription, false when it refused it (for example by an access control list).</returns>
+    Task<bool> SubscribeAsync(string filter, int qos, CancellationToken token);
 }
