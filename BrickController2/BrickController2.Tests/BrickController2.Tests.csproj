@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\BrickController2.Tools\BrickController2.Tools.csproj" />
     <ProjectReference Include="..\BrickController2\BrickController2.csproj" />
+    <ProjectReference Include="..\BrickController2.McpServer\BrickController2.McpServer.csproj" />
   </ItemGroup>
 	
 </Project>
