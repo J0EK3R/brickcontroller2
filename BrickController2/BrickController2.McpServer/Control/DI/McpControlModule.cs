@@ -1,0 +1,82 @@
+// Autofac registrations of the MCP control features (stage 2).
+using System;
+using Autofac;
+using BrickController2.Extensions;
+using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Ble;
+using BrickController2.McpServer.Control.Settings;
+using BrickController2.McpServer.Control.Tools;
+using BrickController2.McpServer.Protocol;
+using BrickController2.McpServer.Tools;
+using BrickController2.PlatformServices.BluetoothLE;
+using Microsoft.Maui.ApplicationModel;
+
+namespace BrickController2.McpServer.DI;
+
+/// <summary>
+/// Registers device control and raw send. The platform heads register it after <see cref="McpServerModule"/>: Autofac
+/// applies decorators in registration order, so the <see cref="GatedBluetoothLEService"/> is the outermost BLE decorator.
+/// It wraps the traffic capture, therefore the capture still records every write (including raw telegrams), and the
+/// gate itself does not change what is captured. Nothing here references a device type, so the module compiles and
+/// runs in every channel; the raw profile is chosen by <c>DeviceType.ToString()</c> at runtime.
+/// </summary>
+public sealed class McpControlModule : Module
+{
+    /// <inheritdoc />
+    protected override void Load(ContainerBuilder builder)
+    {
+        RegisterCore(builder);
+        RegisterTools(builder);
+        RegisterSettings(builder);
+    }
+
+    /// <summary>
+    /// Leases, registry, session, BLE decorator and the UI seams.
+    /// </summary>
+    private static void RegisterCore(ContainerBuilder builder)
+    {
+        builder.RegisterInstance(TimeProvider.System).As<TimeProvider>().SingleInstance().IfNotRegistered(typeof(TimeProvider));
+        builder.RegisterType<ControlAudit>().AsSelf().SingleInstance();
+        builder.RegisterType<ConnectionRegistry>().AsSelf().SingleInstance();
+        builder.RegisterType<OutputLeaseManager>().AsSelf().SingleInstance();
+        builder.RegisterType<RawSender>().AsSelf().SingleInstance();
+        builder.RegisterType<ControlGate>().AsSelf().SingleInstance();
+        builder.RegisterType<DeviceManagerRawProfileLookup>().As<IRawProfileLookup>().SingleInstance();
+        builder.RegisterType<MauiUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
+        builder.Register(c => new MarshalingUiDispatcher(MainThread.InvokeOnMainThreadAsync, c.Resolve<TimeProvider>())).As<IUiDispatcher>().SingleInstance();
+        builder.RegisterType<McpControlSettings>().As<IMcpControlSettings>().SingleInstance();
+
+        // IStartable: the session subscribes to the stop triggers when the container is built.
+        builder.RegisterType<ControlSession>().AsSelf().As<IStartable>().SingleInstance();
+
+        builder.RegisterDecorator<GatedBluetoothLEService, IBluetoothLEService>();
+    }
+
+    /// <summary>
+    /// The new tools and the decorators of four stage 1 tools (selected by implementation type, so they apply to
+    /// the inner tool and to other decorators of the same tool alike).
+    /// </summary>
+    private static void RegisterTools(ContainerBuilder builder)
+    {
+        builder.RegisterType<ConnectDeviceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<DisconnectDeviceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<SetOutputTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<SendRawTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<SetDeviceSettingsTool>().As<IMcpTool>().SingleInstance();
+
+        builder.RegisterDecorator<ControlAppInfoToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(AppInfoTool));
+        builder.RegisterDecorator<ControlStopAllToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(StopAllTool));
+        builder.RegisterDecorator<ControlOutputsToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(GetOutputsTool));
+        builder.RegisterDecorator<ControlGetDeviceToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(GetDeviceTool));
+    }
+
+    /// <summary>
+    /// The two switches on the settings page (orders 240 and 250 in the MCP group).
+    /// </summary>
+    private static void RegisterSettings(ContainerBuilder builder)
+    {
+        var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
+        builder.RegisterSettingsItem<McpAllowControlSettingsItem>().WithParameter(dispatch);
+        builder.RegisterSettingsItem<McpAllowRawSettingsItem>().WithParameter(dispatch);
+    }
+}
