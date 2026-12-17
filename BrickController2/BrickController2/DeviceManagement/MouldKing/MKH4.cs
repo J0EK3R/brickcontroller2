@@ -556,7 +556,16 @@ internal class MKH4 : BluetoothDevice
             await _writeLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                await _bleDevice!.WriteNoResponseAsync(_characteristic_AE3B_Write_No_Response!, AckByte, CancellationToken.None).ConfigureAwait(false);
+                // the task may run after the disconnect: BeforeDisconnectCleanup / DisconnectInternalAsync clear
+                // these fields, so take local copies now (under the lock) and give up silently if they are gone
+                var bleDevice = _bleDevice;
+                var characteristic = _characteristic_AE3B_Write_No_Response;
+                if (bleDevice is null || characteristic is null)
+                {
+                    return;
+                }
+
+                await bleDevice.WriteNoResponseAsync(characteristic, AckByte, CancellationToken.None).ConfigureAwait(false);
             }
             finally
             {
@@ -893,10 +902,18 @@ internal class MKH4 : BluetoothDevice
         await _writeLock.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            // a disconnect clears these fields, take local copies under the lock and fail cleanly if they are gone
+            var bleDevice = _bleDevice;
+            var characteristic = _characteristic_AE3B_Write_No_Response;
+            if (bleDevice is null || characteristic is null)
+            {
+                return false;
+            }
+
             for (int offset = 0; offset < bytes.Length; offset += MAX_PACKET_LENGTH)
             {
                 var chunk = bytes.AsSpan(offset, Math.Min(MAX_PACKET_LENGTH, bytes.Length - offset)).ToArray();
-                if (!await _bleDevice!.WriteNoResponseAsync(_characteristic_AE3B_Write_No_Response!, chunk, token).ConfigureAwait(false))
+                if (!await bleDevice.WriteNoResponseAsync(characteristic, chunk, token).ConfigureAwait(false))
                 {
                     return false;
                 }
