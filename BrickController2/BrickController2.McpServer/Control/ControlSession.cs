@@ -1,0 +1,530 @@
+// Lifecycle and safety of the MCP-owned connections: emergency stop, takeover by a page, connection loss.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Autofac;
+using BrickController2.DeviceManagement;
+using BrickController2.McpServer.Control.Settings;
+using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Tools;
+using BrickController2.UI.Services.Background;
+
+namespace BrickController2.McpServer.Control;
+
+/// <summary>
+/// Result of releasing a connection.
+/// </summary>
+/// <param name="StoppedChannels">Channels that were set to zero.</param>
+/// <param name="State">Device state afterwards.</param>
+/// <param name="TimedOut">True when the disconnect did not finish in time (the device keeps closing).</param>
+/// <param name="UiUnavailable">True when the UI thread did not start the disconnect.</param>
+public sealed record ReleaseOutcome(IReadOnlyList<int> StoppedChannels, DeviceState State, bool TimedOut, bool UiUnavailable);
+
+/// <summary>
+/// Singleton that ties the control features together. All stop paths (<see cref="EmergencyStop"/>, lease expiry, losing a
+/// connection) run on the calling or timer thread and never wait for the UI thread. Only the disconnect that follows a
+/// stop is handed to the UI thread, bounded in time, and its failure never undoes the stop.
+/// Triggers: server stop/restart/error, "allow control" switched off, "allow raw" switched off, app sleep, container
+/// dispose, the <c>stop_all</c> tool, a page taking a device over, a lost connection, a failing lease expiry.
+/// </summary>
+public sealed class ControlSession : IStartable, IDisposable
+{
+    private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan DispatchTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ReleaseTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan RawStopWait = TimeSpan.FromMilliseconds(700);
+
+    private readonly IMcpServerService _server;
+    private readonly IMcpControlSettings _settings;
+    private readonly Lazy<IBackgroundService> _background;
+    private readonly ConnectionRegistry _registry;
+    private readonly OutputLeaseManager _leases;
+    private readonly RawSender _raw;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ControlAudit _audit;
+    private readonly TimeProvider _time;
+    private readonly object _lock = new();
+    private ITimer? _tickTimer;
+    private int _ticking;
+    private int _probeFailureLogged;
+    private bool _started;
+    private bool _disposed;
+    private bool _lastControl;
+    private bool _lastRaw;
+
+    /// <summary>
+    /// Creates the session (the container builds it at startup, heavy dependencies are lazy).
+    /// </summary>
+    public ControlSession(
+        IMcpServerService server,
+        IMcpControlSettings settings,
+        Lazy<IBackgroundService> background,
+        ConnectionRegistry registry,
+        OutputLeaseManager leases,
+        RawSender raw,
+        IUiUsageProbe probe,
+        IUiDispatcher dispatcher,
+        ControlAudit audit,
+        TimeProvider time)
+    {
+        _server = server;
+        _settings = settings;
+        _background = background;
+        _registry = registry;
+        _leases = leases;
+        _raw = raw;
+        Probe = probe;
+        _dispatcher = dispatcher;
+        _audit = audit;
+        _time = time;
+        _leases.Guard = CheckOutputAllowed;
+    }
+
+    /// <summary>
+    /// The UI usage probe.
+    /// </summary>
+    public IUiUsageProbe Probe { get; }
+
+    /// <summary>
+    /// The UI dispatcher.
+    /// </summary>
+    public IUiDispatcher Dispatcher => _dispatcher;
+
+    /// <summary>
+    /// Subscribes to everything that must stop the motors.
+    /// </summary>
+    public void Start()
+    {
+        lock (_lock)
+        {
+            if (_started || _disposed)
+            {
+                return;
+            }
+
+            _started = true;
+            _lastControl = _settings.AllowControl;
+            _lastRaw = _settings.EffectiveRaw;
+        }
+
+        _server.StatusChanged += OnServerStatusChanged;
+        _settings.Changed += OnSettingsChanged;
+        _leases.ExpiryFailed += OnExpiryFailed;
+        _raw.StopFailed += OnRawStopFailed;
+        try
+        {
+            _background.Value.ApplicationSleepEvent += OnApplicationSleep;
+        }
+        catch (Exception ex)
+        {
+            _audit.Warning($"sleep stop not available: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The MCP entry of a device when MCP owns a live connection to it.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    public ConnectionEntry? GetOwned(Device device) => _registry.GetOwned(device);
+
+    /// <summary>
+    /// Ids of the devices MCP owns right now.
+    /// </summary>
+    public IReadOnlyList<string> OwnedDeviceIds() => _registry.McpEntries()
+        .Where(e => e.Device is not null && e.Device.DeviceState != DeviceState.Disconnected).Select(e => e.Device!.Id).ToList();
+
+    /// <summary>
+    /// Records a successful MCP connect and starts watching the connection.
+    /// </summary>
+    /// <param name="device">The connected device.</param>
+    /// <param name="plan">Channel types of the connection.</param>
+    public void Adopt(Device device, ChannelPlan plan)
+    {
+        _registry.Adopt(device, plan);
+        lock (_lock)
+        {
+            if (_tickTimer is null && !_disposed)
+            {
+                _tickTimer = _time.CreateTimer(_ => _ = TickAsync(), null, TickInterval, TickInterval);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Why control is not possible right now (switch off or server not running), or null. Read at every call.
+    /// </summary>
+    public OutputRefusal? CheckActive()
+    {
+        if (!_settings.AllowControl)
+        {
+            return new OutputRefusal(ControlErrors.ControlDisabled, "Device control was switched off.");
+        }
+
+        return _server.Status.State != McpServerState.Running
+            ? new OutputRefusal(ControlErrors.ControlDisabled, "The MCP server is not running.")
+            : null;
+    }
+
+    /// <summary>
+    /// Why raw sending is not possible for a device right now, or null.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    public OutputRefusal? CheckRawAllowed(Device device)
+    {
+        if (CheckActive() is { } inactive)
+        {
+            return inactive;
+        }
+
+        if (!_settings.EffectiveRaw)
+        {
+            return new OutputRefusal(ControlErrors.RawDisabled, "Raw sending was switched off.");
+        }
+
+        return CheckOwned(device);
+    }
+
+    // Guard of the lease manager: runs under the device lock before every non-zero output.
+    private OutputRefusal? CheckOutputAllowed(Device device) => CheckActive() ?? CheckOwned(device);
+
+    private OutputRefusal? CheckOwned(Device device)
+    {
+        var entry = _registry.Get(device.Address);
+        return entry is { Owner: ConnectionOwner.Mcp, Device: not null, Releasing: false } && device.DeviceState == DeviceState.Connected
+            ? null
+            : new OutputRefusal(ControlErrors.NotOwned, $"Device '{device.Id}' is being released or is not an MCP connection any more.");
+    }
+
+    /// <summary>
+    /// Callback handed to <c>Device.ConnectAsync</c>: the connection ended. Never blocks (the device calls it from inside its lock).
+    /// </summary>
+    /// <param name="device">The device.</param>
+    public void OnDeviceLost(Device device)
+    {
+        var entry = _registry.Get(device.Address);
+        if (entry is { Owner: ConnectionOwner.Mcp, Device: not null } && !entry.Releasing)
+        {
+            HandleEnded(entry, "connection lost");
+        }
+    }
+
+    /// <summary>
+    /// Ids of the devices a page or the player uses; an unknown answer (error, timeout, no probe) counts as none.
+    /// </summary>
+    /// <param name="token">Cancellation.</param>
+    public async Task<IReadOnlySet<string>> DevicesInUseAsync(CancellationToken token)
+    {
+        try
+        {
+            using var limit = new CancellationTokenSource(ProbeTimeout, _time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, token);
+            var ids = await Probe.GetDeviceIdsInUseAsync(linked.Token).WaitAsync(linked.Token);
+            Interlocked.Exchange(ref _probeFailureLogged, 0);
+            return ids ?? new HashSet<string>();
+        }
+        catch (Exception ex)
+        {
+            // Without the probe a page and MCP may both write: say so once, not at every tick.
+            if (Interlocked.Exchange(ref _probeFailureLogged, 1) == 0)
+            {
+                _audit.Warning($"page probe failed, takeover detection is blind until it works again: {ex.Message}");
+            }
+
+            return new HashSet<string>();
+        }
+    }
+
+    /// <summary>
+    /// Zeroes every channel of every MCP-owned device and drops all leases and raw holds. Synchronous on the calling
+    /// thread, never needs the UI thread, each device and channel in its own try/catch, never throws.
+    /// </summary>
+    /// <param name="reason">Reason for the audit line.</param>
+    /// <param name="waitForRawStop">Whether to wait (bounded) for the raw stop telegram; the zero writes are done in any case.</param>
+    /// <returns>The number of dropped leases.</returns>
+    public int EmergencyStop(string reason, bool waitForRawStop = true)
+    {
+        var dropped = 0;
+        try
+        {
+            var entries = _registry.McpEntries();
+            var needStop = new Dictionary<string, Device>();
+            foreach (var (device, _) in _leases.RawHolds())
+            {
+                needStop[device.Id] = device;
+            }
+
+            dropped = _leases.LeaseCount;
+            foreach (var entry in entries)
+            {
+                // Under the device lock: a concurrent set_output is either zeroed here or refused by the guard. The drop of
+                // the raw hold is part of it, so a hold that a concurrent send_raw armed in the meantime is seen here too.
+                _leases.ZeroDevice(entry.Device!, out var droppedHold);
+                if (droppedHold)
+                {
+                    needStop[entry.Device!.Id] = entry.Device;
+                }
+            }
+
+            _leases.DropAll(out var lateHolds);
+            foreach (var device in lateHolds)
+            {
+                needStop[device.Id] = device;
+            }
+
+            // A raw drive that is still being written (hold not yet armed) is followed by the stop as well. These stops leave
+            // the switches on, so the guards do not help here.
+            foreach (var entry in entries.Where(e => _raw.IsBusy(e.Device!)))
+            {
+                needStop[entry.Device!.Id] = entry.Device!;
+            }
+
+            var stops = needStop.Values.Select(d => _raw.SendStopAsync(d, reason)).ToArray();
+            if (waitForRawStop && stops.Length > 0)
+            {
+                Task.WaitAll(stops, RawStopWait);
+            }
+
+            _audit.Info($"emergency stop reason={reason} devices={entries.Count} leases={dropped} rawStops={needStop.Count}");
+        }
+        catch (Exception ex)
+        {
+            _audit.Error($"emergency stop failed ({reason}): {ex.Message}");
+        }
+
+        return dropped;
+    }
+
+    /// <summary>
+    /// Zeroes the channels of one device, drops its leases and raw hold (the hold's stop telegram is sent) and disconnects it.
+    /// A failing disconnect never undoes the stop.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <param name="reason">Reason for the audit line.</param>
+    /// <param name="timeout">How long to wait for the disconnect.</param>
+    /// <param name="token">Cancellation of the wait.</param>
+    public async Task<ReleaseOutcome> ReleaseAsync(Device device, string reason, TimeSpan timeout, CancellationToken token)
+    {
+        var entry = _registry.Get(device.Address);
+        if (entry is not null)
+        {
+            entry.Releasing = true;
+        }
+
+        var stopped = _leases.ZeroDevice(device, out var hadHold);
+        if (hadHold || _raw.IsBusy(device))
+        {
+            _ = _raw.SendStopAsync(device, reason);
+        }
+
+        // Every raw stop of this device (this one, an emergency stop, an expiring hold) is written before the link is closed.
+        await _raw.WaitForStopsAsync(device, TimeSpan.FromSeconds(10));
+
+        _audit.Info($"disconnect dev={device.Id} reason={reason}");
+        var timedOut = false;
+        var uiUnavailable = false;
+        try
+        {
+            await _dispatcher.InvokeAsync(device.DisconnectAsync, DispatchTimeout, token).WaitAsync(timeout, _time, token);
+        }
+        catch (UiDispatchTimeoutException)
+        {
+            uiUnavailable = true;
+            _audit.Error($"disconnect dev={device.Id} not started: the UI thread is unavailable (outputs are stopped)");
+        }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            _audit.Warning($"disconnect dev={device.Id} did not finish within {timeout.TotalSeconds:0}s");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _audit.Error($"disconnect dev={device.Id} failed: {ex.Message}");
+        }
+
+        if (entry is not null)
+        {
+            _registry.Remove(entry);
+        }
+
+        return new ReleaseOutcome(stopped, device.DeviceState, timedOut, uiUnavailable);
+    }
+
+    /// <summary>
+    /// Releases every MCP-owned device (best effort, in parallel).
+    /// </summary>
+    /// <param name="reason">Reason for the audit line.</param>
+    public async Task ReleaseAllAsync(string reason)
+    {
+        try
+        {
+            var devices = _registry.McpEntries().Select(e => e.Device!).ToList();
+            await Task.WhenAll(devices.Select(d => ReleaseAsync(d, reason, ReleaseTimeout, CancellationToken.None)));
+        }
+        catch (Exception ex)
+        {
+            _audit.Error($"release all failed ({reason}): {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// One watchdog round (every 500 ms while MCP owns a connection): detects lost connections and pages that took a
+    /// device over. Public so tests can drive it.
+    /// </summary>
+    public async Task TickAsync()
+    {
+        if (Interlocked.Exchange(ref _ticking, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            await WatchAsync();
+        }
+        catch (Exception ex)
+        {
+            _audit.Error($"watchdog failed: {ex.Message}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _ticking, 0);
+        }
+    }
+
+    private async Task WatchAsync()
+    {
+        foreach (var entry in _registry.McpEntries().Where(e => !e.Releasing && e.Device!.DeviceState != DeviceState.Connected))
+        {
+            HandleEnded(entry, "connection ended by app or device");
+        }
+
+        var owned = _registry.McpEntries().Where(e => !e.Releasing).ToList();
+        if (owned.Count == 0)
+        {
+            DisposeTickTimer();
+            return;
+        }
+
+        var inUse = await DevicesInUseAsync(CancellationToken.None);
+        foreach (var entry in owned.Where(e => inUse.Contains(e.Device!.Id)))
+        {
+            _audit.Warning($"takeover dev={entry.Device!.Id}: a page uses the device, MCP releases it");
+            await ReleaseAsync(entry.Device!, "takeover", ReleaseTimeout, CancellationToken.None);
+        }
+    }
+
+    // The link is gone: drop the bookkeeping without writing anything.
+    private void HandleEnded(ConnectionEntry entry, string reason)
+    {
+        var device = entry.Device!;
+        _leases.DropDevice(device.Id, reason);
+        _registry.Remove(entry);
+        _audit.Warning($"{reason} dev={device.Id}");
+    }
+
+    private void DisposeTickTimer()
+    {
+        lock (_lock)
+        {
+            _tickTimer?.Dispose();
+            _tickTimer = null;
+        }
+    }
+
+    // Server stopped, restarting or failed: motors stop and the devices are released.
+    private void OnServerStatusChanged(object? sender, EventArgs e)
+    {
+        if (_server.Status.State == McpServerState.Running || (_registry.McpEntries().Count == 0 && _leases.LeaseCount == 0 && _leases.HoldCount == 0))
+        {
+            return;
+        }
+
+        EmergencyStop("server-stop", waitForRawStop: false);
+        _ = ReleaseAllAsync("server-stop");
+    }
+
+    // Switch changes: control off stops and releases everything, raw off only ends raw holds.
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        bool controlWasOn;
+        bool rawWasOn;
+        var control = _settings.AllowControl;
+        var raw = _settings.EffectiveRaw;
+        lock (_lock)
+        {
+            controlWasOn = _lastControl;
+            rawWasOn = _lastRaw;
+            _lastControl = control;
+            _lastRaw = raw;
+        }
+
+        if (controlWasOn && !control)
+        {
+            _audit.Warning("settings off: allow control, stopping and releasing all devices");
+            EmergencyStop("control-off", waitForRawStop: false);
+            _ = ReleaseAllAsync("control-off");
+        }
+        else if (rawWasOn && !raw)
+        {
+            _audit.Warning("settings off: allow raw send, ending raw holds");
+            foreach (var entry in _registry.McpEntries())
+            {
+                var device = entry.Device!;
+                if (_leases.DropRawHold(device.Id) || _raw.IsBusy(device))
+                {
+                    _ = _raw.SendStopAsync(device, "raw-off");
+                }
+            }
+        }
+    }
+
+    private void OnApplicationSleep(object? sender, EventArgs e) => EmergencyStop("sleep", waitForRawStop: false);
+
+    // The raw stop telegram could not be written: last resort is to disconnect. The hub has no known failsafe, so the motor
+    // may keep running; the disconnect at least ends the session and its own zero values may still get through.
+    private void OnRawStopFailed(Device device)
+    {
+        var entry = _registry.Get(device.Address);
+        if (entry is { Owner: ConnectionOwner.Mcp, Device: not null, Releasing: false })
+        {
+            _ = ReleaseAsync(device, "raw-stop-fail", ReleaseTimeout, CancellationToken.None);
+        }
+    }
+
+    private void OnExpiryFailed(Device device) => _ = ReleaseAsync(device, "lease-fail", ReleaseTimeout, CancellationToken.None);
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
+        EmergencyStop("dispose");
+        DisposeTickTimer();
+        _server.StatusChanged -= OnServerStatusChanged;
+        _settings.Changed -= OnSettingsChanged;
+        _leases.ExpiryFailed -= OnExpiryFailed;
+        _raw.StopFailed -= OnRawStopFailed;
+        try
+        {
+            if (_background.IsValueCreated)
+            {
+                _background.Value.ApplicationSleepEvent -= OnApplicationSleep;
+            }
+        }
+        catch
+        {
+            // the container is going down anyway
+        }
+    }
+}
