@@ -152,12 +152,16 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
         using var second = new LiveClient(_broker.Port, new ObservableCollectionHost(), published: published);
         await second.Service.RestartAsync();
         await Wait.UntilAsync(() => second.Service.Status.State == MqttState.Connected, "connected");
-        await Wait.UntilAsync(() => _seen.Count(m => m.Topic.EndsWith("/state") && m.Payload.Length == 0) >= 1, "clearing message arrived");
+        // all three topics of the device are cleared one after the other (state, battery, info): wait for the last one too
+        await Wait.UntilAsync(() => new[] { "/state", "/battery", "/info" }.All(suffix => _seen.Any(m => m.Topic.EndsWith(suffix) && m.Payload.Length == 0)), "clearing messages arrived");
 
         var (watcher, received) = await SubscribeAsync(_broker.Port, "bc2/it/device/#");
         using var _ = watcher;
-        await Task.Delay(300); // retained messages would arrive right after the subscription
-        received.Should().BeEmpty();
+        // Retained messages are queued for the new subscription before anything published later: a marker that the watcher
+        // receives back therefore comes after every retained message that exists (no fixed delay).
+        await watcher.PublishAsync(new MqttOutgoing("bc2/it/device/marker", "m", 1, false), CancellationToken.None);
+        await Wait.UntilAsync(() => received.Any(m => m.Topic == "bc2/it/device/marker"), "marker delivered");
+        received.Where(m => m.Topic != "bc2/it/device/marker").Should().BeEmpty();
     }
 
     [Fact]
