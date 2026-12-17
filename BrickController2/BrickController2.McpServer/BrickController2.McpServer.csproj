@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Bolt-on MCP (Model Context Protocol) diagnostics server. Plain net10.0 like the core project, so the three
+    platform heads and the Linux unit tests can all reference it. Registered through one Autofac module.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>BrickController2.McpServer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="EmbedIO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BrickController2\BrickController2.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrickController2.Tests" />
+  </ItemGroup>
+
+</Project>
