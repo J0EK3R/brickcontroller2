@@ -46,8 +46,9 @@ namespace BrickController2.iOS
                     autofacBuilder.RegisterModule(new DeviceManagementModule());
                     autofacBuilder.RegisterModule(new InputDeviceManagementModule());
                     autofacBuilder.RegisterModule(new UiModule());
-                    // MCP diagnostics server: must stay the LAST module (its BLE decorator has to wrap all other decorators).
+                    // MCP diagnostics server: must stay the last module that decorates IBluetoothLEService (its capture decorator has to wrap all other BLE decorators).
                     autofacBuilder.RegisterModule(new McpServerModule());
+                    autofacBuilder.RegisterModule(new McpOutputsModule()); // MCP outputs extension: adds no BLE decorator
                 });
 
             return builder.Build();
