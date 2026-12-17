@@ -60,6 +60,7 @@ public partial class App : MauiWinUIApplication
                 autofacBuilder.RegisterModule<UiModule>();
                 // MQTT client (bolt-on, off by default); keep it registered after all core modules.
                 autofacBuilder.RegisterModule<MqttModule>();
+                autofacBuilder.RegisterModule<MqttValuesModule>();
             });
 
         return builder.Build();
