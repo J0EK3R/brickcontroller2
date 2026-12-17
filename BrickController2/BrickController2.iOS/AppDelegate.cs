@@ -11,6 +11,7 @@ using BrickController2.Extensions;
 using BrickController2.DeviceManagement.DI;
 using BrickController2.iOS.PlatformServices.DI;
 using BrickController2.InputDeviceManagement.DI;
+using BrickController2.McpServer.DI;
 using BrickController2.iOS.UI.Services.DI;
 using BrickController2.UI.DI;
 using BrickController2.iOS.UI.CustomHandlers;
@@ -45,6 +46,8 @@ namespace BrickController2.iOS
                     autofacBuilder.RegisterModule(new DeviceManagementModule());
                     autofacBuilder.RegisterModule(new InputDeviceManagementModule());
                     autofacBuilder.RegisterModule(new UiModule());
+                    // MCP diagnostics server: must stay the LAST module (its BLE decorator has to wrap all other decorators).
+                    autofacBuilder.RegisterModule(new McpServerModule());
                 });
 
             return builder.Build();
