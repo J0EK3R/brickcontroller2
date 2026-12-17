@@ -1,8 +1,8 @@
 # Feature blocks of the brickcontroller2 fork
 
 `main` is a GENERATED branch: `vicocz/default` + an ordered list of feature blocks (small stacked
-branches) + the workflows block. Further release channels `releases/<name>` are generated the same way.
-**Fixes are made in the block branch, never on `main` / `releases/*`.** Nothing is pushed by the scripts;
+branches) + the workflows block. Further channels `build/<name>` are generated the same way.
+**Fixes are made in the block branch, never on `main` / `build/*`.** Nothing is pushed by the scripts;
 publishing needs the explicit approval of the product owner.
 
 ## Branches and tags
@@ -13,14 +13,14 @@ publishing needs the explicit approval of the product owner.
 | `featureblock/workflows` | the CI workflow commit (`J0EK3R-*` files only); appended automatically, always LAST |
 | `featureblock/_meta` | this branch: channel files, scripts, selftest (checked out as worktree `brickcontroller2.meta`) |
 | `PR/vicocz/<name>` | pull request to vicocz: only the upstream-relevant change, no workflow commit |
-| `wip/<name>` | work in progress (e.g. `wip/MKH4.0`, `wip/DISettings`). NEVER in `main`; MAY be in `releases/*` channels. When finished it becomes a `featureblock/*` or `PR/vicocz/*` |
+| `wip/<name>` | work in progress (e.g. `wip/MKH4.0`, `wip/DISettings`). NEVER in `main`; MAY be in `build/*` channels. When finished it becomes a `featureblock/*` or `PR/vicocz/*` |
 | `backlog/<name>` | parked work, never built, in no channel file |
-| `main`, `releases/<name>` | GENERATED channels |
+| `main`, `build/<name>` | GENERATED channels |
 | `backup/<branch with / -> ->-<date>[-n]` | tag of a channel branch before it was rewritten (`backup/main-2026-11-28`, `backup/releases-MKH4.0-2026-11-28`) |
 | `release/*` (singular), `Release-*` tags | old snapshots, not touched by the scripts |
 
 ## Channel files `channels/<name>.conf`
-`main.conf` -> branch `main`; any other `<name>.conf` -> branch `releases/<name>`. One block per line in
+`main.conf` -> branch `main`; any other `<name>.conf` -> branch `build/<name>`. One block per line in
 cherry-pick order, `#` starts a comment:
 ```
 <branch>   [<needs>]   [<check>]

@@ -158,8 +158,8 @@ new_sandbox
 git -C "$F" checkout -q -b wip/m "$UP"; commit_file "$F" M.txt $'m\n' "wip m"; git -C "$F" checkout -q --detach
 C="$SB/fork.meta/channels"
 printf 'include main\nwip/m\n' >"$C/X.conf"
-run "$REB" X --no-fetch; ok "releases/X builds" rc_is 0
-ok "order: main blocks, wip, workflows last" [ "$(subjects "$UP..releases/X")" = "block a|block c|block b|wip m|workflows" ]
+run "$REB" X --no-fetch; ok "build/X builds" rc_is 0
+ok "order: main blocks, wip, workflows last" [ "$(subjects "$UP..build/X")" = "block a|block c|block b|wip m|workflows" ]
 printf 'wip/m\n' >"$C/Y.conf"; cp "$C/main.conf" "$SB/main.conf.orig"
 printf 'featureblock/a\nwip/m\n' >"$C/main.conf"
 run "$REB" main --no-fetch; ok "wip/* in main.conf rejected" rc_is 1; ok "reason shown" has "never be part of main"

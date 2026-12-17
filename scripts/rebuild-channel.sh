@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rebuild-channel.sh - regenerate a channel branch (main or releases/<name>) from its channel
+# rebuild-channel.sh - regenerate a channel branch (main or build/<name>) from its channel
 # file: vicocz/default + the listed blocks (cherry-picked in order) + the workflows block.
 #
 # Usage: rebuild-channel.sh <channel>|--all [--no-fetch] [--no-check]

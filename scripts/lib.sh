@@ -3,7 +3,7 @@
 # rebuild-channel.sh and the selftest; never executed directly).
 #
 # Concepts:
-#   * A "channel" is a generated branch: `main`, or `releases/<name>` for every other channel.
+#   * A "channel" is a generated branch: `main`, or `build/<name>` for every other channel.
 #   * A channel file `channels/<name>.conf` lists the blocks (branches) of the channel in
 #     cherry-pick order.  `featureblock/workflows` is appended implicitly and is always last.
 #   * A block may name several needs (comma separated, no spaces): the FIRST need is the base the
@@ -57,7 +57,7 @@ die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 # channel_branch <channel>: branch generated for a channel.
 channel_branch() {
-  if [[ "$1" == main ]]; then echo main; else echo "releases/$1"; fi
+  if [[ "$1" == main ]]; then echo main; else echo "build/$1"; fi
 }
 
 # list_channels: names of all channel files, `main` first.
@@ -128,8 +128,8 @@ read_manifest() {
       featureblock/_meta) die "$ref is the meta branch, not a block" ;;
       featureblock/*|PR/vicocz/*) ;;
       wip/*)
-        [[ "$channel" != main ]] || die "$ref: wip/* branches must never be part of main (only of releases/* channels)" ;;
-      *) die "$ref: unsupported branch name (expected featureblock/*, PR/vicocz/* or, in releases/* channels, wip/*)" ;;
+        [[ "$channel" != main ]] || die "$ref: wip/* branches must never be part of main (only of build/* channels)" ;;
+      *) die "$ref: unsupported branch name (expected featureblock/*, PR/vicocz/* or, in build/* channels, wip/*)" ;;
     esac
     branch_exists "$ref" || die "branch $ref (channel $channel) does not exist"
     case "${CHECKS[$i]}" in test|none) ;; *) die "$ref: unknown check '${CHECKS[$i]}' (use test or none)" ;; esac
