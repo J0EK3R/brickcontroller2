@@ -119,6 +119,7 @@ public sealed class FakeTransport : IMqttTransport
     private readonly Queue<Exception> _connectFailures = new();
     private readonly HashSet<string> _settleSeen = [];
     private int _blockedPublishes;
+    private CancellationTokenSource _connection = new();
     private int _cancelledPublishes;
 
     /// <inheritdoc />
@@ -165,6 +166,8 @@ public sealed class FakeTransport : IMqttTransport
     public void Drop()
     {
         IsConnected = false;
+        // publishes that wait for an acknowledgement fail, then the next connection starts with a fresh token
+        Interlocked.Exchange(ref _connection, new CancellationTokenSource()).Cancel();
         Disconnected?.Invoke(this, EventArgs.Empty);
     }
 
@@ -211,13 +214,15 @@ public sealed class FakeTransport : IMqttTransport
         if (PublishBlock is { } block)
         {
             Interlocked.Increment(ref _blockedPublishes);
+            // a lost connection fails a publish that waits for its acknowledgement (like the real client does)
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, Volatile.Read(ref _connection).Token);
             try
             {
-                await block.WaitAsync(token);
+                await block.WaitAsync(linked.Token);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                // a publish that is cancelled while it waits (like a QoS 1 publish waiting for its acknowledgement)
+                // a publish that is cancelled by its token while it waits (like a QoS 1 publish waiting for its acknowledgement)
                 Interlocked.Increment(ref _cancelledPublishes);
                 throw;
             }
