@@ -63,6 +63,7 @@ public partial class App : MauiWinUIApplication
                 // MQTT client (bolt-on, off by default); keep it registered after all core modules.
                 autofacBuilder.RegisterModule<MqttModule>();
                 autofacBuilder.RegisterModule<MqttValuesModule>();
+                autofacBuilder.RegisterModule<MqttControlModule>();
                 // MCP diagnostics server: must stay the last module that decorates IBluetoothLEService (its capture decorator has to wrap all other BLE decorators).
                 autofacBuilder.RegisterModule<McpServerModule>();
                 autofacBuilder.RegisterModule<McpOutputsModule>(); // MCP outputs extension: adds no BLE decorator
