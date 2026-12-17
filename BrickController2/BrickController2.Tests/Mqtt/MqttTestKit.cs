@@ -431,7 +431,7 @@ public sealed class ClientRig : IDisposable
     private int _settleCounter;
 
     public ClientRig(bool enabled = true, string broker = "broker", params Device[] devices)
-        : this(enabled, broker, devices, [])
+        : this(null, enabled, broker, devices, [])
     {
     }
 
@@ -439,6 +439,20 @@ public sealed class ClientRig : IDisposable
     /// Like the other constructor, with additional features after the built-in ones (e.g. a scripted test feature).
     /// </summary>
     public ClientRig(bool enabled, string broker, Device[] devices, IMqttFeature[] extraFeatures)
+        : this(null, enabled, broker, devices, extraFeatures)
+    {
+    }
+
+    /// <summary>
+    /// Like the other constructor, plus one more feature (built from the rig) that is started after the three standard ones;
+    /// when it is an <see cref="IMqttFeatureFlag"/> the info publisher reads it.
+    /// </summary>
+    public ClientRig(Func<ClientRig, IMqttFeature>? extra, bool enabled, string broker, Device[] devices)
+        : this(extra, enabled, broker, devices, [])
+    {
+    }
+
+    private ClientRig(Func<ClientRig, IMqttFeature>? extra, bool enabled, string broker, Device[] devices, IMqttFeature[] extraFeatures)
     {
         Settings.Enabled = enabled;
         Settings.Broker = broker;
@@ -448,16 +462,19 @@ public sealed class ClientRig : IDisposable
         Devices = new System.Collections.ObjectModel.ObservableCollection<Device>(devices);
         var manager = new Mock<IDeviceManager>();
         manager.SetupGet(m => m.Devices).Returns(Devices);
+        DeviceManager = manager.Object;
+        var extraFeature = extra?.Invoke(this);
 
-        Status = new BrickController2.Mqtt.Publishing.StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), Clock, []);
+        Status = new BrickController2.Mqtt.Publishing.StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), Clock, extraFeature is IMqttFeatureFlag flag ? [flag] : []);
         DevicePublisher = new BrickController2.Mqtt.Publishing.DevicePublisher(manager.Object, Queue, Topics, Preferences);
         Log = new BrickController2.Mqtt.Publishing.MqttLogPipeline(Queue, Topics, Settings, Clock);
-        Service = new MqttClientService(Settings, Secrets, Transport, Queue, Topics, [Status, DevicePublisher, Log, .. extraFeatures], Clock, () => 0.5);
+        Service = new MqttClientService(Settings, Secrets, Transport, Queue, Topics, [Status, DevicePublisher, Log, .. extraFeature is null ? [] : new[] { extraFeature }, .. extraFeatures], Clock, () => 0.5);
     }
 
     public FakeClock Clock { get; } = new();
     public FakeTransport Transport { get; } = new();
     public MemorySecretStore Secrets { get; } = new();
+    public IDeviceManager DeviceManager { get; private set; } = null!;
     public MemoryPreferences Preferences { get; } = new();
     public MqttSettings Settings { get; } = new(new MemoryPreferences(), new FakeMqttEnvironment());
     public OutgoingQueue Queue { get; } = new();
