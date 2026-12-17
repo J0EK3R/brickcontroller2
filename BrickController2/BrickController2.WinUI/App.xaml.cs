@@ -6,6 +6,7 @@ using BrickController2.Database.DI;
 using BrickController2.DeviceManagement.DI;
 using BrickController2.Extensions;
 using BrickController2.InputDeviceManagement.DI;
+using BrickController2.McpServer.DI;
 using BrickController2.UI.Controls;
 using BrickController2.UI.DI;
 using BrickController2.Windows.PlatformServices.DI;
@@ -58,6 +59,8 @@ public partial class App : MauiWinUIApplication
                 autofacBuilder.RegisterModule<DeviceManagementModule>();
                 autofacBuilder.RegisterModule<InputDeviceManagementModule>();
                 autofacBuilder.RegisterModule<UiModule>();
+                // MCP diagnostics server: must stay the LAST module (its BLE decorator has to wrap all other decorators).
+                autofacBuilder.RegisterModule<McpServerModule>();
             });
 
         return builder.Build();

@@ -1,0 +1,106 @@
+// Autofac registrations of the MCP diagnostics server (the only hook the platform heads need).
+using System;
+using System.Threading.Tasks;
+using Autofac;
+using BrickController2.Extensions;
+using BrickController2.McpServer.Ble;
+using BrickController2.McpServer.Diagnostics;
+using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Protocol;
+using BrickController2.McpServer.Security;
+using BrickController2.McpServer.Settings;
+using BrickController2.McpServer.Tools;
+using BrickController2.PlatformServices.BluetoothLE;
+using Microsoft.Extensions.Logging;
+using Microsoft.Maui.ApplicationModel;
+using Microsoft.Maui.ApplicationModel.DataTransfer;
+
+namespace BrickController2.McpServer.DI;
+
+/// <summary>
+/// Registers everything of the MCP server. The platform heads register it as the LAST module: Autofac applies
+/// decorators in registration order, so the traffic capture wraps the BLE service including all other decorators
+/// (e.g. the USB stick routing) and sees the real traffic. The server is switched off by default.
+/// </summary>
+public sealed class McpServerModule : Module
+{
+    /// <inheritdoc />
+    protected override void Load(ContainerBuilder builder)
+    {
+        RegisterCapture(builder);
+        RegisterProtocol(builder);
+        RegisterTools(builder);
+        RegisterSettings(builder);
+
+        // Host and lifecycle. IStartable makes Autofac create the singleton when the container is built.
+        builder.RegisterType<EmbedIoMcpHttpHost>().As<IMcpHttpHost>().InstancePerDependency();
+        builder.RegisterType<McpServerHostService>().AsSelf().As<IMcpServerService>().As<IStartable>().SingleInstance();
+    }
+
+    /// <summary>
+    /// Buffers, observers and the BLE decorator.
+    /// </summary>
+    private static void RegisterCapture(ContainerBuilder builder)
+    {
+        builder.RegisterInstance(TimeProvider.System).As<TimeProvider>().SingleInstance().IfNotRegistered(typeof(TimeProvider));
+        builder.RegisterType<McpRuntimeState>().AsSelf().SingleInstance();
+        builder.RegisterType<TraceBuffer>().AsSelf().SingleInstance();
+        builder.RegisterType<BleTrafficBuffer>().AsSelf().SingleInstance();
+        builder.RegisterType<OutputTracker>().AsSelf().SingleInstance();
+        builder.RegisterType<McpLogSink>().AsSelf().SingleInstance();
+        builder.RegisterType<DebugTraceListener>().AsSelf().SingleInstance();
+        builder.RegisterType<DeviceEventsObserver>().AsSelf().SingleInstance();
+        builder.RegisterType<UnhandledExceptionObserver>().AsSelf().SingleInstance();
+
+        // The app's ILoggerFactory collects the ILoggerProvider registrations of the container.
+        builder.RegisterType<McpLoggerProvider>().As<ILoggerProvider>().SingleInstance();
+
+        builder.RegisterDecorator<TrafficCapturingBluetoothLEService, IBluetoothLEService>();
+    }
+
+    /// <summary>
+    /// Protocol, authorization and the HTTP endpoint.
+    /// </summary>
+    private static void RegisterProtocol(ContainerBuilder builder)
+    {
+        builder.RegisterType<McpToolRegistry>().AsSelf().SingleInstance();
+        builder.RegisterType<McpProtocolHandler>().AsSelf().SingleInstance();
+        builder.RegisterType<McpHttpEndpoint>().AsSelf().SingleInstance();
+        builder.RegisterType<McpAuthenticator>().AsSelf().SingleInstance();
+        builder.RegisterType<McpTokenStore>().As<IMcpTokenStore>().SingleInstance();
+        builder.RegisterType<MauiSecretStore>().As<ISecretStore>().SingleInstance();
+    }
+
+    /// <summary>
+    /// The stage 1 tools (every <see cref="IMcpTool"/> registration is offered by the server).
+    /// </summary>
+    private static void RegisterTools(ContainerBuilder builder)
+    {
+        builder.RegisterType<MauiAppEnvironment>().As<IAppEnvironment>().SingleInstance();
+        builder.RegisterType<AppInfoTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ListDevicesTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<GetDeviceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<GetTraceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ClearTraceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<GetBleTrafficTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<GetOutputsTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<StopAllTool>().As<IMcpTool>().SingleInstance();
+    }
+
+    /// <summary>
+    /// Settings storage and the four rows of the settings page (#317 mechanism, no page code is touched).
+    /// Server events come from background threads, so the rows get the UI thread dispatcher.
+    /// </summary>
+    private static void RegisterSettings(ContainerBuilder builder)
+    {
+        builder.RegisterType<McpSettings>().As<IMcpSettings>().SingleInstance();
+
+        var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
+        builder.RegisterSettingsItem<McpEnabledSettingsItem>().WithParameter(dispatch);
+        builder.RegisterSettingsItem<McpPortSettingsItem>().WithParameter(dispatch);
+        builder.RegisterSettingsItem<McpTokenSettingsItem>()
+            .WithParameter(dispatch)
+            .WithParameter(TypedParameter.From<Func<string, Task>>(text => Clipboard.Default.SetTextAsync(text)));
+        builder.RegisterSettingsItem<McpBufferSettingsItem>().WithParameter(dispatch);
+    }
+}
