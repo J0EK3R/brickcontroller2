@@ -118,6 +118,8 @@ public sealed class FakeTransport : IMqttTransport
     private readonly List<MqttOutgoing> _published = [];
     private readonly Queue<Exception> _connectFailures = new();
     private readonly HashSet<string> _settleSeen = [];
+    private int _blockedPublishes;
+    private int _cancelledPublishes;
 
     /// <inheritdoc />
     public event EventHandler? Disconnected;
@@ -188,6 +190,16 @@ public sealed class FakeTransport : IMqttTransport
     }
 
     /// <summary>
+    /// Number of publishes that started waiting for <see cref="PublishBlock"/>.
+    /// </summary>
+    public int BlockedPublishes => Volatile.Read(ref _blockedPublishes);
+
+    /// <summary>
+    /// Number of publishes that were cancelled while they waited for <see cref="PublishBlock"/>.
+    /// </summary>
+    public int CancelledPublishes => Volatile.Read(ref _cancelledPublishes);
+
+    /// <summary>
     /// While set, publishes wait for this task (or for cancellation): simulates a slow broker.
     /// </summary>
     public Task? PublishBlock { get; set; }
@@ -198,7 +210,17 @@ public sealed class FakeTransport : IMqttTransport
         token.ThrowIfCancellationRequested();
         if (PublishBlock is { } block)
         {
-            await block.WaitAsync(token);
+            Interlocked.Increment(ref _blockedPublishes);
+            try
+            {
+                await block.WaitAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                // a publish that is cancelled while it waits (like a QoS 1 publish waiting for its acknowledgement)
+                Interlocked.Increment(ref _cancelledPublishes);
+                throw;
+            }
         }
 
         lock (_lock)

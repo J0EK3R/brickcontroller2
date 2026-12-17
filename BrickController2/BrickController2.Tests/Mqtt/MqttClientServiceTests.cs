@@ -6,6 +6,8 @@ using BrickController2.DeviceManagement;
 using BrickController2.Mqtt.Connection;
 using BrickController2.Mqtt.Settings;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using Moq;
 using Xunit;
 
 namespace BrickController2.Tests.Mqtt;
@@ -308,6 +310,30 @@ public class MqttClientServiceTests
     }
 
     [Fact]
+    public async Task OrderlyStop_DoesNotCancelAPublishThatIsInFlight_AndStillSaysOffline()
+    {
+        using var rig = new ClientRig();
+        await rig.StartAsync();
+        var gate = new TaskCompletionSource();
+        rig.Transport.PublishBlock = gate.Task;
+        rig.Queue.Enqueue(new MqttOutgoing("bc2/test/inflight", "x", 1, true));
+        await Wait.UntilAsync(() => rig.Transport.BlockedPublishes == 1, "the publish is in flight");
+
+        // While the publish waits for its "acknowledgement" the stop must wait for it: a stop that cancelled the publish would be
+        // finished at once (the delay only gives that wrong behaviour time to show; with the fix the stop cannot finish earlier).
+        var stop = rig.Service.SetEnabledAsync(false);
+        (await Task.WhenAny(stop, Task.Delay(300))).Should().NotBeSameAs(stop);
+        rig.Transport.PublishBlock = null;
+        gate.SetResult();
+        await stop;
+
+        // cancelling an unacknowledged QoS 1 publish made the real client time out on the next one (the "offline" message)
+        rig.Transport.CancelledPublishes.Should().Be(0);
+        rig.Transport.On("bc2/test/inflight").Should().ContainSingle();
+        rig.Transport.On("bc2/test/status").Select(m => m.Payload).Should().Equal("online", "offline");
+    }
+
+    [Fact]
     public async Task StatusListenerThatThrows_DoesNotFailTheSession()
     {
         using var rig = new ClientRig();
@@ -316,6 +342,30 @@ public class MqttClientServiceTests
         await rig.StartAsync();
 
         rig.Service.Status.State.Should().Be(MqttState.Connected);
+    }
+
+    [Fact]
+    public async Task SwallowedFailures_AreLoggedAsWarnings()
+    {
+        var logger = new Mock<ILogger>();
+        var factory = new Mock<ILoggerFactory>();
+        factory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+        using var rig = new ClientRig();
+        var broken = new ScriptedFeature { FailStop = true };
+        using var service = new MqttClientService(rig.Settings, rig.Secrets, rig.Transport, rig.Queue, rig.Topics, [broken], rig.Clock, () => 0.5, factory.Object);
+        service.StatusChanged += (_, _) => throw new InvalidOperationException("Unable to find main thread.");
+
+        await service.RestartAsync();
+        await Wait.UntilAsync(() => service.Status.State == MqttState.Connected, "connected");
+        await service.SetEnabledAsync(false);
+
+        // the throwing listener (status changes) and the failing Stop each left a warning
+        logger.Verify(
+            l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("status listener failed")), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.AtLeastOnce);
+        logger.Verify(
+            l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("failed to stop")), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
     }
 
     // Counts starts and stops; Active = starts - stops (what is still attached after the session).
