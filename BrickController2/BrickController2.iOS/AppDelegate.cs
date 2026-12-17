@@ -48,6 +48,7 @@ namespace BrickController2.iOS
                     autofacBuilder.RegisterModule(new UiModule());
                     // MQTT client (bolt-on, off by default); keep it registered after all core modules.
                     autofacBuilder.RegisterModule(new MqttModule());
+                    autofacBuilder.RegisterModule(new MqttValuesModule());
                 });
 
             return builder.Build();
