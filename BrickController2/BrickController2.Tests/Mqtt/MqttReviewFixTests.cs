@@ -70,7 +70,7 @@ public class MqttReviewFixTests
             => HangAfterConnect && message.Payload == "offline" ? new TaskCompletionSource().Task : Task.CompletedTask;
 
         /// <inheritdoc />
-        public Task SubscribeAsync(string filter, int qos, CancellationToken token) => Task.CompletedTask;
+        public Task<bool> SubscribeAsync(string filter, int qos, CancellationToken token) => Task.FromResult(true);
     }
 
     private static MqttClientService CreateService(ScriptedTransport transport)
