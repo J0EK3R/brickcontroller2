@@ -280,7 +280,17 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
 
     private void OnStopAllCommand()
     {
-        if (_stopLimiter.TryTake())
+        // The token and the pending flag change together under _sync (lock order: _sync, then the limiter's own lock, which never
+        // takes _sync): an accepted request cancels a postponed stop of an earlier refused one, a request refused after it
+        // gets its own. The stop itself runs outside the lock.
+        bool run;
+        lock (_sync)
+        {
+            run = _stopLimiter.TryTake();
+            _stopPending = !run && _active;
+        }
+
+        if (run)
         {
             // an explicit command always runs, even if MQTT did not move anything before
             StopAll("cmd/stop_all received", unconditional: true);
@@ -290,10 +300,6 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
             // Flood protection: not more than the limit runs, but a request is never lost. It is remembered and the watchdog
             // performs one stop as soon as the bucket has a token, which is after the last request of the flood.
             Count(MqttControlRejection.RateLimited);
-            lock (_sync)
-            {
-                _stopPending = _active;
-            }
         }
     }
 
@@ -399,11 +405,14 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
     {
         lock (_sync)
         {
-            if (!unconditional && !_activity && !_leases.SessionArmed)
+            // a postponed stop_all makes the stop unconditional: the request must not be lost to a conditional stop that finds nothing
+            if (!unconditional && !_activity && !_leases.SessionArmed && !_stopPending)
             {
                 return;
             }
 
+            // this stop runs after every request seen so far, so it also serves a postponed one
+            _stopPending = false;
             ForgetHeldInputs();
         }
 

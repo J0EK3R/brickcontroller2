@@ -699,6 +699,72 @@ public class MqttControlFeatureTests
     }
 
     [Fact]
+    public void AnAcceptedStopAll_CancelsThePostponedStopOfAnEarlierRefusedOne()
+    {
+        using var rig = StartedRig();
+        for (var i = 0; i < 5; i++)
+        {
+            rig.Receive("cmd/stop_all", "1");
+        }
+
+        rig.Receive("cmd/stop_all", "1"); // refused: a stop is postponed
+        rig.Feature.DroppedCount(MqttControlRejection.RateLimited).Should().Be(1);
+
+        // one token is back (200 ms) but the watchdog (250 ms) has not ticked yet: the next request is accepted and stops
+        rig.Advance(TimeSpan.FromMilliseconds(210));
+        rig.Receive("cmd/stop_all", "1");
+
+        // the output is restarted after that stop
+        rig.Receive("input/1/axis/x", "0");
+        rig.Receive("input/1/axis/x", "1");
+        var before = rig.ValuesOf("x").Length;
+
+        // the watchdog ticks at 250 ms (no token yet) and at 500 ms (a token is back: the unfixed code stopped a second time)
+        rig.Advance(TimeSpan.FromMilliseconds(300));
+
+        rig.ValuesOf("x").Length.Should().Be(before, "the accepted request already served the postponed one");
+        rig.ValuesOf("x").Last().Should().Be(1f);
+    }
+
+    [Fact]
+    public void ARefusedStopAllAfterAnAcceptedOne_StillGetsItsOwnPostponedStop()
+    {
+        using var rig = StartedRig();
+        for (var i = 0; i < 4; i++)
+        {
+            rig.Receive("cmd/stop_all", "1");
+        }
+
+        rig.Receive("input/1/axis/x", "0");
+        rig.Receive("cmd/stop_all", "1"); // accepted (the last token)
+        rig.Receive("input/1/axis/x", "1");
+        rig.Receive("cmd/stop_all", "1"); // refused after the accepted one
+        rig.ValuesOf("x").Last().Should().Be(1f);
+
+        rig.Advance(TimeSpan.FromMilliseconds(300));
+
+        rig.ValuesOf("x").Last().Should().Be(0f, "the late request got its postponed stop");
+        var after = rig.ValuesOf("x").Length;
+        rig.Advance(TimeSpan.FromSeconds(2));
+        rig.ValuesOf("x").Length.Should().Be(after, "exactly one postponed stop");
+    }
+
+    [Fact]
+    public void APostponedStopAll_IsNotLost_WhenTheSessionEndsBeforeTheWatchdogRuns()
+    {
+        using var rig = StartedRig();
+        for (var i = 0; i < 6; i++)
+        {
+            rig.Receive("cmd/stop_all", "1"); // the sixth is refused
+        }
+
+        var writes = _motor.Writes.Length;
+        rig.Feature.Stop(); // a conditional stop: nothing was driven by MQTT, but a request is waiting
+
+        _motor.Writes.Length.Should().BeGreaterThan(writes, "the waiting request made the stop at the session end unconditional");
+    }
+
+    [Fact]
     public void RefreshCommand_RequestsASnapshot_AtMostOnceEveryTwoSeconds()
     {
         using var rig = StartedRig();
