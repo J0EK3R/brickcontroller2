@@ -2,7 +2,7 @@
 
 Bolt-on MQTT client: publishes status, log lines and device data to a broker. Off by default.
 Plain `net10.0` assembly (MQTTnet 5.2.0.1603, MQTT 3.1.1), registered by the single Autofac module `DI/MqttModule.cs`.
-Stage 1 of task 105 (status, log, devices). Planned: channel values (stage 2), control as a controller (stage 3).
+Stage 1 of task 105 (status, log, devices); channel values: see below. Planned: control as a controller (stage 3).
 
 ## Enable
 Settings page, group **MQTT**: set **MQTT broker** (`host`, `host:1884`, `[::1]:1883`, `ws://host:9001/mqtt`, `wss://...`),
@@ -34,6 +34,23 @@ retained topics of the old one once: `devices`, `info` and `device/<tid>/{state,
 `status` of the old prefix is set to `offline`. This also works after an app restart or when the broker was unreachable at the change;
 switching back to an old prefix never deletes the topics in use. A changed **broker address** cannot be cleaned up (the old broker is not
 contacted). Another instance that still uses the old prefix may lose its retained topics until its next snapshot.
+
+## Channel values (stage 2)
+Block `featureblock/mqtt-values` (module `MqttValuesModule`, needs the core hook `PR/vicocz/output-observer`: it does not build alone,
+it is built and tested in the channel). Row **MQTT publish values** (default on) switches it; a change restarts the connection,
+because `P/info` announces it (`features.values`).
+
+| Topic | Payload | QoS | Retain |
+|---|---|---|---|
+| `P/device/<tid>/channel/<n>` | actual output value, plain number in [-1, 1], at most 3 decimals (`0.5`, `-1`, `0`) | 0 | no |
+
+* Only values applied by playing a creation (controller input, sequences) are reported, not the test sliders of the UI.
+  The value is the requested one, not what the device quantised it to.
+* At most one message per 100 ms and channel; the newest value is always sent at the end of the interval. Zero and a change of
+  the sign are sent at once.
+* When a device leaves *Connected* (disconnect, removal) its non-zero channels are published as `0` at once.
+* After every (re)connect the last known values of the connected devices are published again. Values are only sent while
+  `P/status` is `online`; they are not retained, so a late subscriber sees nothing until the next change.
 
 ## Broker setup for a real test
 **A. Mosquitto on Windows 11**
