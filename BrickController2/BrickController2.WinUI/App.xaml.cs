@@ -58,8 +58,9 @@ public partial class App : MauiWinUIApplication
                 autofacBuilder.RegisterModule<DeviceManagementModule>();
                 autofacBuilder.RegisterModule<InputDeviceManagementModule>();
                 autofacBuilder.RegisterModule<UiModule>();
-                // MCP diagnostics server: must stay the LAST module (its BLE decorator has to wrap all other decorators).
+                // MCP diagnostics server: must stay the last module that decorates IBluetoothLEService (its capture decorator has to wrap all other BLE decorators).
                 autofacBuilder.RegisterModule<McpServerModule>();
+                autofacBuilder.RegisterModule<McpOutputsModule>(); // MCP outputs extension: adds no BLE decorator
             });
 
         return builder.Build();
