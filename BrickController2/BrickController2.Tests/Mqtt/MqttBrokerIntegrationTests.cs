@@ -276,7 +276,7 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
     // ---- infrastructure -----------------------------------------------------------------------------------------------
 
     // The in-process broker: records every published message and can demand a login.
-    private sealed class TestBroker : IAsyncDisposable
+    internal sealed class TestBroker : IAsyncDisposable
     {
         private readonly MqttServer _server;
         private string? _user;
