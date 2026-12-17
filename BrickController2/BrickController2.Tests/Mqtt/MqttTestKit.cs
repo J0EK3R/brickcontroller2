@@ -258,7 +258,25 @@ public sealed class FakeTransport : IMqttTransport
     }
 
     /// <inheritdoc />
-    public Task SubscribeAsync(string filter, int qos, CancellationToken token) => Task.CompletedTask;
+    public Task<bool> SubscribeAsync(string filter, int qos, CancellationToken token)
+    {
+        lock (_lock)
+        {
+            Subscriptions.Add((filter, qos));
+        }
+
+        return Task.FromResult(!RefuseSubscriptions);
+    }
+
+    /// <summary>
+    /// Every subscription request so far (filter, qos), over all connections.
+    /// </summary>
+    public List<(string Filter, int Qos)> Subscriptions { get; } = [];
+
+    /// <summary>
+    /// When set, the broker "refuses" every subscription (like an access control list).
+    /// </summary>
+    public bool RefuseSubscriptions { get; set; }
 
     /// <summary>
     /// Raises <see cref="MessageReceived"/> (not used in stage 1, kept for the interface).
