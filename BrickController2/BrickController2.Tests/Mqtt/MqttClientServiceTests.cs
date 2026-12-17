@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.DeviceManagement;
 using BrickController2.Mqtt.Connection;
@@ -267,5 +268,97 @@ public class MqttClientServiceTests
         }
 
         (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task FailedStart_UndoesTheStartedFeatures_SoTheNextStartIsClean()
+    {
+        var first = new ScriptedFeature();
+        var broken = new ScriptedFeature { FailStarts = 1 };
+        var last = new ScriptedFeature();
+        using var rig = new ClientRig(true, "broker", [], [first, broken, last]);
+
+        await rig.Service.RestartAsync();
+
+        rig.Service.Status.State.Should().Be(MqttState.Error);
+        rig.Service.Status.Text.Should().Contain("start failed");
+        // every started feature (and the failed one) got its Stop, the one behind the failure was never started
+        (first.Active, broken.Active, last.Starts).Should().Be((0, 0, 0));
+        rig.Queue.IsActive.Should().BeFalse();
+
+        await rig.StartAsync();
+
+        (first.Active, broken.Active, last.Active).Should().Be((1, 1, 1));
+        (first.Starts, last.Starts).Should().Be((2, 1));
+    }
+
+    [Fact]
+    public async Task StopSession_RunsEveryStop_EvenWhenOneThrows()
+    {
+        var broken = new ScriptedFeature { FailStop = true };
+        var behind = new ScriptedFeature();
+        using var rig = new ClientRig(true, "broker", [], [broken, behind]);
+        await rig.StartAsync();
+
+        await rig.Service.SetEnabledAsync(false);
+
+        behind.Active.Should().Be(0);
+        rig.Queue.IsActive.Should().BeFalse();
+        rig.Service.Status.State.Should().Be(MqttState.Stopped);
+    }
+
+    [Fact]
+    public async Task StatusListenerThatThrows_DoesNotFailTheSession()
+    {
+        using var rig = new ClientRig();
+        rig.Service.StatusChanged += (_, _) => throw new InvalidOperationException("Unable to find main thread.");
+
+        await rig.StartAsync();
+
+        rig.Service.Status.State.Should().Be(MqttState.Connected);
+    }
+
+    // Counts starts and stops; Active = starts - stops (what is still attached after the session).
+    private sealed class ScriptedFeature : IMqttFeature
+    {
+        private int _starts;
+        private int _stops;
+
+        public int FailStarts { get; set; }
+
+        public bool FailStop { get; set; }
+
+        public int Starts => Volatile.Read(ref _starts);
+
+        public int Active => Volatile.Read(ref _starts) - Volatile.Read(ref _stops);
+
+        public void Start()
+        {
+            if (FailStarts > 0)
+            {
+                FailStarts--;
+                throw new InvalidOperationException("start failed");
+            }
+
+            Interlocked.Increment(ref _starts);
+        }
+
+        // a Stop without a successful Start does not count (a feature must cope with it)
+        public void Stop()
+        {
+            if (Active > 0)
+            {
+                Interlocked.Increment(ref _stops);
+            }
+
+            if (FailStop)
+            {
+                throw new InvalidOperationException("stop failed");
+            }
+        }
+
+        public void PublishSnapshot()
+        {
+        }
     }
 }
