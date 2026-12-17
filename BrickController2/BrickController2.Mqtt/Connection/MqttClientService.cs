@@ -162,9 +162,21 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         }
 
         _queue.SetActive(true);
-        foreach (var feature in _features)
+        try
         {
-            feature.Start();
+            foreach (var feature in _features)
+            {
+                feature.Start();
+            }
+        }
+        catch (Exception)
+        {
+            // Undo what was started: without a session token StopSessionAsync would return early, the features would stay
+            // active and the next start would subscribe them a second time. Every feature gets its Stop (a Stop must cope with
+            // a feature that was never started), then the original failure becomes the visible status in RestartAsync.
+            StopFeatures();
+            _queue.SetActive(false);
+            throw;
         }
 
         _sessionCts = new CancellationTokenSource();
@@ -187,14 +199,26 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         await _loop.ConfigureAwait(false);
         cts.Dispose();
 
-        foreach (var feature in _features)
-        {
-            feature.Stop();
-        }
-
+        StopFeatures();
         _queue.SetActive(false);
         await SayOfflineAsync().ConfigureAwait(false);
         SetStatus(new MqttStatus(MqttState.Stopped));
+    }
+
+    // Stops every feature; a failing Stop is isolated so that the others (and the rest of the shutdown) still run.
+    private void StopFeatures()
+    {
+        foreach (var feature in _features)
+        {
+            try
+            {
+                feature.Stop();
+            }
+            catch (Exception)
+            {
+                // best effort: one feature that cannot stop must not keep the others active
+            }
+        }
     }
 
     // Orderly end of a connection: retained "offline" (the Last Will only covers broken connections), then disconnect.
@@ -370,6 +394,13 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         }
 
         Volatile.Write(ref _status, status);
-        StatusChanged?.Invoke(this, EventArgs.Empty);
+        try
+        {
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception)
+        {
+            // a failing listener (e.g. a UI row that cannot reach the UI thread yet) must not fail or abort the session
+        }
     }
 }
