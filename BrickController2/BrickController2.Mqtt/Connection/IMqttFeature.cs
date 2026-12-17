@@ -13,7 +13,8 @@ public interface IMqttFeature
     void Start();
 
     /// <summary>
-    /// The session ends (detach from event sources).
+    /// The session ends (detach from event sources). Also called when <see cref="Start"/> of this or a later feature failed, so it must
+    /// cope with a feature that is not started or only half started, and must be safe to call twice.
     /// </summary>
     void Stop();
 

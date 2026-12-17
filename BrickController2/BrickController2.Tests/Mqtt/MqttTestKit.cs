@@ -117,6 +117,7 @@ public sealed class FakeTransport : IMqttTransport
     private readonly object _lock = new();
     private readonly List<MqttOutgoing> _published = [];
     private readonly Queue<Exception> _connectFailures = new();
+    private readonly HashSet<string> _settleSeen = [];
 
     /// <inheritdoc />
     public event EventHandler? Disconnected;
@@ -202,7 +203,30 @@ public sealed class FakeTransport : IMqttTransport
 
         lock (_lock)
         {
+            if (message.Topic.StartsWith(SettleTopicPrefix, StringComparison.Ordinal))
+            {
+                // a settle marker (see ClientRig.SettleAsync): remembered separately, never part of Published
+                _settleSeen.Add(message.Topic);
+                return;
+            }
+
             _published.Add(message);
+        }
+    }
+
+    /// <summary>
+    /// Topic prefix of the marker messages of <see cref="ClientRig.SettleAsync"/>.
+    /// </summary>
+    public const string SettleTopicPrefix = "settle-marker/";
+
+    /// <summary>
+    /// Whether the marker with this topic reached the transport.
+    /// </summary>
+    public bool HasSeen(string marker)
+    {
+        lock (_lock)
+        {
+            return _settleSeen.Contains(marker);
         }
     }
 
@@ -377,7 +401,17 @@ public static class Wait
 /// </summary>
 public sealed class ClientRig : IDisposable
 {
+    private int _settleCounter;
+
     public ClientRig(bool enabled = true, string broker = "broker", params Device[] devices)
+        : this(enabled, broker, devices, [])
+    {
+    }
+
+    /// <summary>
+    /// Like the other constructor, with additional features after the built-in ones (e.g. a scripted test feature).
+    /// </summary>
+    public ClientRig(bool enabled, string broker, Device[] devices, IMqttFeature[] extraFeatures)
     {
         Settings.Enabled = enabled;
         Settings.Broker = broker;
@@ -391,7 +425,7 @@ public sealed class ClientRig : IDisposable
         Status = new BrickController2.Mqtt.Publishing.StatusPublisher(Queue, Topics, Settings, new FakeMqttEnvironment(), Clock, []);
         DevicePublisher = new BrickController2.Mqtt.Publishing.DevicePublisher(manager.Object, Queue, Topics, Preferences);
         Log = new BrickController2.Mqtt.Publishing.MqttLogPipeline(Queue, Topics, Settings, Clock);
-        Service = new MqttClientService(Settings, Secrets, Transport, Queue, Topics, [Status, DevicePublisher, Log], Clock, () => 0.5);
+        Service = new MqttClientService(Settings, Secrets, Transport, Queue, Topics, [Status, DevicePublisher, Log, .. extraFeatures], Clock, () => 0.5);
     }
 
     public FakeClock Clock { get; } = new();
@@ -418,12 +452,15 @@ public sealed class ClientRig : IDisposable
     }
 
     /// <summary>
-    /// Waits until the sender has published everything that was queued.
+    /// Waits until the sender has published everything that was queued before this call. A marker message is queued behind
+    /// the pending ones; the queue is FIFO with one sender, so once the transport has seen the marker everything before it
+    /// was published (no fixed delay, bounded by <see cref="Wait.UntilAsync"/>).
     /// </summary>
     public async Task SettleAsync()
     {
-        await Wait.UntilAsync(() => !Queue.Reader.TryPeek(out _), "queue drained");
-        await Task.Delay(20); // the last message may still be inside PublishAsync
+        var marker = $"{FakeTransport.SettleTopicPrefix}{Interlocked.Increment(ref _settleCounter)}";
+        Queue.Enqueue(new MqttOutgoing(marker, string.Empty, 0, false));
+        await Wait.UntilAsync(() => Transport.HasSeen(marker), "queue drained");
     }
 
     public void Dispose() => Service.Dispose();
