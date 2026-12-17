@@ -203,9 +203,17 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
 
         _sessionCts = null;
         await cts.CancelAsync().ConfigureAwait(false);
+
+        // Stop the features at once, not only after the loop ended: an in-flight publish may hold the loop for up to
+        // PublishTimeout, and until then the control source must not stay active (switched off by the user). Nothing is lost:
+        // the features only detach, the loop is cancelled anyway and "offline" is sent afterwards. Features are started only
+        // under the gate before the token exists, so this Stop can never run before a Start of the same session.
+        StopFeatures();
         await _loop.ConfigureAwait(false);
         cts.Dispose();
 
+        // Again after the loop: it may have called a feature (snapshot, subscriptions) between the first Stop and its end.
+        // Stop is safe to repeat.
         StopFeatures();
         _queue.SetActive(false);
         await SayOfflineAsync().ConfigureAwait(false);
