@@ -22,6 +22,9 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
     // Time given to the orderly "offline" message when the session ends.
     private static readonly TimeSpan OfflineTimeout = TimeSpan.FromSeconds(1);
 
+    // Upper bound of one regular publish (it is not cancelled by a session stop, see SendQueuedAsync).
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(5);
+
     private readonly IMqttSettings _settings;
     private readonly ISecretStore _secrets;
     private readonly IMqttTransport _transport;
@@ -31,6 +34,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
     private readonly TimeProvider _time;
     private readonly Func<double> _random;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ILogger? _logger;
 
     private CancellationTokenSource? _sessionCts;
     private Task _loop = Task.CompletedTask;
@@ -47,6 +51,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
     /// <param name="features">All publishers, started in this order.</param>
     /// <param name="time">Clock and timer source.</param>
     /// <param name="random">Random numbers in [0, 1) for the backoff jitter.</param>
+    /// <param name="loggerFactory">Source of the logger for failures that are otherwise swallowed (optional, tests pass none).</param>
     public MqttClientService(
         IMqttSettings settings,
         ISecretStore secrets,
@@ -55,7 +60,8 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         MqttTopics topics,
         IEnumerable<IMqttFeature> features,
         TimeProvider time,
-        Func<double> random)
+        Func<double> random,
+        ILoggerFactory? loggerFactory = null)
     {
         _settings = settings;
         _secrets = secrets;
@@ -65,6 +71,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         _features = [.. features];
         _time = time;
         _random = random;
+        _logger = loggerFactory?.CreateLogger(typeof(MqttClientService).FullName!);
     }
 
     /// <inheritdoc />
@@ -214,9 +221,10 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
             {
                 feature.Stop();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // best effort: one feature that cannot stop must not keep the others active
+                _logger?.LogWarning("MQTT feature {Feature} failed to stop: {Message}", feature.GetType().Name, ex.Message);
             }
         }
     }
@@ -316,7 +324,7 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
             // "online" goes out first (directly), then the snapshots of all features are queued.
             _queue.Clear();
             _queue.SetConnected(true);
-            await _transport.PublishAsync(StatusMessage(true), stop).ConfigureAwait(false);
+            await PublishWithoutCancelAsync(StatusMessage(true)).ConfigureAwait(false);
             foreach (var feature in _features)
             {
                 feature.PublishSnapshot();
@@ -339,13 +347,23 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         {
             await foreach (var message in _queue.Reader.ReadAllAsync(lost).ConfigureAwait(false))
             {
-                await _transport.PublishAsync(message, lost).ConfigureAwait(false);
+                await PublishWithoutCancelAsync(message).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (lost.IsCancellationRequested)
         {
             // connection lost or session ended; the caller decides what happens next
         }
+    }
+
+    // An in-flight publish is not cancelled by the session token: cancelling a QoS 1 publish that waits for its acknowledgement
+    // leaves the MQTT client unable to get the next one acknowledged (seen: the "offline" message of an orderly stop timed out and
+    // the broker kept the retained "online"). A lost connection fails the publish by itself; the timeout only bounds a connection
+    // that hangs.
+    private async Task PublishWithoutCancelAsync(MqttOutgoing message)
+    {
+        using var timeout = new CancellationTokenSource(PublishTimeout);
+        await _transport.PublishAsync(message, timeout.Token).ConfigureAwait(false);
     }
 
     // After an overflow tell the broker once that messages were lost (warn level, no loop risk: queued directly).
@@ -398,9 +416,10 @@ public sealed class MqttClientService : IMqttClientService, IStartable, IDisposa
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // a failing listener (e.g. a UI row that cannot reach the UI thread yet) must not fail or abort the session
+            _logger?.LogWarning("MQTT status listener failed: {Message}", ex.Message);
         }
     }
 }
