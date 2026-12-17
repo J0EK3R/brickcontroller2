@@ -334,6 +334,48 @@ public class MqttClientServiceTests
     }
 
     [Fact]
+    public async Task Stop_StopsTheFeaturesAtOnce_NotOnlyWhenAHangingPublishEnds()
+    {
+        var feature = new ScriptedFeature();
+        using var rig = new ClientRig(true, "broker", [], [feature]);
+        await rig.StartAsync();
+        var gate = new TaskCompletionSource();
+        rig.Transport.PublishBlock = gate.Task;
+        rig.Queue.Enqueue(new MqttOutgoing("bc2/test/inflight", "x", 1, true));
+        await Wait.UntilAsync(() => rig.Transport.BlockedPublishes == 1, "the publish is in flight");
+
+        var stop = rig.Service.SetEnabledAsync(false);
+        await Wait.UntilAsync(() => feature.Active == 0, "the feature was stopped while the publish is still held", seconds: 2);
+
+        // the session is not over yet (the publish holds the loop), only the features are
+        stop.IsCompleted.Should().BeFalse();
+        rig.Transport.PublishBlock = null;
+        gate.SetResult();
+        await stop;
+        feature.Active.Should().Be(0);
+        rig.Transport.On("bc2/test/status").Select(m => m.Payload).Should().Equal("online", "offline");
+    }
+
+    [Fact]
+    public async Task OnlinePublish_IsNotCancelledByAStop()
+    {
+        using var rig = new ClientRig();
+        var gate = new TaskCompletionSource();
+        rig.Transport.PublishBlock = gate.Task;
+        await rig.Service.RestartAsync();
+        await Wait.UntilAsync(() => rig.Transport.BlockedPublishes == 1, "the online publish is in flight");
+
+        var stop = rig.Service.SetEnabledAsync(false);
+        (await Task.WhenAny(stop, Task.Delay(300))).Should().NotBeSameAs(stop);
+        rig.Transport.PublishBlock = null;
+        gate.SetResult();
+        await stop;
+
+        rig.Transport.CancelledPublishes.Should().Be(0);
+        rig.Transport.On("bc2/test/status").Select(m => m.Payload).Should().Equal("online", "offline");
+    }
+
+    [Fact]
     public async Task StatusListenerThatThrows_DoesNotFailTheSession()
     {
         using var rig = new ClientRig();
@@ -359,13 +401,13 @@ public class MqttClientServiceTests
         await Wait.UntilAsync(() => service.Status.State == MqttState.Connected, "connected");
         await service.SetEnabledAsync(false);
 
-        // the throwing listener (status changes) and the failing Stop each left a warning
+        // the throwing listener (status changes) and the failing Stop (it runs before and after the loop) each left a warning
         logger.Verify(
             l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("status listener failed")), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.AtLeastOnce);
         logger.Verify(
             l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("failed to stop")), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
-            Times.Once);
+            Times.AtLeastOnce);
     }
 
     // Counts starts and stops; Active = starts - stops (what is still attached after the session).
