@@ -63,6 +63,7 @@ namespace BrickController2.Droid
                     // MQTT client (bolt-on, off by default); keep it registered after all core modules.
                     autofacBuilder.RegisterModule(new MqttModule());
                     autofacBuilder.RegisterModule(new MqttValuesModule());
+                    autofacBuilder.RegisterModule(new MqttControlModule());
                     // MCP diagnostics server: must stay the last module that decorates IBluetoothLEService (its capture decorator has to wrap all other BLE decorators).
                     autofacBuilder.RegisterModule(new McpServerModule());
                     autofacBuilder.RegisterModule(new McpOutputsModule()); // MCP outputs extension: adds no BLE decorator
