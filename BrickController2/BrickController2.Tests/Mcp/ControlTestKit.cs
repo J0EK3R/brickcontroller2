@@ -1,0 +1,610 @@
+// Test helpers of the MCP control tests: clock with working timers, fake BLE stack, fake devices and a harness.
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using BrickController2.DeviceManagement;
+using BrickController2.McpServer.Ble;
+using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Ble;
+using BrickController2.McpServer.Control.Raw;
+using BrickController2.McpServer.Control.Settings;
+using BrickController2.McpServer.Control.Tools;
+using BrickController2.McpServer.Diagnostics;
+using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Protocol;
+using BrickController2.McpServer.Tools;
+using BrickController2.PlatformServices.BluetoothLE;
+using BrickController2.Settings;
+using BrickController2.UI.Services.Background;
+using Moq;
+using Xunit;
+
+namespace BrickController2.Tests.Mcp;
+
+/// <summary>
+/// Fake clock whose timers fire when the clock is advanced (no real time involved anywhere).
+/// </summary>
+public sealed class ControlClock : TimeProvider
+{
+    private readonly List<ClockTimer> _timers = [];
+    private DateTimeOffset _now = new(2026, 12, 17, 12, 0, 0, TimeSpan.Zero);
+    private long _timestamp = 1000;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public override long GetTimestamp() => _timestamp;
+
+    /// <summary>
+    /// Number of timers that are alive and armed.
+    /// </summary>
+    public int ActiveTimers
+    {
+        get { lock (_timers) { return _timers.Count(t => !t.Disposed && t.Due is not null); } }
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new ClockTimer(this, callback, state);
+        timer.Change(dueTime, period);
+        lock (_timers)
+        {
+            _timers.Add(timer);
+        }
+
+        return timer;
+    }
+
+    /// <summary>
+    /// Moves the clock forward and fires every timer that becomes due, in order.
+    /// </summary>
+    public void Advance(TimeSpan span)
+    {
+        var target = _now + span;
+        while (true)
+        {
+            ClockTimer? next;
+            lock (_timers)
+            {
+                _timers.RemoveAll(t => t.Disposed);
+                next = _timers.Where(t => t.Due is not null && t.Due <= target).OrderBy(t => t.Due).FirstOrDefault();
+            }
+
+            if (next is null)
+            {
+                break;
+            }
+
+            var step = next.Due!.Value - _now;
+            if (step > TimeSpan.Zero)
+            {
+                _now += step;
+                _timestamp += step.Ticks;
+            }
+
+            next.Fire();
+        }
+
+        var rest = target - _now;
+        _now = target;
+        _timestamp += rest.Ticks;
+    }
+
+    private sealed class ClockTimer(ControlClock clock, TimerCallback callback, object? state) : ITimer
+    {
+        private TimeSpan _period = Timeout.InfiniteTimeSpan;
+
+        public DateTimeOffset? Due { get; private set; }
+
+        public bool Disposed { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            _period = period;
+            Due = dueTime == Timeout.InfiniteTimeSpan ? null : clock._now + dueTime;
+            return true;
+        }
+
+        public void Fire()
+        {
+            Due = _period == Timeout.InfiniteTimeSpan || _period == TimeSpan.Zero ? null : clock._now + _period;
+            callback(state);
+        }
+
+        public void Dispose() => Disposed = true;
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+}
+
+public sealed class FakeCharacteristic(Guid uuid) : IGattCharacteristic
+{
+    public Guid Uuid { get; } = uuid;
+}
+
+public sealed class FakeService(Guid uuid, params IGattCharacteristic[] characteristics) : IGattService
+{
+    public Guid Uuid { get; } = uuid;
+
+    public IEnumerable<IGattCharacteristic> Characteristics { get; } = characteristics;
+}
+
+/// <summary>
+/// Fake platform BLE device that records every write as text.
+/// </summary>
+public sealed class FakeBleDevice : IBluetoothLEDevice
+{
+    public static readonly Guid TwService = Guid.Parse("0000ae30-0000-1000-8000-00805f9b34fb");
+
+    public FakeCharacteristic WriteCharacteristic { get; } = new(new TwProfile().WriteCharacteristic);
+
+    public List<string> Writes { get; } = [];
+
+    public Func<byte[], CancellationToken, Task<bool>>? OnWrite { get; set; }
+
+    public Action<IBluetoothLEDevice>? DisconnectCallback { get; private set; }
+
+    public Action<Guid, byte[]?>? NotificationCallback { get; private set; }
+
+    public bool Connected { get; private set; }
+
+    public bool SinglePassServices { get; set; }
+
+    public BluetoothLEDeviceState State => Connected ? BluetoothLEDeviceState.Connected : BluetoothLEDeviceState.Disconnected;
+
+    public Task<IEnumerable<IGattService>?> ConnectAndDiscoverServicesAsync(bool autoConnect, Action<Guid, byte[]?> onCharacteristicChanged, Action<IBluetoothLEDevice> onDeviceDisconnected, CancellationToken token)
+    {
+        Connected = true;
+        DisconnectCallback = onDeviceDisconnected;
+        NotificationCallback = onCharacteristicChanged;
+        IEnumerable<IGattService> services = SinglePassServices ? OnePass() : [new FakeService(TwService, WriteCharacteristic)];
+        return Task.FromResult<IEnumerable<IGattService>?>(services);
+
+        // An iterator can only be enumerated once per call, like a lazy platform implementation.
+        IEnumerable<IGattService> OnePass()
+        {
+            yield return new FakeService(TwService, WriteCharacteristic);
+        }
+    }
+
+    public Task DisconnectAsync()
+    {
+        Connected = false;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> EnableNotificationAsync(IGattCharacteristic characteristic, CancellationToken token) => Task.FromResult(true);
+
+    public Task<bool> DisableNotificationAsync(IGattCharacteristic characteristic, CancellationToken token) => Task.FromResult(true);
+
+    public Task<byte[]?> ReadAsync(IGattCharacteristic characteristic, CancellationToken token) => Task.FromResult<byte[]?>([1]);
+
+    public Task<bool> WriteAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token) => WriteNoResponseAsync(characteristic, data, token);
+
+    public async Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+    {
+        if (OnWrite is not null && !await OnWrite(data, token))
+        {
+            return false;
+        }
+
+        // Yield like a real BLE write, so concurrent writers actually interleave if the gate were missing.
+        await Task.Yield();
+        lock (Writes)
+        {
+            Writes.Add(Describe(data));
+        }
+
+        return true;
+    }
+
+    public static string Describe(byte[] data) => data.Length == 1 && data[0] == 1 ? "<ACK>" : Encoding.ASCII.GetString(data);
+
+    public string[] Snapshot()
+    {
+        lock (Writes)
+        {
+            return [.. Writes];
+        }
+    }
+}
+
+public sealed class FakeBleService : IBluetoothLEService
+{
+    public Dictionary<string, FakeBleDevice> Devices { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public int GetKnownCalls { get; private set; }
+
+    public FakeBleDevice For(string address) => Devices.TryGetValue(address, out var d) ? d : Devices[address] = new FakeBleDevice();
+
+    public Task<bool> IsBluetoothLESupportedAsync() => Task.FromResult(true);
+
+    public Task<bool> IsBluetoothLEAdvertisingSupportedAsync() => Task.FromResult(true);
+
+    public Task<bool> IsBluetoothOnAsync() => Task.FromResult(true);
+
+    public Task<bool> ScanDevicesAsync(Action<ScanResult> scanCallback, CancellationToken token) => Task.FromResult(true);
+
+    public Task<IBluetoothLEDevice?> GetKnownDeviceAsync(string address)
+    {
+        GetKnownCalls++;
+        return Task.FromResult<IBluetoothLEDevice?>(For(address));
+    }
+
+    public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice() => null;
+}
+
+public sealed class FixedProfileLookup(IRawProfile? profile) : IRawProfileLookup
+{
+    public IRawProfile? ForAddress(string address) => profile;
+}
+
+/// <summary>
+/// Device that connects through the (gated) BLE service like a real BluetoothDevice and records its outputs.
+/// </summary>
+public enum TestMode
+{
+    Slow,
+    Fast,
+}
+
+public sealed class ControlTestDevice : Device
+{
+    private readonly IBluetoothLEService _ble;
+    private readonly int _channels;
+    private IBluetoothLEDevice? _bleDevice;
+
+    internal ControlTestDevice(string address, IBluetoothLEService ble, int channels = 4, string name = "Hub", bool withSettings = false, IDeviceRepository? repository = null)
+        : base(name, address, repository ?? new Mock<IDeviceRepository>().Object)
+    {
+        _ble = ble;
+        _channels = channels;
+
+        if (withSettings)
+        {
+            // Same registration path as a real device (MKH4): protected helper, no stored values.
+            SetSettingValue<Percent>(MoveSpeed, null, "Motion", 62.5f);
+            SetSettingValue<bool>(StallProtection, null, "Safety", true);
+            SetSettingValue<TestMode>(Mode, null, "Motion", TestMode.Slow);
+            SetSettingValue<double>(Factor, null, "Motion", 1.5);
+        }
+    }
+
+    public const string MoveSpeed = "TestMoveSpeed";
+    public const string StallProtection = "TestStallProtection";
+    public const string Mode = "TestMode";
+    public const string Factor = "TestFactor";
+
+    public List<(int Channel, float Value)> Outputs { get; } = [];
+
+    public int? FailingChannel { get; set; }
+
+    public bool FailAllWrites { get; set; }
+
+    public bool Hang { get; set; }
+
+    public DeviceConnectionResult Result { get; set; } = DeviceConnectionResult.Ok;
+
+    public int ConnectCalls { get; private set; }
+
+    public int DisconnectCalls { get; private set; }
+
+    public Action<Device>? LostCallback { get; private set; }
+
+    public IReadOnlyList<ChannelConfiguration> LastConfigs { get; private set; } = [];
+
+    public bool ServoSupported { get; set; } = true;
+
+    /// <summary>
+    /// Runs just before the connect completes (simulates a switch or the server changing while the connect is in flight).
+    /// </summary>
+    public Action? BeforeConnectCompletes { get; set; }
+
+    /// <summary>
+    /// Thrown from ConnectAsync after the BLE link exists (a device that fails half way).
+    /// </summary>
+    public Exception? ThrowOnConnect { get; set; }
+
+    public override DeviceType DeviceType => DeviceType.SBrick;
+
+    public override int NumberOfChannels => _channels;
+
+    public override bool IsOutputTypeSupported(int channel, BrickController2.CreationManagement.ChannelOutputType outputType)
+        => outputType == BrickController2.CreationManagement.ChannelOutputType.NormalMotor || ServoSupported;
+
+    public override async Task<DeviceConnectionResult> ConnectAsync(bool reconnect, Action<Device> onDeviceDisconnected, IEnumerable<ChannelConfiguration> channelConfigurations,
+        bool startOutputProcessing, bool requestDeviceInformation, CancellationToken token)
+    {
+        ConnectCalls++;
+        LostCallback = onDeviceDisconnected;
+        LastConfigs = channelConfigurations.ToList();
+        Force(DeviceState.Connecting);
+        try
+        {
+            var ble = _bleDevice = await _ble.GetKnownDeviceAsync(Address);
+            await ble!.ConnectAndDiscoverServicesAsync(false, (_, _) => { }, _ => onDeviceDisconnected(this), token);
+            if (Hang)
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            Force(DeviceState.Disconnected);
+            return DeviceConnectionResult.Canceled;
+        }
+
+        if (ThrowOnConnect is not null)
+        {
+            throw ThrowOnConnect;
+        }
+
+        BeforeConnectCompletes?.Invoke();
+        Force(Result == DeviceConnectionResult.Ok ? DeviceState.Connected : DeviceState.Disconnected);
+        return Result;
+    }
+
+    public override async Task DisconnectAsync()
+    {
+        DisconnectCalls++;
+        Force(DeviceState.Disconnecting);
+        await _bleDevice!.DisconnectAsync();
+        Force(DeviceState.Disconnected);
+    }
+
+    /// <summary>
+    /// Runs inside <see cref="SetOutput"/> (once per assignment) to interleave other work deterministically.
+    /// </summary>
+    public Action? OnSetOutput { get; set; }
+
+    public override void SetOutput(int channel, float value)
+    {
+        OnSetOutput?.Invoke();
+
+        if (FailAllWrites || channel == FailingChannel)
+        {
+            throw new InvalidOperationException("channel failure");
+        }
+
+        lock (Outputs)
+        {
+            Outputs.Add((channel, value));
+        }
+    }
+
+    public (int Channel, float Value)[] OutputSnapshot()
+    {
+        lock (Outputs)
+        {
+            return [.. Outputs];
+        }
+    }
+
+    /// <summary>
+    /// Sets the state; the base class raises PropertyChanged through the MAUI main thread, which throws without subscribers' context.
+    /// </summary>
+    public void Force(DeviceState state)
+    {
+        try
+        {
+            DeviceState = state;
+        }
+        catch (Exception)
+        {
+            // the field is assigned before the notification throws
+        }
+    }
+}
+
+public sealed class FakeControlSettings : IMcpControlSettings
+{
+    private bool _control;
+    private bool _raw;
+
+    public event EventHandler? Changed;
+
+    public bool AllowControl
+    {
+        get => _control;
+        set
+        {
+            _control = value;
+            if (!value)
+            {
+                _raw = false;
+            }
+
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public bool AllowRaw
+    {
+        get => _raw;
+        set
+        {
+            _raw = value;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+}
+
+/// <summary>
+/// UI dispatcher fake: runs inline, can be made unavailable (throws) or blocked (never completes).
+/// </summary>
+public sealed class FakeDispatcher : IUiDispatcher
+{
+    public bool Unavailable { get; set; }
+
+    public bool Blocked { get; set; }
+
+    public int Calls { get; private set; }
+
+    public async Task InvokeAsync(Func<Task> action, TimeSpan dispatchTimeout, CancellationToken token)
+    {
+        Calls++;
+        if (Unavailable)
+        {
+            throw new UiDispatchTimeoutException();
+        }
+
+        if (Blocked)
+        {
+            await new TaskCompletionSource().Task.WaitAsync(token);
+        }
+
+        await action();
+    }
+}
+
+public sealed class FakeProbe : IUiUsageProbe
+{
+    public HashSet<string>? InUse { get; set; } = [];
+
+    public bool Throws { get; set; }
+
+    public bool IsAvailable => true;
+
+    public Task<IReadOnlySet<string>?> GetDeviceIdsInUseAsync(CancellationToken token)
+        => Throws ? throw new InvalidOperationException("probe failed") : Task.FromResult<IReadOnlySet<string>?>(InUse);
+}
+
+public sealed class FakeBackground : IBackgroundService
+{
+    public event EventHandler<EventArgs>? ApplicationSleepEvent;
+
+    public event EventHandler<EventArgs>? ApplicationResumeEvent;
+
+    public void Sleep() => ApplicationSleepEvent?.Invoke(this, EventArgs.Empty);
+
+    public void Resume() => ApplicationResumeEvent?.Invoke(this, EventArgs.Empty);
+}
+
+/// <summary>
+/// The whole control stack wired with fakes (no Autofac, no UI).
+/// </summary>
+public sealed class ControlHarness : IDisposable
+{
+    public ControlHarness(bool control = true, bool raw = true)
+    {
+        State = new McpRuntimeState(Clock) { CaptureEnabled = true };
+        Trace = new TraceBuffer(State, Clock, 500);
+        Traffic = new BleTrafficBuffer(State, Clock, 500);
+        Audit = new ControlAudit(Trace);
+        Settings = new FakeControlSettings { AllowControl = control };
+        Settings.AllowRaw = raw;
+        DeviceManager.SetupGet(m => m.Devices).Returns(Devices);
+        Server.SetupGet(s => s.Status).Returns(new McpServerStatus(McpServerState.Running, "http://x", null));
+        Leases = new OutputLeaseManager(Clock, Outputs, Audit);
+        Raw = new RawSender(Registry, Audit, Clock);
+        Session = new ControlSession(Server.Object, Settings, new Lazy<IBackgroundService>(() => Background), Registry, Leases, Raw, Probe, Dispatcher, Audit, Clock);
+        Session.Start();
+        Gate = new ControlGate(Settings, Audit);
+        Gated = new GatedBluetoothLEService(Ble, Registry, new FixedProfileLookup(new TwProfile()), Clock);
+        Connect = new ConnectDeviceTool(Gate, DeviceManager.Object, Session, Registry, Audit, Clock);
+        Disconnect = new DisconnectDeviceTool(Gate, DeviceManager.Object, Session, Clock);
+        Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock);
+        SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock);
+        SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Leases, Raw, Audit);
+    }
+
+    public ControlClock Clock { get; } = new();
+    public McpRuntimeState State { get; }
+    public TraceBuffer Trace { get; }
+    public BleTrafficBuffer Traffic { get; }
+    public ControlAudit Audit { get; }
+    public OutputTracker Outputs { get; } = new();
+    public FakeControlSettings Settings { get; }
+    public FakeBleService Ble { get; } = new();
+    public GatedBluetoothLEService Gated { get; }
+    public ConnectionRegistry Registry { get; } = new();
+    public Mock<IMcpServerService> Server { get; } = new();
+    public FakeBackground Background { get; } = new();
+    public FakeDispatcher Dispatcher { get; } = new();
+    public FakeProbe Probe { get; } = new();
+    public Mock<IDeviceManager> DeviceManager { get; } = new();
+    public ObservableCollection<Device> Devices { get; } = [];
+    public OutputLeaseManager Leases { get; }
+    public RawSender Raw { get; }
+    public ControlSession Session { get; }
+    public ControlGate Gate { get; }
+    public ConnectDeviceTool Connect { get; }
+    public DisconnectDeviceTool Disconnect { get; }
+    public SetOutputTool Set { get; }
+    public SendRawTool SendRaw { get; }
+    public SetDeviceSettingsTool SetSettings { get; }
+
+    internal ControlTestDevice AddDevice(string address = "AA", int channels = 4, DeviceState state = DeviceState.Disconnected, bool withSettings = false, IDeviceRepository? repository = null)
+    {
+        var device = new ControlTestDevice(address, Gated, channels, withSettings: withSettings, repository: repository);
+        device.Force(state);
+        Devices.Add(device);
+        return device;
+    }
+
+    /// <summary>
+    /// A device that MCP connected through the tool.
+    /// </summary>
+    public async Task<ControlTestDevice> ConnectedByMcpAsync(string address = "AA", string? channelsJson = null, bool withSettings = false)
+    {
+        var device = AddDevice(address, withSettings: withSettings);
+        await Run(Connect, channelsJson is null ? $$"""{"deviceId":"{{device.Id}}"}""" : $$"""{"deviceId":"{{device.Id}}","channels":{{channelsJson}}}""");
+        return device;
+    }
+
+    /// <summary>
+    /// A device connected by the app itself (a page): plain ConnectAsync without the MCP marker.
+    /// </summary>
+    public async Task<ControlTestDevice> ConnectedByAppAsync(string address = "BB")
+    {
+        var device = AddDevice(address);
+        await device.ConnectAsync(false, _ => { }, [], true, true, CancellationToken.None);
+        return device;
+    }
+
+    public static ToolArguments Args(string json) => new(JsonNode.Parse(json)!.AsObject());
+
+    public static Task<JsonObject> Run(IMcpTool tool, string json = "{}") => tool.ExecuteAsync(Args(json), CancellationToken.None);
+
+    /// <summary>
+    /// Runs a tool and returns the error text (the stable code is its first token).
+    /// </summary>
+    public static async Task<string> Fail(IMcpTool tool, string json)
+    {
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => Run(tool, json));
+        return ex is McpToolException ? ex.Message : $"ARG:{ex.Message}";
+    }
+
+    /// <summary>
+    /// Advances the fake clock in small steps until the task completes (drives retry delays and timers). The loop only ends
+    /// by completion or after 10 s of real time, never after a fixed number of steps: the code under test may reach its
+    /// timer later than the pump started, and a pump that gave up early would leave it waiting for a clock nobody moves.
+    /// </summary>
+    public async Task Pump(Task task, int stepMs = 5)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!task.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Clock.Advance(TimeSpan.FromMilliseconds(stepMs));
+            await Task.Yield();
+        }
+
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    public void Dispose()
+    {
+        Session.Dispose();
+        Leases.Dispose();
+    }
+}
