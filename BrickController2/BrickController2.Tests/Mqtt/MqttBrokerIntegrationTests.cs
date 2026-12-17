@@ -127,14 +127,15 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
     {
         using var client = new LiveClient(_broker.Port, new ObservableCollectionHost(Crane()));
         await client.Service.RestartAsync();
-        await Wait.UntilAsync(() => client.Service.Status.State == MqttState.Connected && _seen.Any(m => m.Topic.EndsWith("/battery")), "snapshot published");
+        string[] expected = ["bc2/it/status", "bc2/it/info", "bc2/it/devices", "bc2/it/device/mk6_aabbccddeeff/state"];
+        // the whole snapshot is on the broker before the late subscriber appears, so every message it gets is a retained replay
+        await Wait.UntilAsync(() => client.Service.Status.State == MqttState.Connected && expected.All(t => _seen.Any(m => m.Topic == t)) && _seen.Any(m => m.Topic.EndsWith("/battery")), "snapshot published");
 
         var (watcher, received) = await SubscribeAsync(_broker.Port, "bc2/it/#");
         using var _ = watcher;
-        await Wait.UntilAsync(() => received.Count >= 5, "retained messages delivered");
+        await Wait.UntilAsync(() => expected.All(t => received.Any(m => m.Topic == t)), "retained messages delivered");
 
         received.Single(m => m.Topic == "bc2/it/status").Should().Be(new MqttReceived("bc2/it/status", "online", true));
-        received.Select(m => m.Topic).Should().Contain(["bc2/it/info", "bc2/it/devices", "bc2/it/device/mk6_aabbccddeeff/state"]);
         received.Should().OnlyContain(m => m.Retain);
     }
 
@@ -267,7 +268,7 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
 
         var (watcher, received) = await SubscribeAsync(port, "bc2/it/#");
         using var _ = watcher;
-        await Wait.UntilAsync(() => received.Any(m => m.Topic == "bc2/it/device/mk6_aabbccddeeff/state"), "snapshot after the restart", seconds: 30);
+        await Wait.UntilAsync(() => received.Any(m => m.Topic == "bc2/it/device/mk6_aabbccddeeff/state") && received.Any(m => m.Topic == "bc2/it/status"), "snapshot after the restart", seconds: 30);
         received.Single(m => m.Topic == "bc2/it/status").Payload.Should().Be("online");
         client.Service.Status.State.Should().Be(MqttState.Connected);
     }
