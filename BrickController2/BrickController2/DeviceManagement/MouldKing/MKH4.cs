@@ -81,6 +81,34 @@ internal class MKH4 : BluetoothDevice
     private static readonly TimeSpan REQUEST_RETRY_DELAY = TimeSpan.FromMilliseconds(40);
 
     /// <summary>
+    /// How often the very first request (T041AABBW) is sent before the module counts as not answering:
+    /// 50 x 40 ms = 2 s. The answer to it (T01711W) is the proof that the module is alive and listening.
+    /// </summary>
+    private const int FIRST_ANSWER_MAX_ATTEMPTS = 50;
+
+    /// <summary>
+    /// Max number of connection attempts of one ConnectAsync call (first try plus retries). A retry is only made
+    /// after the link was lost during the connect setup.
+    /// </summary>
+    private const int CONNECT_MAX_ATTEMPTS = 3;
+
+    /// <summary>
+    /// Pause between a lost attempt and the next one. Gives the platform time to release the old connection.
+    /// </summary>
+    private static readonly TimeSpan CONNECT_RETRY_PAUSE = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// No further attempt is started when this much time has passed since the first one began.
+    /// </summary>
+    private static readonly TimeSpan CONNECT_RETRY_START_LIMIT = TimeSpan.FromSeconds(12);
+
+    /// <summary>
+    /// A retry is cut off when the whole connect call has taken this long. Together with the start limit this keeps
+    /// the call within about 20 s (MCP connect_device gives up after at most 25 s).
+    /// </summary>
+    private static readonly TimeSpan CONNECT_TOTAL_LIMIT = TimeSpan.FromSeconds(18);
+
+    /// <summary>
     /// Max time to wait for the "position reached" message (T027300W) during calibration.
     /// </summary>
     private static readonly TimeSpan POSITION_REACHED_TIMEOUT = TimeSpan.FromSeconds(5);
@@ -166,9 +194,43 @@ internal class MKH4 : BluetoothDevice
     private IGattCharacteristic? _characteristic_AE3B_Write_No_Response;
     private IGattCharacteristic? _characteristic_AE3C_Notify;
 
+    /// <summary>
+    /// Follows the connection attempts and the callbacks of the platform, see <see cref="MKH4ConnectAttempt"/>.
+    /// </summary>
+    private readonly MKH4LinkGuard _linkGuard;
+
+    /// <summary>
+    /// Time source of all waiting during connect and requests (replaced by a manual one in tests).
+    /// </summary>
+    private readonly TimeProvider _time;
+
+    /// <summary>
+    /// Allows one running <see cref="ConnectAsync"/> call at a time (the whole retry loop, pauses included).
+    /// </summary>
+    private readonly SemaphoreSlim _connectGate = new(1, 1);
+
     public MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService)
-        : base(name, address, deviceRepository, bleService)
+        : this(name, address, settings, deviceRepository, bleService, TimeProvider.System, new MKH4LinkGuard())
     {
+    }
+
+    /// <summary>
+    /// Constructor for tests with their own time source.
+    /// </summary>
+    internal MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider time)
+        : this(name, address, settings, deviceRepository, bleService, time, new MKH4LinkGuard())
+    {
+    }
+
+    /// <summary>
+    /// The BLE service is wrapped, so that the platform callbacks pass the connection attempt first.
+    /// </summary>
+    private MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider time, MKH4LinkGuard linkGuard)
+        : base(name, address, deviceRepository, new MKH4GuardedBleService(bleService, linkGuard))
+    {
+        _linkGuard = linkGuard;
+        _time = time;
+
         // register the device settings (stored values are taken over) and take the first settings snapshot
         RegisterSettings(settings);
         _config = MKH4Config.FromSettings(CurrentSettings);
@@ -254,9 +316,11 @@ internal class MKH4 : BluetoothDevice
 
     /// <summary>
     /// Takes over the channel configurations of the creation the same way WirelessProtocolBasedDevice does,
-    /// because the base class BluetoothDevice does not pass them on.
+    /// because the base class BluetoothDevice does not pass them on. Then connects, and connects again (up to
+    /// <see cref="CONNECT_MAX_ATTEMPTS"/> attempts, see <see cref="ShouldRetry"/>) if the link was lost during the
+    /// connect setup. A lost attempt never reports "Connected" and never calls <paramref name="onDeviceDisconnected"/>.
     /// </summary>
-    public override Task<DeviceConnectionResult> ConnectAsync(
+    public override async Task<DeviceConnectionResult> ConnectAsync(
         bool reconnect,
         Action<Device> onDeviceDisconnected,
         IEnumerable<ChannelConfiguration> channelConfigurations,
@@ -264,6 +328,46 @@ internal class MKH4 : BluetoothDevice
         bool requestDeviceInformation,
         CancellationToken token)
     {
+        // The whole retry loop (including the pause between two attempts) is one connect call. A second caller that
+        // arrives meanwhile is rejected like the base class rejects it (Error) and must not touch the running
+        // attempt: replacing the current attempt would make its later, real link loss look outdated and drop it.
+        if (!_connectGate.Wait(0))
+        {
+            return DeviceConnectionResult.Error;
+        }
+
+        try
+        {
+            return await ConnectWithRetriesAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            // released on every path: success, failure, cancel and exception. DisconnectAsync never takes the gate.
+            _connectGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The connect loop, only called by <see cref="ConnectAsync"/> while it holds the connect gate.
+    /// </summary>
+    private async Task<DeviceConnectionResult> ConnectWithRetriesAsync(
+        bool reconnect,
+        Action<Device> onDeviceDisconnected,
+        IEnumerable<ChannelConfiguration> channelConfigurations,
+        bool startOutputProcessing,
+        bool requestDeviceInformation,
+        CancellationToken token)
+    {
+        // The device is connected (or connecting) already: reject like the base class does. The base class is NOT
+        // called here: while this call holds the connect gate nothing else connects, so a "Connected" device can only
+        // become "Disconnected" by a loss, and a base call that then finds it disconnected would connect without a
+        // fresh attempt. The state "Disconnecting" is no reason to reject: the old link is being torn down, the base
+        // class waits for its lock and connects afterwards, with the fresh attempt that is begun below.
+        if (DeviceState is DeviceState.Connected or DeviceState.Connecting)
+        {
+            return DeviceConnectionResult.Error;
+        }
+
         // forget the configuration of the previous connection
         _channelConfigs.Clear();
 
@@ -282,7 +386,79 @@ internal class MKH4 : BluetoothDevice
             _channelConfigs.Set(channel, ChannelConfig.From(config));
         }
 
-        return base.ConnectAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, token);
+        var startTime = _time.GetTimestamp();
+        for (int attemptNumber = 1; ; attemptNumber++)
+        {
+            // retries are cut off when the whole call would take too long, the first attempt is not limited
+            var elapsed = _time.GetElapsedTime(startTime);
+            TimeSpan? deadline = attemptNumber == 1 ? null : CONNECT_TOTAL_LIMIT - elapsed;
+
+            using var attempt = _linkGuard.BeginAttempt(token, deadline, _time);
+            var result = await base.ConnectAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, attempt.Token).ConfigureAwait(false);
+            if (result == DeviceConnectionResult.Ok)
+            {
+                return result;
+            }
+
+            // the attempt failed, nothing of it may reach the device any more
+            attempt.Retire();
+
+            if (token.IsCancellationRequested)
+            {
+                return result;
+            }
+
+            if (!ShouldRetry(attempt, attemptNumber, _time.GetElapsedTime(startTime)))
+            {
+                // a cancellation by the deadline or by the lost link is an error for the caller, not a cancel
+                return result == DeviceConnectionResult.Canceled ? DeviceConnectionResult.Error : result;
+            }
+
+            try
+            {
+                await Task.Delay(CONNECT_RETRY_PAUSE, _time, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return DeviceConnectionResult.Canceled;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A new attempt is only made if the link was lost during the connect setup (the hub was there, but dropped
+    /// the link at once), attempts are left and there is still time. If the connect itself fails (hub not there,
+    /// no services) or the hub does not answer on a working link, it is no use to try again at once.
+    /// </summary>
+    private static bool ShouldRetry(MKH4ConnectAttempt attempt, int attemptNumber, TimeSpan elapsed)
+        => attempt.LinkLost && attemptNumber < CONNECT_MAX_ATTEMPTS && elapsed < CONNECT_RETRY_START_LIMIT;
+
+    /// <summary>
+    /// True if the platform reports the link as gone. A write or a subscription that fails while the device is
+    /// not connected any more is a link loss, not a missing answer.
+    /// </summary>
+    private bool IsLinkDown() => _bleDevice is { State: BluetoothLEDeviceState.Disconnected };
+
+    /// <summary>
+    /// Called after a failed write: if the platform reports the link as gone, the current attempt is marked as lost
+    /// (which cancels its token) and the request loop is left at once with an exception. The exception is needed
+    /// because the cancellation of the token is delivered on a pool thread a moment later, until then the loop
+    /// would write the request once more. A write that fails on a link that is still up changes nothing.
+    /// </summary>
+    private void CheckLinkAfterFailure()
+    {
+        var attempt = _linkGuard.Current;
+        if (attempt is null)
+        {
+            return;
+        }
+
+        if (IsLinkDown())
+        {
+            attempt.ReportLinkLost();
+        }
+
+        attempt.ThrowIfLinkLost();
     }
 
     /// <summary>
@@ -457,8 +633,13 @@ internal class MKH4 : BluetoothDevice
         _characteristic_AE3C_Notify = service_AE3A?.Characteristics?.FirstOrDefault(c => c.Uuid == MOULD_KING_HUB_NOTIFY_AE3C_UUID);
         if (_characteristic_AE3C_Notify is not null)
         {
-            // the notifications are enabled right after the service discovery
-            await _bleDevice!.EnableNotificationAsync(_characteristic_AE3C_Notify, token);
+            // the notifications are enabled right after the service discovery, a failure on a dead link
+            // ends the attempt at once (no answer could arrive anyway)
+            if (!await _bleDevice!.EnableNotificationAsync(_characteristic_AE3C_Notify, token) && IsLinkDown())
+            {
+                _linkGuard.Current?.ReportLinkLost();
+                return false;
+            }
         }
 
         // both characteristics are required for the protocol
@@ -602,8 +783,16 @@ internal class MKH4 : BluetoothDevice
                 Array.Clear(_servoReady);
             }
 
-            // init sequence, every request is repeated until it is answered
-            await RequestAsync('1', "AABB", token).ConfigureAwait(false); // T041AABBW -> T01711W (ready)
+            // init sequence, every request is repeated until it is answered.
+            // The first answer is the proof that the module is alive: without it the connection is not usable
+            // (a lost link is noticed by the request and ends the setup with an exception)
+            var ready = await RequestAsync(BuildMessage('1', "AABB"), token, FIRST_ANSWER_MAX_ATTEMPTS).ConfigureAwait(false); // T041AABBW -> T01711W (ready)
+            if (ready is null)
+            {
+                CheckLinkAfterFailure();
+                return false;
+            }
+
             await RequestAsync('E', string.Empty, token).ConfigureAwait(false); // T00EW -> T067E410012W (version info)
             await RequestAsync('C', string.Empty, token).ConfigureAwait(false); // T00CW -> T027C02W (motor status)
             await RequestAsync('6', string.Empty, token).ConfigureAwait(false); // T006W -> T15760B0100030003+0279E999W (stored value, answer is not evaluated)
@@ -640,7 +829,8 @@ internal class MKH4 : BluetoothDevice
             // any other setup failure is swallowed on purpose, the connection stays usable
         }
 
-        return true;
+        // a loss right at the end of the setup still counts, afterwards it is a regular disconnect
+        return _linkGuard.Current?.TryEstablish() ?? true;
     }
 
     /// <summary>
@@ -952,7 +1142,7 @@ internal class MKH4 : BluetoothDevice
                 return false;
             }
 
-            var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeout, token)).ConfigureAwait(false);
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeout, _time, token)).ConfigureAwait(false);
             return completed == tcs.Task;
         }
         finally
@@ -978,8 +1168,9 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Sends a complete request message and repeats it until the matching response arrives.
     /// The command digit of the message is at index 3 ('T' + 2 length digits + command).
+    /// A write that fails because the link is gone ends a connect setup at once.
     /// </summary>
-    private async Task<string?> RequestAsync(string message, CancellationToken token)
+    private async Task<string?> RequestAsync(string message, CancellationToken token, int maxAttempts = REQUEST_MAX_ATTEMPTS)
     {
         // a request X is answered with a message with the command 7X
         var responseCommand = GetResponseCommand(message[3]);
@@ -993,15 +1184,19 @@ internal class MKH4 : BluetoothDevice
 
         try
         {
-            for (int attempt = 0; attempt < REQUEST_MAX_ATTEMPTS; attempt++)
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 token.ThrowIfCancellationRequested();
 
-                // (re)send the request, a failed write is simply tried again in the next round
-                await WriteMessageAsync(message, token).ConfigureAwait(false);
+                // (re)send the request, a failed write is simply tried again in the next round,
+                // unless it failed because the link is gone
+                if (!await WriteMessageAsync(message, token).ConfigureAwait(false))
+                {
+                    CheckLinkAfterFailure();
+                }
 
                 // wait a short time for the response before repeating the request
-                var completed = await Task.WhenAny(tcs.Task, Task.Delay(REQUEST_RETRY_DELAY, token)).ConfigureAwait(false);
+                var completed = await Task.WhenAny(tcs.Task, Task.Delay(REQUEST_RETRY_DELAY, _time, token)).ConfigureAwait(false);
                 if (completed == tcs.Task)
                 {
                     return tcs.Task.Result;
