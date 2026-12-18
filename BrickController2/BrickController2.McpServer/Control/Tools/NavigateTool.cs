@@ -24,8 +24,8 @@ public sealed class NavigateTool : ControlToolBase
     // A device that is still plainly "Connected" after the pages closed gets this long to start disconnecting.
     private static readonly TimeSpan ConnectedGrace = TimeSpan.FromSeconds(1);
 
-    // After open: how long a device may stay Disconnected before the page is assumed not to connect it at all.
-    private static readonly TimeSpan ConnectStartGrace = TimeSpan.FromMilliseconds(1500);
+    // After open: how often the page stack is re-read to notice that the opened page closed itself.
+    private static readonly TimeSpan StackCheckInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly IUiNavigator _navigator;
     private readonly ICreationManager _creations;
@@ -55,7 +55,7 @@ public sealed class NavigateTool : ControlToolBase
         + "creation (creation id or name), player (creation, optional profile id or name; skips the creation page's own pre-checks for missing sequences or macros). "
         + "Pages are closed WITHOUT saving: unsaved editor changes are lost. Controls inside a page cannot be operated. Opening a page that would connect a device owned by "
         + "MCP is refused with device_owned_by_mcp (disconnect_device first). 'open' of a page that connects a hub (device, channel_setup, player) waits until the hub is "
-        + "connected (or the connect failed), up to timeoutMs. Any navigate call is refused with navigation_busy while a device of an open page is still connecting or "
+        + "connected, or until the opened page closed itself, up to timeoutMs (default 15000). Any navigate call is refused with navigation_busy while a device of an open page is still connecting or "
         + "disconnecting: wait a moment and retry (changing pages then can leave a reconnect loop of a closed page behind). After home / back the tool watches the devices of "
         + "the closed pages for watchMs; a device the app (re)connects although no open page uses it is listed in orphanedDevices, and only an app restart stops that. "
         + "The answer lists closedPages / openedPage, devicesStillBusy, orphanedDevices and the pages after the change.";
@@ -85,7 +85,7 @@ public sealed class NavigateTool : ControlToolBase
             ("channel", ControlSchema.Integer("Channel number (0-based), for page channel_setup.", 0, 255)),
             ("creation", creation),
             ("profile", profile),
-            ("timeoutMs", ControlSchema.Integer("Longest wait for the devices of closed pages to disconnect (home / back), or for the devices of the opened page to connect (open).", 1000, 10000, NavigateArgs.DefaultTimeoutMs)),
+            ("timeoutMs", ControlSchema.Integer("Longest wait for the devices of closed pages to disconnect (home / back), or for the devices of the opened page to connect (open).", 1000, 30000, NavigateArgs.DefaultTimeoutMs)),
             ("watchMs", ControlSchema.Integer("Only home / back: how long the devices of the closed pages are watched for a reconnect by a leftover page loop (0 = no watch); limited by timeoutMs.", 0, 10000, NavigateArgs.DefaultWatchMs)));
     }
 
@@ -174,7 +174,7 @@ public sealed class NavigateTool : ControlToolBase
         }
 
         _audit.Info($"navigate open {request.Page} {Arguments(request)}");
-        var busy = await SettleOpenedAsync(open, request.TimeoutMs, token);
+        var busy = await SettleOpenedAsync(open, after.Count, request.TimeoutMs, token);
         return Describe("open", [], after.FirstOrDefault(), after, busy, [], alreadyHome: false);
     }
 
@@ -306,23 +306,39 @@ public sealed class NavigateTool : ControlToolBase
         _ => [],
     };
 
-    // After open: waits (bounded by timeoutMs) until every device the page connects is Connected, or its connect ended
-    // (Disconnected after it was seen Connecting), or - for a page that does not connect - stayed Disconnected for a grace
-    // time. Returns the ids that were still unsettled at the deadline.
-    private async Task<IReadOnlyList<string>> SettleOpenedAsync(OpenPageRequest open, int timeoutMs, CancellationToken token)
+    // After open: waits (bounded by timeoutMs) until every device the page connects is Connected, or the opened page left the
+    // page stack (it closed itself: failed or cancelled). There is deliberately no "connect never started" shortcut and no
+    // "Disconnected after Connecting means failed" shortcut: the page starts connecting late (up to a few seconds after
+    // the push) and a hub may go Connecting -> Disconnected -> Connecting during its internal retry. Returns the ids that were
+    // still not Connected at the end.
+    private async Task<IReadOnlyList<string>> SettleOpenedAsync(OpenPageRequest open, int pageCount, int timeoutMs, CancellationToken token)
     {
         var ids = ConnectingDevices(open);
-        var seenConnecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var started = _time.GetTimestamp();
+        var lastStackCheck = started;
         while (ids.Count > 0)
         {
-            var devices = SnapshotDevices().Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList();
-            seenConnecting.UnionWith(devices.Where(d => d.DeviceState == DeviceState.Connecting).Select(d => d.Id));
-            var elapsed = _time.GetElapsedTime(started);
-            var pending = devices.Where(d => !IsSettled(d, seenConnecting, elapsed)).Select(d => d.Id).ToList();
-            if (pending.Count == 0 || elapsed >= TimeSpan.FromMilliseconds(timeoutMs))
+            var pending = SnapshotDevices()
+                .Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase) && d.DeviceState != DeviceState.Connected)
+                .Select(d => d.Id)
+                .ToList();
+            if (pending.Count == 0)
+            {
+                return [];
+            }
+
+            if (_time.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(timeoutMs))
             {
                 return pending;
+            }
+
+            if (_time.GetElapsedTime(lastStackCheck) >= StackCheckInterval)
+            {
+                lastStackCheck = _time.GetTimestamp();
+                if (await PageClosedAsync(pageCount, token))
+                {
+                    return pending;
+                }
             }
 
             await Task.Delay(PollInterval, _time, token);
@@ -331,14 +347,19 @@ public sealed class NavigateTool : ControlToolBase
         return [];
     }
 
-    // Connected is settled; Connecting / Disconnecting is not; Disconnected is settled once a connect was seen (it failed)
-    // or the grace time passed without any connect.
-    private static bool IsSettled(Device device, HashSet<string> seenConnecting, TimeSpan elapsed) => device.DeviceState switch
+    // Whether the stack got smaller than right after the open (the opened page, or one above it, closed itself).
+    // An unreadable stack counts as "not closed": the timeout still ends the wait.
+    private async Task<bool> PageClosedAsync(int pageCount, CancellationToken token)
     {
-        DeviceState.Connected => true,
-        DeviceState.Disconnected => seenConnecting.Contains(device.Id) || elapsed >= ConnectStartGrace,
-        _ => false,
-    };
+        try
+        {
+            return (await ReadPagesAsync(token)).Count < pageCount;
+        }
+        catch (McpToolException)
+        {
+            return false;
+        }
+    }
 
     // After home / back: watches the devices of the closed pages for the window. A device that the app (re)connects in that time
     // while no page uses it can only be the connect loop of a dead page view model. Devices of a remaining page, devices in use by
