@@ -26,6 +26,7 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
     private readonly OutputLeaseManager _leases;
     private readonly RawSender _raw;
     private readonly ControlAudit _audit;
+    private readonly CalibrationGuard _guard;
 
     // Read-validate-write is one unit: the device lock of the core only covers the write itself.
     private readonly SemaphoreSlim _serial = new(1, 1);
@@ -33,12 +34,13 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
     /// <summary>
     /// Creates the tool.
     /// </summary>
-    public SetDeviceSettingsTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, RawSender raw, ControlAudit audit)
+    public SetDeviceSettingsTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, RawSender raw, ControlAudit audit, CalibrationGuard guard)
         : base(gate, devices, session)
     {
         _leases = leases;
         _raw = raw;
         _audit = audit;
+        _guard = guard;
     }
 
     /// <inheritdoc />
@@ -148,6 +150,11 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
         if (state == DeviceState.Connected && Session.GetOwned(device) is null)
         {
             throw ControlErrors.Make(ControlErrors.DeviceInUse, $"Device '{device.Id}' is connected by the app, not by MCP; its settings are left alone.");
+        }
+
+        if (_guard.IsCalibrating(device.Id))
+        {
+            throw ControlErrors.Make(ControlErrors.DeviceBusy, $"Device '{device.Id}' is being calibrated; try again in a moment.");
         }
 
         if (_leases.GetLeases(device.Id).Count > 0 || _leases.GetRawHold(device.Id) is not null || _raw.IsBusy(device))
