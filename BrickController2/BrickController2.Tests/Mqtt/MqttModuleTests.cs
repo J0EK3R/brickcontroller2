@@ -30,6 +30,7 @@ public class MqttModuleTests
         builder.RegisterInstance(preferences ?? new MemoryPreferences()).As<IPreferencesService>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
+        builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
         builder.RegisterModule<MqttModule>(); // no other block is registered: the module stands alone
         return builder.Build();
     }
@@ -57,6 +58,7 @@ public class MqttModuleTests
         builder.RegisterInstance(new MemoryPreferences()).As<IPreferencesService>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
+        builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
         builder.RegisterModule<MqttModule>();
         using var container = builder.Build();
 

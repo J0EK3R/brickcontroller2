@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.Mqtt.Settings;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Settings;
@@ -34,16 +36,19 @@ public class MqttSettingsItemTests
         _client.Setup(c => c.SetEnabledAsync(It.IsAny<bool>())).Returns(Task.CompletedTask);
     }
 
+    private CultureInfo _culture = CultureInfo.InvariantCulture;
+    private MqttTexts Texts => new(() => _culture);
+
     private static void Inline(Action action) => action();
 
-    private MqttEnabledSettingsItem Enabled() => new(_client.Object, Inline);
-    private MqttBrokerSettingsItem Broker() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Inline);
-    private MqttTlsSettingsItem Tls() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Inline);
-    private MqttUserSettingsItem User() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Inline);
-    private MqttPasswordSettingsItem Password() => new(_secrets, _client.Object, _dialogs.Object, _translation.Object, Inline);
-    private MqttPrefixSettingsItem Prefix() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Inline);
-    private MqttClientIdSettingsItem ClientId() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Inline);
-    private MqttLogLevelSettingsItem LogLevel() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Inline);
+    private MqttEnabledSettingsItem Enabled() => new(_client.Object, Texts, Inline);
+    private MqttBrokerSettingsItem Broker() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private MqttTlsSettingsItem Tls() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private MqttUserSettingsItem User() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private MqttPasswordSettingsItem Password() => new(_secrets, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private MqttPrefixSettingsItem Prefix() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private MqttClientIdSettingsItem ClientId() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private MqttLogLevelSettingsItem LogLevel() => new(_settings, _client.Object, _dialogs.Object, _translation.Object, Texts, Inline);
 
     // The input dialog answers with the given text (or cancel).
     private void AnswerInput(string? text)
@@ -264,5 +269,34 @@ public class MqttSettingsItemTests
         _client.Raise(c => c.StatusChanged += null, EventArgs.Empty);
 
         changed.Should().Equal("Value", "Status");
+    }
+
+    [Fact]
+    public void GermanCulture_TranslatesTitlesGroupStatusAndChoices()
+    {
+        _culture = CultureInfo.GetCultureInfo("de");
+        _client.SetupGet(c => c.Status).Returns(new MqttStatus(MqttState.Connected));
+        ISettingsItem[] rows = [Enabled(), Broker(), Tls(), User(), Password(), Prefix(), ClientId(), LogLevel()];
+
+        rows.Select(r => r.TitleKey).Should().Equal(
+            "MQTT", "MQTT-Broker", "MQTT-TLS", "MQTT-Benutzer", "MQTT-Passwort", "MQTT-Topic-Präfix", "MQTT-Client-ID", "MQTT-Log-Level");
+        rows.Select(r => r.GroupId).Distinct().Should().Equal("MQTT");
+        Broker().Status.Should().Be("Verbunden");
+        Tls().Value.Should().Be("Aus");
+    }
+
+    [Fact]
+    public async Task GermanCulture_ChoiceDialogOffersTranslatedValues_AndMapsByIndex()
+    {
+        _culture = CultureInfo.GetCultureInfo("de");
+        IEnumerable<string>? offered = null;
+        _dialogs.Setup(d => d.ShowSelectionDialogAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<string>, string, string, CancellationToken>((items, _, _, _) => offered = items)
+            .ReturnsAsync(new SelectionDialogResult<string>(true, "Ein"));
+
+        await Tls().OnPressedAsync();
+
+        offered.Should().Equal("Aus", "Ein", "Ein (jedes Zertifikat akzeptieren)");
+        _settings.Tls.Should().Be(MqttTlsMode.On);
     }
 }

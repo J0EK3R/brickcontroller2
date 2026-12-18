@@ -1,6 +1,7 @@
 // Settings row "MQTT TLS": Off / On / On (accept any certificate).
 using System;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
 
@@ -19,16 +20,17 @@ public sealed class MqttTlsSettingsItem : MqttChoiceSettingsItemBase<MqttTlsMode
     /// <param name="settings">The settings.</param>
     /// <param name="client">The client service.</param>
     /// <param name="dialogService">Shows the selection dialog.</param>
-    /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="translationService">Translates the shared dialog words (Ok / Cancel).</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public MqttTlsSettingsItem(IMqttSettings settings, IMqttClientService client, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
-        : base(client, dialogService, translationService, dispatch)
+    public MqttTlsSettingsItem(IMqttSettings settings, IMqttClientService client, IDialogService dialogService, ITranslationService translationService, MqttTexts texts, Action<Action> dispatch)
+        : base(client, dialogService, translationService, texts, dispatch)
     {
         _settings = settings;
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MQTT TLS";
+    public override string TitleKey => Texts.Get("MQTT TLS");
 
     /// <inheritdoc />
     public override int Order => 320;
@@ -43,8 +45,8 @@ public sealed class MqttTlsSettingsItem : MqttChoiceSettingsItemBase<MqttTlsMode
     /// <inheritdoc />
     protected override string Describe(MqttTlsMode choice) => choice switch
     {
-        MqttTlsMode.On => "On",
-        MqttTlsMode.AcceptAnyCertificate => "On (accept any certificate)",
-        _ => "Off",
+        MqttTlsMode.On => Texts.Get("On"),
+        MqttTlsMode.AcceptAnyCertificate => Texts.Get("On (accept any certificate)"),
+        _ => Texts.Get("Off"),
     };
 }
