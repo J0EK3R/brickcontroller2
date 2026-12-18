@@ -24,6 +24,10 @@ public sealed class NavigateTool : ControlToolBase
     // A device that is still plainly "Connected" after the pages closed gets this long to start disconnecting.
     private static readonly TimeSpan ConnectedGrace = TimeSpan.FromSeconds(1);
 
+    // After open: a device counts as connected only after it stayed Connected this long without a state change (a hub that is
+    // still Connected from the page below may be disconnected right after the open).
+    private static readonly TimeSpan StableWindow = TimeSpan.FromSeconds(2);
+
     // After open: how often the page stack is re-read to notice that the opened page closed itself.
     private static readonly TimeSpan StackCheckInterval = TimeSpan.FromMilliseconds(250);
 
@@ -55,7 +59,7 @@ public sealed class NavigateTool : ControlToolBase
         + "creation (creation id or name), player (creation, optional profile id or name; skips the creation page's own pre-checks for missing sequences or macros). "
         + "Pages are closed WITHOUT saving: unsaved editor changes are lost. Controls inside a page cannot be operated. Opening a page that would connect a device owned by "
         + "MCP is refused with device_owned_by_mcp (disconnect_device first). 'open' of a page that connects a hub (device, channel_setup, player) waits until the hub is "
-        + "connected, or until the opened page closed itself, up to timeoutMs (default 15000). Any navigate call is refused with navigation_busy while a device of an open page is still connecting or "
+        + "connected for 2 s without interruption, or until the opened page closed itself, up to timeoutMs (default 15000). Any navigate call is refused with navigation_busy while a device of an open page is still connecting or "
         + "disconnecting: wait a moment and retry (changing pages then can leave a reconnect loop of a closed page behind). After home / back the tool watches the devices of "
         + "the closed pages for watchMs; a device the app (re)connects although no open page uses it is listed in orphanedDevices, and only an app restart stops that. "
         + "The answer lists closedPages / openedPage, devicesStillBusy, orphanedDevices and the pages after the change.";
@@ -306,22 +310,35 @@ public sealed class NavigateTool : ControlToolBase
         _ => [],
     };
 
-    // After open: waits (bounded by timeoutMs) until every device the page connects is Connected, or the opened page left the
+    // After open: waits (bounded by timeoutMs) until every device the page connects has been continuously Connected for StableWindow, or the opened page left the
     // page stack (it closed itself: failed or cancelled). There is deliberately no "connect never started" shortcut and no
     // "Disconnected after Connecting means failed" shortcut: the page starts connecting late (up to a few seconds after
     // the push) and a hub may go Connecting -> Disconnected -> Connecting during its internal retry. Returns the ids that were
-    // still not Connected at the end.
+    // not stably Connected at the end. The window is measured from the open or from the last observed state change of the device.
     private async Task<IReadOnlyList<string>> SettleOpenedAsync(OpenPageRequest open, int pageCount, int timeoutMs, CancellationToken token)
     {
         var ids = ConnectingDevices(open);
         var started = _time.GetTimestamp();
         var lastStackCheck = started;
+        var lastChange = new Dictionary<string, (DeviceState State, long At)>(StringComparer.OrdinalIgnoreCase);
         while (ids.Count > 0)
         {
-            var pending = SnapshotDevices()
-                .Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase) && d.DeviceState != DeviceState.Connected)
-                .Select(d => d.Id)
-                .ToList();
+            var pending = new List<string>();
+            foreach (var device in SnapshotDevices().Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase)))
+            {
+                // Remember when the state was first seen or last changed.
+                if (!lastChange.TryGetValue(device.Id, out var seen) || seen.State != device.DeviceState)
+                {
+                    seen = (device.DeviceState, _time.GetTimestamp());
+                    lastChange[device.Id] = seen;
+                }
+
+                if (device.DeviceState != DeviceState.Connected || _time.GetElapsedTime(seen.At) < StableWindow)
+                {
+                    pending.Add(device.Id);
+                }
+            }
+
             if (pending.Count == 0)
             {
                 return [];
