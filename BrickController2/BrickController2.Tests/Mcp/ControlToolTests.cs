@@ -221,6 +221,49 @@ public class ControlToolTests : IDisposable
     }
 
     [Fact]
+    public async Task Disconnect_CancelsAConnectThatIsRunning_EvenWhileTheDeviceIsDisconnectedBetweenAttempts()
+    {
+        var device = _h.AddDevice();
+        device.Hang = true;
+        var connect = ControlHarness.Run(_h.Connect, $$"""{"deviceId":"{{device.Id}}","timeoutMs":20000}""");
+        await WaitUntilAsync(() => device.ConnectCalls == 1);
+        // the pause between two attempts of a device (the MKH4 retries): the state is Disconnected while the connect still runs
+        device.Force(DeviceState.Disconnected);
+
+        var json = await ControlHarness.Run(_h.Disconnect, $$"""{"deviceId":"{{device.Id}}"}""");
+
+        json["wasConnected"]!.GetValue<bool>().Should().BeFalse();
+        json["cancelledConnect"]!.GetValue<bool>().Should().BeTrue();
+        var ex = await Assert.ThrowsAsync<McpToolException>(() => connect);
+        ex.Message.Should().StartWith("cancelled");
+        device.DeviceState.Should().Be(DeviceState.Disconnected);
+        _h.Registry.McpEntries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Disconnect_WithoutARunningConnect_DoesNotReportACancelledConnect()
+    {
+        var device = _h.AddDevice();
+
+        var json = await ControlHarness.Run(_h.Disconnect, $$"""{"deviceId":"{{device.Id}}"}""");
+
+        json["wasConnected"]!.GetValue<bool>().Should().BeFalse();
+        json.ContainsKey("cancelledConnect").Should().BeFalse();
+    }
+
+    // Lets the other flows run until the condition holds (real time bound, no fixed number of yields).
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(1);
+        }
+
+        condition().Should().BeTrue("the condition must hold within 10 s");
+    }
+
+    [Fact]
     public async Task Disconnect_IsRefusedForAnAppOwnedConnection()
     {
         var device = await _h.ConnectedByAppAsync("BB");
