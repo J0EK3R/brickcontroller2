@@ -14,4 +14,8 @@
   <data name="Regenerate token" xml:space="preserve"><value>Token neu erzeugen</value></data>
   <data name="Starting..." xml:space="preserve"><value>Startet...</value></data>
   <data name="Error: {0}" xml:space="preserve"><value>Fehler: {0}</value></data>
+  <data name="MCP allow control" xml:space="preserve"><value>MCP Steuerung erlauben</value></data>
+  <data name="MCP allow raw send ⚠" xml:space="preserve"><value>MCP Rohdaten senden erlauben ⚠</value></data>
+  <data name="ConfirmControl" xml:space="preserve"><value>Erlaubt dem MCP-Client, Geräte zu verbinden und Motoren zu steuern. Jeder mit dem Token kann deine Modelle bewegen. Motoren stoppen spätestens nach 10 s ohne neuen Befehl.</value></data>
+  <data name="ConfirmRaw" xml:space="preserve"><value>Sendet freie Telegramme an ein verbundenes Gerät. Falsche Daten können ein Modul oder dessen Firmware beschädigen. Firmware-Update-Befehle sind gesperrt. Benötigt den Steuerungs-Schalter und wird mit diesem zusammen ausgeschaltet.</value></data>
 </root>
