@@ -40,6 +40,7 @@ public sealed class McpControlModule : Module
         builder.RegisterType<ConnectionRegistry>().AsSelf().SingleInstance();
         builder.RegisterType<OutputLeaseManager>().AsSelf().SingleInstance();
         builder.RegisterType<RawSender>().AsSelf().SingleInstance();
+        builder.RegisterType<CalibrationGuard>().AsSelf().SingleInstance();
         builder.RegisterType<ControlGate>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceManagerRawProfileLookup>().As<IRawProfileLookup>().SingleInstance();
         builder.RegisterType<MauiUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
@@ -63,6 +64,7 @@ public sealed class McpControlModule : Module
         builder.RegisterType<SetOutputTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<SendRawTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<SetDeviceSettingsTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<CalibrateOutputTool>().As<IMcpTool>().SingleInstance();
 
         builder.RegisterDecorator<ControlAppInfoToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(AppInfoTool));
         builder.RegisterDecorator<ControlStopAllToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(StopAllTool));
