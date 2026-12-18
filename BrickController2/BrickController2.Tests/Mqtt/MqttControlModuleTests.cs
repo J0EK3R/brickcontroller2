@@ -39,6 +39,7 @@ public class MqttControlModuleTests
         builder.RegisterInstance(NullLoggerFactory.Instance).As<ILoggerFactory>();
         builder.RegisterGeneric(typeof(NullLogger<>)).As(typeof(ILogger<>));
         builder.RegisterType<InputDeviceManagerService>().As<IInputDeviceManagerService>().As<IInputDeviceEventServiceInternal>().SingleInstance();
+        builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
         builder.RegisterModule<MqttModule>();
         builder.RegisterModule<MqttControlModule>();
         if (transport is not null)
@@ -137,5 +138,15 @@ public class MqttControlModuleTests
 
         transport.Subscriptions.Should().BeEmpty();
         transport.Published.Where(m => m.Topic.EndsWith("/info")).Should().OnlyContain(m => m.Payload.Contains("\"control\":false"));
+    }
+
+    [Fact]
+    public void ControlRow_TitleKeepsTheWarningSign_AndIsGermanUnderGermanCulture()
+    {
+        var texts = new BrickController2.Mqtt.Localization.MqttTexts(() => System.Globalization.CultureInfo.GetCultureInfo("de"));
+        var row = new MqttAllowControlSettingsItem(Mock.Of<IMqttControlSettings>(), Mock.Of<BrickController2.Mqtt.Connection.IMqttClientService>(), texts, a => a());
+
+        row.TitleKey.Should().Be("MQTT Steuerung erlauben ⚠");
+        row.GroupId.Should().Be("MQTT");
     }
 }

@@ -1,6 +1,7 @@
 // Settings row "MQTT allow control": the opt-in switch of the control source.
 using System;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Services.Settings;
 
 namespace BrickController2.Mqtt.Settings;
@@ -19,15 +20,16 @@ public sealed class MqttAllowControlSettingsItem : MqttSettingsItemBase, ISettin
     /// </summary>
     /// <param name="settings">The settings.</param>
     /// <param name="client">The client service.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public MqttAllowControlSettingsItem(IMqttControlSettings settings, IMqttClientService client, Action<Action> dispatch)
-        : base(client, dispatch)
+    public MqttAllowControlSettingsItem(IMqttControlSettings settings, IMqttClientService client, MqttTexts texts, Action<Action> dispatch)
+        : base(client, texts, dispatch)
     {
         _settings = settings;
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MQTT allow control ⚠";
+    public override string TitleKey => Texts.Get("MQTT allow control ⚠");
 
     /// <inheritdoc />
     public override int Order => 390;
