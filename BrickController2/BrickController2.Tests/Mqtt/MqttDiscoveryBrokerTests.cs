@@ -78,14 +78,16 @@ public sealed class MqttDiscoveryBrokerTests : IAsyncLifetime
     }
 
     [Fact]
-    public void AfterConnect_AppAndDeviceConfigsAreRetained_AndAnnouncedInInfo()
+    public async Task AfterConnect_AppAndDeviceConfigsAreRetained_AndAnnouncedInInfo()
     {
+        // The info message may arrive after the configs: wait for one announcing discovery instead of racing it.
+        await Wait.UntilAsync(() => _seen.Any(m => m.Topic == "bc2/test/info" && m.Payload.Contains("\"discovery\":true")), "info announces discovery");
         var configs = Configs();
 
         configs.Keys.Should().HaveCount(2);
         _seen.Where(m => m.Topic.StartsWith("homeassistant/device/")).Should().OnlyContain(m => m.Retain && m.Qos == 1);
         configs.Values.Should().OnlyContain(p => JsonDocument.Parse(p).RootElement.GetProperty("cmps").EnumerateObject().Any());
-        var info = _seen.Last(m => m.Topic == "bc2/test/info").Payload;
+        var info = _seen.Last(m => m.Topic == "bc2/test/info" && m.Payload.Contains("\"discovery\":true")).Payload;
         JsonDocument.Parse(info).RootElement.GetProperty("features").GetProperty("discovery").GetBoolean().Should().BeTrue();
         configs.Keys.Should().Contain(t => t.EndsWith("_mk6_aabbccddeeff/config"));
     }
@@ -118,6 +120,7 @@ public sealed class MqttDiscoveryBrokerTests : IAsyncLifetime
 
         await Wait.UntilAsync(
             () => _seen.Count(m => m.Topic.StartsWith("homeassistant/device/") && m.Payload.Length == 0) >= 2, "all configs cleared");
-        _seen.Last(m => m.Topic == "bc2/test/info").Payload.Should().Contain("\"discovery\":false");
+        // The new info message may still be in flight (and an older retained one may be the last seen): wait for it.
+        await Wait.UntilAsync(() => _seen.Any(m => m.Topic == "bc2/test/info" && m.Payload.Contains("\"discovery\":false")), "info announces discovery off");
     }
 }
