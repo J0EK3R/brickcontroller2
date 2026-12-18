@@ -41,7 +41,8 @@ internal class MKH4 : BluetoothDevice
     internal const int CHANNEL_COUNT = 4;
 
     /// <summary>
-    /// Interval of the keep-alive request (T00CW) while connected.
+    /// Interval of the keep-alive request (T00CW) while connected. The keep-alive is sent by its own loop
+    /// (<see cref="RunKeepAliveAsync"/>), so it runs with and without output processing.
     /// </summary>
     private static readonly TimeSpan HEARTBEAT_INTERVAL = TimeSpan.FromSeconds(1);
 
@@ -209,6 +210,21 @@ internal class MKH4 : BluetoothDevice
     /// Allows one running <see cref="ConnectAsync"/> call at a time (the whole retry loop, pauses included).
     /// </summary>
     private readonly SemaphoreSlim _connectGate = new(1, 1);
+
+    /// <summary>
+    /// Guards <see cref="_keepAliveCts"/> and <see cref="_keepAliveTask"/> (start and stop run on different threads).
+    /// </summary>
+    private readonly object _keepAliveLock = new();
+
+    /// <summary>
+    /// Cancels the running keep-alive loop, null while no loop runs.
+    /// </summary>
+    private CancellationTokenSource? _keepAliveCts;
+
+    /// <summary>
+    /// The running keep-alive loop, null while no loop runs.
+    /// </summary>
+    private Task? _keepAliveTask;
 
     public MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService)
         : this(name, address, settings, deviceRepository, bleService, TimeProvider.System, new MKH4LinkGuard())
@@ -398,6 +414,8 @@ internal class MKH4 : BluetoothDevice
             var result = await base.ConnectAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, attempt.Token).ConfigureAwait(false);
             if (result == DeviceConnectionResult.Ok)
             {
+                // connected: from now on the hub needs its keep-alive, also without output processing
+                StartKeepAlive();
                 return result;
             }
 
@@ -1289,6 +1307,9 @@ internal class MKH4 : BluetoothDevice
     {
         await base.BeforeDisconnectAsync(token);
 
+        // no keep-alive may follow the stop message (also reached when the link was lost)
+        await StopKeepAliveAsync().ConfigureAwait(false);
+
         await SendStopAsync().ConfigureAwait(false);
 
         // tell the module that the session ends, it does not answer
@@ -1315,12 +1336,92 @@ internal class MKH4 : BluetoothDevice
     }
 
     // ------------------------------------------------------------------------------------------
+    // keep-alive
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Starts the keep-alive loop. Called once per successful connect, after the state is "Connected", so the
+    /// connect retries never send a keep-alive. A loop that is still running is replaced.
+    /// </summary>
+    private void StartKeepAlive()
+    {
+        var cts = new CancellationTokenSource();
+        Task? previousTask;
+        CancellationTokenSource? previousCts;
+
+        lock (_keepAliveLock)
+        {
+            previousCts = _keepAliveCts;
+            previousTask = _keepAliveTask;
+            _keepAliveCts = cts;
+            _keepAliveTask = Task.Run(() => RunKeepAliveAsync(cts.Token));
+        }
+
+        // never two sources at once
+        previousCts?.Cancel();
+        previousTask?.ContinueWith(_ => previousCts?.Dispose(), TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Stops the keep-alive loop and waits until it has ended, so nothing is written afterwards.
+    /// Does nothing if no loop runs (e.g. a failed connect attempt).
+    /// </summary>
+    private async Task StopKeepAliveAsync()
+    {
+        CancellationTokenSource? cts;
+        Task? task;
+
+        lock (_keepAliveLock)
+        {
+            cts = _keepAliveCts;
+            task = _keepAliveTask;
+            _keepAliveCts = null;
+            _keepAliveTask = null;
+        }
+
+        if (cts is null || task is null)
+        {
+            return;
+        }
+
+        cts.Cancel();
+        await task.ConfigureAwait(false); // RunKeepAliveAsync never throws
+        cts.Dispose();
+    }
+
+    /// <summary>
+    /// Sends the keep-alive request (T00CW) about every second while the device is connected. Fire and forget:
+    /// the answer is not awaited here (the notification handler only updates the motor status), so it does not
+    /// interfere with RequestAsync. The write lock keeps its packets apart from other messages.
+    /// </summary>
+    private async Task RunKeepAliveAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(HEARTBEAT_INTERVAL, _time, token).ConfigureAwait(false);
+
+                // a missed keep-alive is harmless: the next one follows, and a lost link ends the loop via the disconnect
+                if (DeviceState == DeviceState.Connected)
+                {
+                    await WriteMessageAsync(BuildMessage('C'), token).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopped by a disconnect
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
     // output loop
     // ------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Output loop: sends the buffered speed values (T144) and target positions (T303) whenever they changed
-    /// and a keep-alive request (T00CW) about every second.
+    /// Output loop: sends the buffered speed values (T144) and target positions (T303) whenever they changed.
+    /// The keep-alive request (T00CW) is not sent here but by <see cref="RunKeepAliveAsync"/>.
     /// </summary>
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
@@ -1343,9 +1444,6 @@ internal class MKH4 : BluetoothDevice
 
             // time since the last successful transmission, used for the periodic resend
             var lastSent = Stopwatch.StartNew();
-
-            // time since the last keep-alive request
-            var heartbeat = Stopwatch.StartNew();
 
             while (!token.IsCancellationRequested)
             {
@@ -1401,13 +1499,6 @@ internal class MKH4 : BluetoothDevice
                     {
                         _servoTargets.Commit();
                     }
-                }
-
-                // ---- keep-alive: fire and forget, the reply only updates the motor status ----
-                if (heartbeat.Elapsed >= HEARTBEAT_INTERVAL)
-                {
-                    heartbeat.Restart();
-                    await WriteMessageAsync(BuildMessage('C'), token).ConfigureAwait(false);
                 }
 
                 // short pause between two iterations
