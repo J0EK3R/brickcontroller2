@@ -3,6 +3,7 @@ using System;
 using Autofac;
 using BrickController2.Extensions;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.Mqtt.Publishing;
 using BrickController2.Mqtt.Settings;
 using Microsoft.Extensions.Logging;
@@ -58,6 +59,7 @@ public sealed class MqttModule : Module
     {
         builder.RegisterType<MauiMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
         builder.RegisterType<MqttSettings>().As<IMqttSettings>().SingleInstance();
+        builder.RegisterType<MqttTexts>().AsSelf().SingleInstance();
         builder.RegisterType<MqttSecretStore>().As<ISecretStore>().SingleInstance();
 
         var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);

@@ -2,13 +2,14 @@
 using System;
 using System.Threading.Tasks;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
 
 namespace BrickController2.Mqtt.Settings;
 
 /// <summary>
-/// A row whose button opens a selection dialog with a fixed list of choices; the choice texts double as translation keys.
+/// A row whose button opens a selection dialog with a fixed list of choices; the choice texts are translated by the module.
 /// </summary>
 /// <typeparam name="T">The enum the row edits.</typeparam>
 public abstract class MqttChoiceSettingsItemBase<T> : MqttSettingsItemBase where T : struct, Enum
@@ -21,10 +22,11 @@ public abstract class MqttChoiceSettingsItemBase<T> : MqttSettingsItemBase where
     /// </summary>
     /// <param name="client">The client service.</param>
     /// <param name="dialogService">Shows the selection dialog.</param>
-    /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="translationService">Translates the shared dialog words (Ok / Cancel).</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    protected MqttChoiceSettingsItemBase(IMqttClientService client, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
-        : base(client, dispatch)
+    protected MqttChoiceSettingsItemBase(IMqttClientService client, IDialogService dialogService, ITranslationService translationService, MqttTexts texts, Action<Action> dispatch)
+        : base(client, texts, dispatch)
     {
         _dialogService = dialogService;
         _translationService = translationService;
@@ -36,13 +38,13 @@ public abstract class MqttChoiceSettingsItemBase<T> : MqttSettingsItemBase where
     protected abstract T Current { get; set; }
 
     /// <summary>
-    /// Text of a choice (untranslated English).
+    /// Translated text of a choice (shown in the row and in the dialog; the choice itself is found by index).
     /// </summary>
     /// <param name="choice">The choice.</param>
     protected abstract string Describe(T choice);
 
     /// <inheritdoc />
-    public sealed override string Value => _translationService.Translate(Describe(Current));
+    public sealed override string Value => Describe(Current);
 
     /// <inheritdoc />
     protected internal override async Task OnPressedAsync()
@@ -51,12 +53,12 @@ public abstract class MqttChoiceSettingsItemBase<T> : MqttSettingsItemBase where
         var names = new string[choices.Length];
         for (var i = 0; i < choices.Length; i++)
         {
-            names[i] = _translationService.Translate(Describe(choices[i]));
+            names[i] = Describe(choices[i]);
         }
 
         var result = await _dialogService.ShowSelectionDialogAsync(
             names,
-            _translationService.Translate(TitleKey),
+            TitleKey,
             _translationService.Translate("Cancel"),
             DisappearingToken);
 
