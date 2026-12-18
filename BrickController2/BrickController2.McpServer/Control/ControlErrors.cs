@@ -130,6 +130,12 @@ public static class ControlErrors
     public const string NavigationFailed = "navigation_failed";
 
     /// <summary>
+    /// A device of an open page is still connecting or disconnecting; changing the pages now could leave a connect loop
+    /// of a closed page behind. Retry after a moment.
+    /// </summary>
+    public const string NavigationBusy = "navigation_busy";
+
+    /// <summary>
     /// The page name is not one of the pages <c>navigate</c> can open.
     /// </summary>
     public const string UnknownPage = "unknown_page";
