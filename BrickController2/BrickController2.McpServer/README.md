@@ -37,7 +37,7 @@ Nothing in the core project is changed and the block has no compile-time referen
 `DeviceType.ToString()` at runtime (`MKH4` today, so raw works only in channels that contain that device).
 
 ### Switches (settings page, group MCP, both off by default, both ask for confirmation when switched on)
-* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`. While off every call answers `control_disabled`.
+* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`. While off every call answers `control_disabled`.
 * **MCP allow raw send** (persisted, off by default, switching *allow control* off clears it; it may be switched on while control is off and then stays on, but is only effective together with *allow control*): `send_raw`, answers `raw_disabled` otherwise. The row title carries a warning sign (⚠).
 
 Anyone with the token can move your models while *allow control* is on: enable it only on a trusted network and regenerate the token afterwards.
@@ -66,6 +66,15 @@ Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
   (`set_output 0` or `stop_all` first), during connect/disconnect and while another calibration runs; `set_output`, `send_raw` and `set_device_settings` answer `device_busy` during a calibration. `device_in_use` when the app uses the device, `unsupported` for a motor channel or a device without calibration.
   Answer: `deviceId channel action success baseAngle previousBaseAngle message`. `auto`: `baseAngle` = `(int)(angle*180)` reported by the device, `success:false` when the device did not confirm (nothing changed). `previousBaseAngle` is the angle the connection was set up with.
   The centre is **not** stored in any creation; to keep it connect again with `servoBaseAngle=baseAngle`. Codes: `control_disabled unknown_device unsupported not_connected not_owned device_in_use device_busy calibrate_timeout calibrate_failed cancelled`. Start, result and failures are written to the audit trace.
+* `get_ui_state {}` (read-only, no *allow control* needed): the open pages, top first: `pages[]` (`page`, `viewModel`, `modal`, `index` and the context that is known: `deviceId`, `channel`, `creation`, `creationId`, `profile`, `deviceIds`),
+  `depth`, `isHome`, `topPage` and `devicesInUse` (`null` when the page probe cannot tell). Code: `ui_unavailable`.
+* `navigate {action, page?, deviceId?, channel?, creation?, profile?, timeoutMs?}`: steers the page navigation of the app (needs *allow control*). `home` closes all pages down to the start page, **page by page** (modal pages first), so every page runs its own
+  cleanup: the channel setup, device and player pages disconnect their devices, the hub stays powered and the app and the MCP server keep running; `connect_device` works afterwards. `back` closes the top page; on the start page both answer `alreadyHome:true`.
+  `open` shows one page of a fixed list: `settings`, `devices`, `device {deviceId}`, `device_settings {deviceId}`, `channel_setup {deviceId, channel}` (opened as channel test, so it cannot save into a creation; it connects the hub),
+  `creation {creation}` and `player {creation, profile?}` (`creation` and `profile` are an id or a name, case-insensitive; the player skips the pre-checks of the creation page for missing sequences or macros). Controls inside a page cannot be operated.
+  Pages are closed **without saving**: unsaved editor changes are lost. After closing, the call waits up to `timeoutMs` (1000..10000, default 5000) until the devices of the closed pages are disconnected; devices that are still busy are listed in `devicesStillBusy`.
+  Answer: `action alreadyHome closedPages[] openedPage? devicesStillBusy[] pages[] devicesInUse elapsedMs`. Arguments are validated and ids resolved before the UI is touched. Pages that would connect a device MCP owns are refused
+  (`device_owned_by_mcp`, use `disconnect_device` first). Codes: `control_disabled ui_unavailable navigation_failed unknown_page unknown_device unknown_creation unknown_profile ambiguous device_owned_by_mcp`.
 * Changed stage 1 tools: `get_device` adds `kind`, `raw`, `options` (enum) and `min`/`max` (percent) to every setting (`value` stays the display form); `app_info` shows the real switches and `mcp.control`; `stop_all` also cancels all leases and holds; `get_outputs.lastTelegram` is the last **complete drive message** the device wrote
   (never the acknowledge byte or the heartbeat; `null` until the first one), the old value is `lastWrite`; new `owner`, `leases`, `rawHold`.
 
