@@ -47,6 +47,7 @@ public sealed class ControlSession : IStartable, IDisposable
     private readonly ControlAudit _audit;
     private readonly TimeProvider _time;
     private readonly object _lock = new();
+    private readonly PendingConnects _pendingConnects = new();
     private ITimer? _tickTimer;
     private int _ticking;
     private int _probeFailureLogged;
@@ -135,6 +136,22 @@ public sealed class ControlSession : IStartable, IDisposable
     /// </summary>
     public IReadOnlyList<string> OwnedDeviceIds() => _registry.McpEntries()
         .Where(e => e.Device is not null && e.Device.DeviceState != DeviceState.Disconnected).Select(e => e.Device!.Id).ToList();
+
+    /// <summary>
+    /// Registers a running connect_device call of a device (until the scope is disposed).
+    /// </summary>
+    /// <param name="device">The device that is connected.</param>
+    /// <param name="token">Cancellation of the request.</param>
+    public PendingConnects.Scope BeginConnect(Device device, CancellationToken token) => _pendingConnects.Begin(device.Id, token);
+
+    /// <summary>
+    /// Cancels the running connect_device call of a device and waits until it has cleaned up.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <param name="timeout">How long to wait for the connect to finish.</param>
+    /// <param name="token">Cancellation of the wait.</param>
+    public Task<PendingCancelResult> CancelConnectAsync(Device device, TimeSpan timeout, CancellationToken token)
+        => _pendingConnects.CancelAsync(device.Id, timeout, _time, token);
 
     /// <summary>
     /// Records a successful MCP connect and starts watching the connection.
