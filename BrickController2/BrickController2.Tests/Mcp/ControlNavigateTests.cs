@@ -28,6 +28,14 @@ public class ControlNavigateTests : IDisposable
 
     private Task<JsonObject> Nav(string json) => ControlHarness.Run(_h.Navigate, json);
 
+    // Like Nav, but drives the fake clock: opening a page that connects a hub waits for the connect.
+    private async Task<JsonObject> NavPumped(string json)
+    {
+        var task = Nav(json);
+        await _h.Pump(task);
+        return await task;
+    }
+
     private Task<string> NavFail(string json) => ControlHarness.Fail(_h.Navigate, json);
 
     private static string[] Names(JsonNode? array) => array!.AsArray().Select(p => p!["page"]!.GetValue<string>()).ToArray();
@@ -121,6 +129,8 @@ public class ControlNavigateTests : IDisposable
     [InlineData("""{"action":"home","timeoutMs":5}""")]
     [InlineData("""{"action":"open"}""")]
     [InlineData("""{"action":"open","page":"settings","deviceId":"AA"}""")]
+    [InlineData("""{"action":"open","page":"settings","watchMs":0}""")]
+    [InlineData("""{"action":"home","watchMs":20000}""")]
     [InlineData("""{"action":"open","page":"device"}""")]
     [InlineData("""{"action":"open","page":"device","deviceId":"AA","channel":1}""")]
     [InlineData("""{"action":"open","page":"channel_setup","deviceId":"AA"}""")]
@@ -215,7 +225,7 @@ public class ControlNavigateTests : IDisposable
         var device = await _h.ConnectedByAppAsync("BB");
         _h.Navigator.Push(Page("device", deviceId: device.Id));
 
-        var task = Nav("""{"action":"home"}""");
+        var task = Nav("""{"action":"home","watchMs":0}""");
         await _h.Pump(task);
         var json = await task;
 
@@ -294,7 +304,7 @@ public class ControlNavigateTests : IDisposable
     {
         var device = _h.AddDevice("ab");
 
-        await Nav($$"""{"action":"open","page":"{{page}}","deviceId":"{{device.Id.ToUpperInvariant()}}"}""");
+        await NavPumped($$"""{"action":"open","page":"{{page}}","deviceId":"{{device.Id.ToUpperInvariant()}}"}""");
 
         var request = _h.Navigator.Opened.Should().ContainSingle().Subject;
         request.Kind.Should().Be(kind);
@@ -309,7 +319,7 @@ public class ControlNavigateTests : IDisposable
         var device = _h.AddDevice("AA", channels: 4);
         device.ServoSupported = servo;
 
-        await Nav($$"""{"action":"open","page":"channel_setup","deviceId":"{{device.Id}}","channel":2}""");
+        await NavPumped($$"""{"action":"open","page":"channel_setup","deviceId":"{{device.Id}}","channel":2}""");
 
         var request = _h.Navigator.Opened.Should().ContainSingle().Subject;
         request.Kind.Should().Be(OpenPageKind.ChannelSetup);
@@ -469,6 +479,220 @@ public class ControlNavigateTests : IDisposable
         text.Should().StartWith("navigation_failed").And.Contain("No parameter for key");
     }
 
+    // ---- navigation_busy ----
+
+    [Theory]
+    [InlineData("""{"action":"home"}""", DeviceState.Connecting)]
+    [InlineData("""{"action":"back"}""", DeviceState.Disconnecting)]
+    [InlineData("""{"action":"open","page":"settings"}""", DeviceState.Connecting)]
+    public async Task Navigate_WhileADeviceOfAnOpenPageIsTransitioning_IsRefused_AndChangesNothing(string json, DeviceState state)
+    {
+        var device = _h.AddDevice("AA", state: state);
+        _h.Navigator.Push(Page("channel_setup", deviceId: device.Id));
+
+        var text = await NavFail(json);
+
+        text.Should().StartWith("navigation_busy").And.Contain(device.Id);
+        _h.Navigator.Cleanups.Should().BeEmpty();
+        _h.Navigator.Opened.Should().BeEmpty();
+        _h.Navigator.Stack.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Navigate_IgnoresTransitionsOfDevicesNoOpenPageUses_AndOfMcpOwnedOnes()
+    {
+        _h.AddDevice("ZZ", state: DeviceState.Connecting);
+        var mcp = await _h.ConnectedByMcpAsync("AA");
+        mcp.Force(DeviceState.Disconnecting);
+        _h.Navigator.Push(Page("channel_setup", deviceId: mcp.Id));
+
+        var json = await NavPumped("""{"action":"home","watchMs":0}""");
+
+        Names(json["closedPages"]).Should().Equal("channel_setup");
+    }
+
+    // ---- open waits for the connect ----
+
+    [Fact]
+    public async Task Open_ChannelSetup_WaitsUntilTheHubIsConnected()
+    {
+        var device = _h.AddDevice("AA");
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connected), null, TimeSpan.FromMilliseconds(2500), Timeout.InfiniteTimeSpan);
+
+        var task = Nav($$"""{"action":"open","page":"channel_setup","deviceId":"{{device.Id}}","channel":0}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
+        json["elapsedMs"]!.GetValue<long>().Should().BeGreaterThanOrEqualTo(2500);
+        device.DeviceState.Should().Be(DeviceState.Connected);
+    }
+
+    [Fact]
+    public async Task Open_Device_ReturnsWhenTheConnectFailed()
+    {
+        var device = _h.AddDevice("AA");
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Disconnected), null, TimeSpan.FromMilliseconds(800), Timeout.InfiniteTimeSpan);
+
+        var task = Nav($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
+        json["elapsedMs"]!.GetValue<long>().Should().BeLessThan(1400);
+    }
+
+    [Fact]
+    public async Task Open_Player_ReportsDevicesThatStillConnectAtTheTimeout()
+    {
+        var device = _h.AddDevice("AA");
+        _h.CreationList.Add(MakeCreation(1, "car", device.Id));
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+
+        var task = Nav("""{"action":"open","page":"player","creation":1,"timeoutMs":1000}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["devicesStillBusy"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(device.Id);
+        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(1000, 1500);
+    }
+
+    [Fact]
+    public async Task Open_DeviceSettings_DoesNotWaitForAConnect()
+    {
+        var device = _h.AddDevice("AA");
+
+        // No Pump: a wait on the fake clock would never end.
+        var json = await Nav($$"""{"action":"open","page":"device_settings","deviceId":"{{device.Id}}"}""");
+
+        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Open_Device_ThatNeverStartsConnecting_ReturnsAfterTheGrace()
+    {
+        var device = _h.AddDevice("AA");
+
+        var task = Nav($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
+        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(1500, 2500);
+    }
+
+    // ---- orphaned connections after home / back ----
+
+    // A closed page's loop: the device disconnects at the pop and the dead view model reconnects it later.
+    private ControlTestDevice ArrangeReconnectingPage(int reconnectAfterMs = 1500)
+    {
+        var device = _h.AddDevice("AA", state: DeviceState.Connected);
+        _h.Navigator.Push(Page("channel_setup", deviceId: device.Id));
+        _h.Navigator.OnClosed = _ =>
+        {
+            device.Force(DeviceState.Disconnected);
+            _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(reconnectAfterMs), Timeout.InfiniteTimeSpan);
+            _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connected), null, TimeSpan.FromMilliseconds(reconnectAfterMs + 2000), Timeout.InfiniteTimeSpan);
+        };
+        return device;
+    }
+
+    [Fact]
+    public async Task Home_ReportsADeviceThatTheAppReconnectsWithoutAnOpenPage_AsOrphaned()
+    {
+        var device = ArrangeReconnectingPage();
+
+        var task = Nav("""{"action":"home"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["orphanedDevices"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(device.Id);
+        json["orphanedHint"]!.GetValue<string>().Should().Contain("restart the app");
+        Messages().Should().Contain(m => m.Contains("orphaned") && m.Contains(device.Id));
+    }
+
+    [Fact]
+    public async Task Home_WithoutAReconnect_ReportsNoOrphans_AndNoHint()
+    {
+        var device = _h.AddDevice("AA", state: DeviceState.Connected);
+        _h.Navigator.Push(Page("channel_setup", deviceId: device.Id));
+        _h.Navigator.OnClosed = _ => device.Force(DeviceState.Disconnected);
+
+        var task = Nav("""{"action":"home"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["orphanedDevices"]!.AsArray().Should().BeEmpty();
+        json.ContainsKey("orphanedHint").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Home_DoesNotReportAReconnectOfADeviceThatAnotherPageUses()
+    {
+        var device = ArrangeReconnectingPage();
+        _h.Probe.InUse = [device.Id];
+
+        var task = Nav("""{"action":"home"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["orphanedDevices"]!.AsArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Back_DoesNotReportADeviceOfAPageThatStaysOpen()
+    {
+        var device = ArrangeReconnectingPage();
+        _h.Navigator.Stack.Insert(1, Page("device", deviceId: device.Id));
+
+        var task = Nav("""{"action":"back"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["orphanedDevices"]!.AsArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Home_DoesNotReportAnMcpOwnedConnection()
+    {
+        var device = await _h.ConnectedByMcpAsync("AA");
+        _h.Navigator.Push(Page("device", deviceId: device.Id));
+
+        var task = Nav("""{"action":"home"}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["orphanedDevices"]!.AsArray().Should().BeEmpty();
+        device.DeviceState.Should().Be(DeviceState.Connected);
+    }
+
+    [Fact]
+    public async Task Home_WatchMsZero_DoesNotWatch()
+    {
+        ArrangeReconnectingPage();
+
+        // No Pump: any wait on the fake clock would hang the test.
+        var json = await Nav("""{"action":"home","watchMs":0}""");
+
+        json["orphanedDevices"]!.AsArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Home_WatchIsBoundedByTimeoutMs()
+    {
+        var device = _h.AddDevice("AA", state: DeviceState.Connected);
+        _h.Navigator.Push(Page("channel_setup", deviceId: device.Id));
+        _h.Navigator.OnClosed = _ => device.Force(DeviceState.Disconnected);
+
+        var task = Nav("""{"action":"home","timeoutMs":1000,"watchMs":10000}""");
+        await _h.Pump(task);
+        var json = await task;
+
+        json["elapsedMs"]!.GetValue<long>().Should().BeLessThan(1300);
+    }
+
     // ---- audit and registration ----
 
     private string[] Messages() => _h.Trace.Entries.ReadSince(0, 500, null).Entries.Select(e => e.Item.Message).ToArray();
@@ -480,7 +704,7 @@ public class ControlNavigateTests : IDisposable
         _h.Navigator.Push(Page("device"));
 
         await Nav("""{"action":"home"}""");
-        await Nav($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
+        await NavPumped($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
 
         Messages().Should().Contain(m => m.StartsWith("navigate home: closed [device]"));
         Messages().Should().Contain(m => m.StartsWith("navigate open Device") && m.Contains($"deviceId={device.Id}"));
@@ -505,6 +729,7 @@ public class ControlNavigateTests : IDisposable
         schema["properties"]!["page"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()).Should()
             .Equal("settings", "devices", "device", "device_settings", "channel_setup", "creation", "player");
         schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("action");
+        schema["properties"]!.AsObject().Select(p => p.Key).Should().Contain(["timeoutMs", "watchMs"]);
         _h.GetUiState.CreateInputSchema()["properties"]!.AsObject().Should().BeEmpty();
     }
 }

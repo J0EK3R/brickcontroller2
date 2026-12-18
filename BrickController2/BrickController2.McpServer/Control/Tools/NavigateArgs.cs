@@ -39,8 +39,9 @@ public enum NavigateAction
 /// <param name="Channel">Channel of the channel setup page.</param>
 /// <param name="Creation">Creation id or name as given.</param>
 /// <param name="Profile">Controller profile id or name as given.</param>
-/// <param name="TimeoutMs">Longest wait for the devices to settle.</param>
-public sealed record NavigateRequest(NavigateAction Action, OpenPageKind? Page, string? DeviceId, int? Channel, string? Creation, string? Profile, int TimeoutMs);
+/// <param name="TimeoutMs">Longest wait for the devices to settle (after closing pages, or after opening a page that connects).</param>
+/// <param name="WatchMs">Length of the watch for orphaned device connections after home / back (0 = no watch).</param>
+public sealed record NavigateRequest(NavigateAction Action, OpenPageKind? Page, string? DeviceId, int? Channel, string? Creation, string? Profile, int TimeoutMs, int WatchMs);
 
 /// <summary>
 /// Pure helpers of the navigate tool: nothing here touches the UI, so a bad request is refused before any dispatch.
@@ -50,7 +51,7 @@ public static class NavigateArgs
     /// <summary>
     /// All property names of the tool.
     /// </summary>
-    public static readonly string[] Properties = ["action", "page", "deviceId", "channel", "creation", "profile", "timeoutMs"];
+    public static readonly string[] Properties = ["action", "page", "deviceId", "channel", "creation", "profile", "timeoutMs", "watchMs"];
 
     /// <summary>
     /// The JSON names of the pages, in the order of <see cref="OpenPageKind"/>.
@@ -61,6 +62,12 @@ public static class NavigateArgs
     /// Default wait for the devices to settle after closing pages.
     /// </summary>
     public const int DefaultTimeoutMs = 5000;
+
+    /// <summary>
+    /// Default length of the watch for orphaned device connections after home / back. The connect loop of a dead page
+    /// view model reconnects about 1.5 s after a disconnect, and a hub connect takes up to about 4 s.
+    /// </summary>
+    public const int DefaultWatchMs = 3000;
 
     /// <summary>
     /// Parses and validates the arguments (shape only; ids are resolved later).
@@ -84,7 +91,8 @@ public static class NavigateArgs
             args.Has("channel") ? args.GetInt("channel", 0, 0, 255) : null,
             args.GetIdOrName("creation"),
             args.GetIdOrName("profile"),
-            args.GetInt("timeoutMs", DefaultTimeoutMs, 1000, 10000));
+            args.GetInt("timeoutMs", DefaultTimeoutMs, 1000, 10000),
+            args.GetInt("watchMs", DefaultWatchMs, 0, 10000));
         CheckArgumentCombination(request, args);
         return request;
     }
@@ -183,7 +191,7 @@ public static class NavigateArgs
             _ => [],
         };
         var optional = request.Page == OpenPageKind.Player ? new[] { "profile" } : [];
-        var allowed = required.Concat(optional).Concat(request.Action == NavigateAction.Open ? ["action", "page", "timeoutMs"] : ["action", "timeoutMs"]).ToHashSet(StringComparer.Ordinal);
+        var allowed = required.Concat(optional).Concat(request.Action == NavigateAction.Open ? ["action", "page", "timeoutMs"] : ["action", "timeoutMs", "watchMs"]).ToHashSet(StringComparer.Ordinal);
 
         foreach (var name in Properties.Where(args.Has).Where(n => !allowed.Contains(n)))
         {

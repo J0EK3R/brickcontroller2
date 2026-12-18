@@ -24,6 +24,9 @@ public sealed class NavigateTool : ControlToolBase
     // A device that is still plainly "Connected" after the pages closed gets this long to start disconnecting.
     private static readonly TimeSpan ConnectedGrace = TimeSpan.FromSeconds(1);
 
+    // After open: how long a device may stay Disconnected before the page is assumed not to connect it at all.
+    private static readonly TimeSpan ConnectStartGrace = TimeSpan.FromMilliseconds(1500);
+
     private readonly IUiNavigator _navigator;
     private readonly ICreationManager _creations;
     private readonly ControlAudit _audit;
@@ -51,7 +54,11 @@ public sealed class NavigateTool : ControlToolBase
         + "shows one page: settings, devices, device (deviceId), device_settings (deviceId), channel_setup (deviceId, channel; opens as channel test and connects the hub), "
         + "creation (creation id or name), player (creation, optional profile id or name; skips the creation page's own pre-checks for missing sequences or macros). "
         + "Pages are closed WITHOUT saving: unsaved editor changes are lost. Controls inside a page cannot be operated. Opening a page that would connect a device owned by "
-        + "MCP is refused with device_owned_by_mcp (disconnect_device first). The answer lists closedPages / openedPage, devicesStillBusy and the pages after the change.";
+        + "MCP is refused with device_owned_by_mcp (disconnect_device first). 'open' of a page that connects a hub (device, channel_setup, player) waits until the hub is "
+        + "connected (or the connect failed), up to timeoutMs. Any navigate call is refused with navigation_busy while a device of an open page is still connecting or "
+        + "disconnecting: wait a moment and retry (changing pages then can leave a reconnect loop of a closed page behind). After home / back the tool watches the devices of "
+        + "the closed pages for watchMs; a device the app (re)connects although no open page uses it is listed in orphanedDevices, and only an app restart stops that. "
+        + "The answer lists closedPages / openedPage, devicesStillBusy, orphanedDevices and the pages after the change.";
 
     /// <inheritdoc />
     public override JsonObject CreateInputSchema()
@@ -78,7 +85,8 @@ public sealed class NavigateTool : ControlToolBase
             ("channel", ControlSchema.Integer("Channel number (0-based), for page channel_setup.", 0, 255)),
             ("creation", creation),
             ("profile", profile),
-            ("timeoutMs", ControlSchema.Integer("Longest wait for the devices of closed pages to disconnect.", 1000, 10000, NavigateArgs.DefaultTimeoutMs)));
+            ("timeoutMs", ControlSchema.Integer("Longest wait for the devices of closed pages to disconnect (home / back), or for the devices of the opened page to connect (open).", 1000, 10000, NavigateArgs.DefaultTimeoutMs)),
+            ("watchMs", ControlSchema.Integer("Only home / back: how long the devices of the closed pages are watched for a reconnect by a leftover page loop (0 = no watch); limited by timeoutMs.", 0, 10000, NavigateArgs.DefaultWatchMs)));
     }
 
     /// <inheritdoc />
@@ -100,11 +108,14 @@ public sealed class NavigateTool : ControlToolBase
     {
         var action = request.Action == NavigateAction.Home ? "home" : "back";
         var before = await ReadPagesAsync(token);
+        RequireNotBusy(before);
         if (before.Count <= 1)
         {
             _audit.Info($"navigate {action}: already on the start page");
-            return Describe(action, [], null, before, [], alreadyHome: true);
+            return Describe(action, [], null, before, [], [], alreadyHome: true);
         }
+
+        var started = _time.GetTimestamp();
 
         var closed = new List<UiPage>();
         IReadOnlyList<UiPage> after;
@@ -127,13 +138,23 @@ public sealed class NavigateTool : ControlToolBase
 
         _audit.Info($"navigate {action}: closed [{Names(closed)}]");
         var busy = await SettleAsync(closed, after, request.TimeoutMs, token);
-        return Describe(action, closed, null, after, busy, alreadyHome: false);
+
+        // The watch shares the timeoutMs budget with the settle wait, so the whole call stays bounded.
+        var window = TimeSpan.FromMilliseconds(Math.Min(request.WatchMs, Math.Max(0, request.TimeoutMs - _time.GetElapsedTime(started).TotalMilliseconds)));
+        var orphaned = await WatchAsync(closed, after, window, token);
+        if (orphaned.Count > 0)
+        {
+            _audit.Warning($"navigate {action}: orphaned device connection(s) [{string.Join(", ", orphaned)}] reconnected by the app without an open page; restart the app");
+        }
+
+        return Describe(action, closed, null, after, busy, orphaned, alreadyHome: false);
     }
 
     // open: resolve every id and check ownership first, then one dispatch that opens the page and reads the stack.
     private async Task<JsonObject> OpenAsync(NavigateRequest request, CancellationToken token)
     {
         var open = Resolve(request);
+        RequireNotBusy(await ReadPagesAsync(token));
         IReadOnlyList<UiPage> after;
         try
         {
@@ -153,7 +174,8 @@ public sealed class NavigateTool : ControlToolBase
         }
 
         _audit.Info($"navigate open {request.Page} {Arguments(request)}");
-        return Describe("open", [], after.FirstOrDefault(), after, [], alreadyHome: false);
+        var busy = await SettleOpenedAsync(open, request.TimeoutMs, token);
+        return Describe("open", [], after.FirstOrDefault(), after, busy, [], alreadyHome: false);
     }
 
     // Looks up devices, creations and profiles and refuses pages that would connect a device MCP owns.
@@ -191,7 +213,7 @@ public sealed class NavigateTool : ControlToolBase
             {
                 var creation = FindCreation(request.Creation!);
                 var profile = NavigateArgs.ResolveProfile(creation, request.Profile);
-                var involved = ToolJsonDevices().Where(d => creation.GetDeviceIds().Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+                var involved = SnapshotDevices().Where(d => creation.GetDeviceIds().Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList();
                 RequireNotOwned(involved);
                 return new OpenPageRequest(OpenPageKind.Player, Creation: creation, Profile: profile);
             }
@@ -202,7 +224,7 @@ public sealed class NavigateTool : ControlToolBase
     private Creation FindCreation(string key) => NavigateArgs.ResolveCreation(_creations.Creations.ToArray(), key);
 
     // Snapshot of the device list.
-    private IReadOnlyList<Device> ToolJsonDevices() => BrickController2.McpServer.Tools.ToolJson.Snapshot(Devices.Devices);
+    private IReadOnlyList<Device> SnapshotDevices() => BrickController2.McpServer.Tools.ToolJson.Snapshot(Devices.Devices);
 
     // Pages that connect their device themselves must not fight an MCP connection (the reverse is connect_device's device_in_use).
     private void RequireNotOwned(IEnumerable<Device> devices)
@@ -230,8 +252,7 @@ public sealed class NavigateTool : ControlToolBase
     // (the page cleanup is an async void that finishes after the pop). Returns the ids that are still busy.
     private async Task<IReadOnlyList<string>> SettleAsync(IReadOnlyList<UiPage> closed, IReadOnlyList<UiPage> remaining, int timeoutMs, CancellationToken token)
     {
-        var still = remaining.SelectMany(PageDevices).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var ids = closed.SelectMany(PageDevices).Where(id => !still.Contains(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var ids = ClosedOnlyDevices(closed, remaining);
         var started = _time.GetTimestamp();
         while (ids.Count > 0)
         {
@@ -254,8 +275,107 @@ public sealed class NavigateTool : ControlToolBase
         return [];
     }
 
+    // Refuses to navigate while a device of an open page is mid-transition. Closing a page during a connect, or opening one
+    // during a disconnect, is what leaves a dead page view model whose connect loop keeps reconnecting the hub.
+    private void RequireNotBusy(IReadOnlyList<UiPage> pages)
+    {
+        var ids = pages.SelectMany(PageDevices).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var transitioning = SnapshotDevices()
+            .Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase))
+            .Where(d => d.DeviceState is DeviceState.Connecting or DeviceState.Disconnecting && Session.GetOwned(d) is null)
+            .Select(d => $"{d.Id} ({d.DeviceState})")
+            .ToList();
+        if (transitioning.Count > 0)
+        {
+            throw ControlErrors.Make(ControlErrors.NavigationBusy, $"A device of an open page is still changing its connection: {string.Join(", ", transitioning)}. Wait until it is connected or disconnected (get_ui_state / list_devices), then retry.");
+        }
+    }
+
+    // Devices named by the closed pages that no remaining page names.
+    private static List<string> ClosedOnlyDevices(IReadOnlyList<UiPage> closed, IReadOnlyList<UiPage> remaining)
+    {
+        var still = remaining.SelectMany(PageDevices).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return closed.SelectMany(PageDevices).Where(id => !still.Contains(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // The devices a freshly opened page connects by itself (only the device, channel setup and player pages do).
+    private static List<string> ConnectingDevices(OpenPageRequest open) => open.Kind switch
+    {
+        OpenPageKind.Device or OpenPageKind.ChannelSetup => open.Device is null ? [] : [open.Device.Id],
+        OpenPageKind.Player => open.Creation?.GetDeviceIds().Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [],
+        _ => [],
+    };
+
+    // After open: waits (bounded by timeoutMs) until every device the page connects is Connected, or its connect ended
+    // (Disconnected after it was seen Connecting), or - for a page that does not connect - stayed Disconnected for a grace
+    // time. Returns the ids that were still unsettled at the deadline.
+    private async Task<IReadOnlyList<string>> SettleOpenedAsync(OpenPageRequest open, int timeoutMs, CancellationToken token)
+    {
+        var ids = ConnectingDevices(open);
+        var seenConnecting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var started = _time.GetTimestamp();
+        while (ids.Count > 0)
+        {
+            var devices = SnapshotDevices().Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase)).ToList();
+            seenConnecting.UnionWith(devices.Where(d => d.DeviceState == DeviceState.Connecting).Select(d => d.Id));
+            var elapsed = _time.GetElapsedTime(started);
+            var pending = devices.Where(d => !IsSettled(d, seenConnecting, elapsed)).Select(d => d.Id).ToList();
+            if (pending.Count == 0 || elapsed >= TimeSpan.FromMilliseconds(timeoutMs))
+            {
+                return pending;
+            }
+
+            await Task.Delay(PollInterval, _time, token);
+        }
+
+        return [];
+    }
+
+    // Connected is settled; Connecting / Disconnecting is not; Disconnected is settled once a connect was seen (it failed)
+    // or the grace time passed without any connect.
+    private static bool IsSettled(Device device, HashSet<string> seenConnecting, TimeSpan elapsed) => device.DeviceState switch
+    {
+        DeviceState.Connected => true,
+        DeviceState.Disconnected => seenConnecting.Contains(device.Id) || elapsed >= ConnectStartGrace,
+        _ => false,
+    };
+
+    // After home / back: watches the devices of the closed pages for the window. A device that the app (re)connects in that time
+    // while no page uses it can only be the connect loop of a dead page view model. Devices of a remaining page, devices in use by
+    // the UI probe at the end and MCP-owned devices are not orphaned.
+    private async Task<IReadOnlyList<string>> WatchAsync(IReadOnlyList<UiPage> closed, IReadOnlyList<UiPage> remaining, TimeSpan window, CancellationToken token)
+    {
+        // Only devices the app really knows can be reconnected; without any the watch would only burn time.
+        var known = SnapshotDevices().Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = ClosedOnlyDevices(closed, remaining).Where(known.Contains).ToList();
+        if (ids.Count == 0 || window <= TimeSpan.Zero)
+        {
+            return [];
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var started = _time.GetTimestamp();
+        while (true)
+        {
+            seen.UnionWith(SnapshotDevices()
+                .Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase))
+                .Where(d => d.DeviceState is DeviceState.Connecting or DeviceState.Connected && Session.GetOwned(d) is null)
+                .Select(d => d.Id));
+            if (_time.GetElapsedTime(started) >= window)
+            {
+                break;
+            }
+
+            await Task.Delay(PollInterval, _time, token);
+        }
+
+        // A null probe answer means unknown: then only the remaining pages (already excluded above) count.
+        var inUse = (await UiStateJson.DevicesInUseAsync(Session, _time, token))?.Select(n => n!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return seen.Where(id => inUse is null || !inUse.Contains(id)).Order(StringComparer.Ordinal).ToList();
+    }
+
     // Devices that are mid-transition, or connected by the app although their page is gone.
-    private List<Device> BusyDevices(IEnumerable<string> ids) => ToolJsonDevices()
+    private List<Device> BusyDevices(IEnumerable<string> ids) => SnapshotDevices()
         .Where(d => ids.Contains(d.Id, StringComparer.OrdinalIgnoreCase))
         .Where(d => d.DeviceState is DeviceState.Connecting or DeviceState.Disconnecting
             || (d.DeviceState == DeviceState.Connected && Session.GetOwned(d) is null))
@@ -270,7 +390,7 @@ public sealed class NavigateTool : ControlToolBase
     private static string Arguments(NavigateRequest r)
         => string.Join(' ', new[] { r.DeviceId is null ? null : $"deviceId={r.DeviceId}", r.Channel is null ? null : $"channel={r.Channel}", r.Creation is null ? null : $"creation={r.Creation}", r.Profile is null ? null : $"profile={r.Profile}" }.Where(s => s is not null));
 
-    private static JsonObject Describe(string action, IReadOnlyList<UiPage> closed, UiPage? opened, IReadOnlyList<UiPage> pages, IReadOnlyList<string> busy, bool alreadyHome)
+    private static JsonObject Describe(string action, IReadOnlyList<UiPage> closed, UiPage? opened, IReadOnlyList<UiPage> pages, IReadOnlyList<string> busy, IReadOnlyList<string> orphaned, bool alreadyHome)
     {
         var json = new JsonObject
         {
@@ -284,6 +404,16 @@ public sealed class NavigateTool : ControlToolBase
         }
 
         json["devicesStillBusy"] = new JsonArray(busy.Select(id => (JsonNode)id).ToArray());
+        if (action != "open")
+        {
+            json["orphanedDevices"] = new JsonArray(orphaned.Select(id => (JsonNode)id).ToArray());
+        }
+
+        if (orphaned.Count > 0)
+        {
+            json["orphanedHint"] = "The app reconnected these devices although no open page uses them (a closed page kept its connect loop running). Disconnecting does not help; restart the app.";
+        }
+
         json["pages"] = UiStateJson.Pages(pages);
         return json;
     }
