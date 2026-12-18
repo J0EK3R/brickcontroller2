@@ -46,7 +46,7 @@ public sealed class ConnectDeviceTool : ControlToolBase
     /// <inheritdoc />
     public override string Description =>
         "Connects a device (needs 'allow control'). Optional channel configuration (servo mode, max angle, base angle). Refused with device_in_use when "
-        + "the user has the device open on a page, a creation uses it or the app connected it; a repeated call on an MCP connection is idempotent. "
+        + "the user has the device open on a page, a creation uses it or the app connected it (navigate home closes the pages so they release the device); a repeated call on an MCP connection is idempotent. "
         + "Synchronous, up to timeoutMs (max 25000; the MKH4 needs a few seconds, a servo channel up to 3 s more).";
 
     /// <inheritdoc />
