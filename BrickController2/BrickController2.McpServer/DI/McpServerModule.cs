@@ -6,6 +6,7 @@ using BrickController2.Extensions;
 using BrickController2.McpServer.Ble;
 using BrickController2.McpServer.Diagnostics;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
 using BrickController2.McpServer.Protocol;
 using BrickController2.McpServer.Security;
 using BrickController2.McpServer.Settings;
@@ -94,6 +95,7 @@ public sealed class McpServerModule : Module
     private static void RegisterSettings(ContainerBuilder builder)
     {
         builder.RegisterType<McpSettings>().As<IMcpSettings>().SingleInstance();
+        builder.RegisterType<McpTexts>().AsSelf().SingleInstance();
 
         var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
         builder.RegisterSettingsItem<McpEnabledSettingsItem>().WithParameter(dispatch);
