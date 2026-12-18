@@ -14,4 +14,8 @@
   <data name="Regenerate token" xml:space="preserve"><value>Regenerate token</value></data>
   <data name="Starting..." xml:space="preserve"><value>Starting...</value></data>
   <data name="Error: {0}" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="MCP allow control" xml:space="preserve"><value>MCP allow control</value></data>
+  <data name="MCP allow raw send ⚠" xml:space="preserve"><value>MCP allow raw send ⚠</value></data>
+  <data name="ConfirmControl" xml:space="preserve"><value>Lets the MCP client connect devices and drive motors. Anyone with the token can move your models. Motors stop after at most 10 s without a new command.</value></data>
+  <data name="ConfirmRaw" xml:space="preserve"><value>Sends free telegrams to a connected device. Wrong data can damage a module or its firmware. Firmware update commands are blocked. Needs the control switch and is switched off together with it.</value></data>
 </root>
