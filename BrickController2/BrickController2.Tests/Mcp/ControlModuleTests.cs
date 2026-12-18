@@ -72,6 +72,7 @@ public class ControlModuleTests
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterInstance(new FakeBackground()).As<IBackgroundService>();
         builder.RegisterInstance(new FakeEnvironment()).As<IAppEnvironment>();
+        builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
         builder.RegisterModule<McpServerModule>();
         if (withStandIn)
         {
