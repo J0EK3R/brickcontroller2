@@ -22,15 +22,17 @@ public sealed class SetOutputTool : ControlToolBase
     private static readonly string[] OutputProperties = ["channel", "value"];
     private readonly OutputLeaseManager _leases;
     private readonly TimeProvider _time;
+    private readonly CalibrationGuard _guard;
 
     /// <summary>
     /// Creates the tool.
     /// </summary>
-    public SetOutputTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, TimeProvider time)
+    public SetOutputTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, TimeProvider time, CalibrationGuard guard)
         : base(gate, devices, session)
     {
         _leases = leases;
         _time = time;
+        _guard = guard;
     }
 
     /// <inheritdoc />
@@ -67,6 +69,11 @@ public sealed class SetOutputTool : ControlToolBase
         var ttlMs = args.GetInt("ttlMs", OutputLeaseManager.DefaultTtlMs, OutputLeaseManager.MinTtlMs, OutputLeaseManager.MaxTtlMs);
         var outputs = ParseOutputs(args, device);
         var entry = RequireOwnedConnection(device);
+        if (_guard.IsCalibrating(device.Id))
+        {
+            throw ControlErrors.Make(ControlErrors.DeviceBusy, $"Device '{device.Id}' is being calibrated; try again in a moment.");
+        }
+
         if (!_leases.TryAcquireSetRate(device.Id, out var retryAfterMs))
         {
             throw ControlErrors.Make(ControlErrors.RateLimited, $"At most 20 set_output calls per second and device; retryAfterMs={retryAfterMs}.");
