@@ -217,8 +217,8 @@ public class StickReviewFixTests
         h.Stick!.AddPeripheral(GattFixtures.Generic());
         var link = await h.ConnectAndAcquireLinkAsync();
 
+        // the fake delivers the button event and the link drop to the host synchronously: nothing to wait for
         h.Stick.PressButton();
-        await h.PumpAsync(TimeSpan.FromMilliseconds(100)); // lets the stick's button event and link drop reach the host before connecting
 
         var result = await h.RunAsync(link.ConnectAsync(GenericAddressBytes, 1, false, CancellationToken.None));
         result.Status.Should().NotBe(StickStatus.AlreadyRunning);
