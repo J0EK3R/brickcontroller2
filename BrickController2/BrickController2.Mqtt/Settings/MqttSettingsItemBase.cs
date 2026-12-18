@@ -5,22 +5,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Commands;
 using BrickController2.UI.Services.Settings;
 
 namespace BrickController2.Mqtt.Settings;
 
 /// <summary>
-/// Base class of the MQTT settings rows. All rows share the group id <see cref="MqttGroupId"/> (a group of its own,
+/// Base class of the MQTT settings rows. All rows share the group id <see cref="GroupId"/> (the translated header text) (a group of its own,
 /// positioned after the built-in groups by their <see cref="ISettingsItem.Order"/> of 300 and more).
 /// </summary>
 public abstract class MqttSettingsItemBase : ISettingsItem
 {
-    /// <summary>
-    /// Group id and (untranslated) header text of the MQTT rows.
-    /// </summary>
-    public const string MqttGroupId = "MQTT";
-
     private readonly Action<Action> _dispatch;
     private CancellationTokenSource? _attachedTokenSource;
 
@@ -28,10 +24,12 @@ public abstract class MqttSettingsItemBase : ISettingsItem
     /// Creates the row.
     /// </summary>
     /// <param name="client">The client service the row shows and controls.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread (status changes arrive on background threads).</param>
-    protected MqttSettingsItemBase(IMqttClientService client, Action<Action> dispatch)
+    protected MqttSettingsItemBase(IMqttClientService client, MqttTexts texts, Action<Action> dispatch)
     {
         Client = client;
+        Texts = texts;
         _dispatch = dispatch;
         Command = new SafeCommand(OnPressedAsync);
     }
@@ -52,7 +50,7 @@ public abstract class MqttSettingsItemBase : ISettingsItem
     public ICommand Command { get; }
 
     /// <inheritdoc />
-    public string GroupId => MqttGroupId;
+    public string GroupId => Texts.GroupHeader;
 
     /// <inheritdoc />
     public abstract int Order { get; }
@@ -61,6 +59,11 @@ public abstract class MqttSettingsItemBase : ISettingsItem
     /// The client service.
     /// </summary>
     protected IMqttClientService Client { get; }
+
+    /// <summary>
+    /// Translator of the module texts.
+    /// </summary>
+    protected MqttTexts Texts { get; }
 
     /// <summary>
     /// Token cancelled when the page disappears (closes open dialogs); never cancelled while not attached.
