@@ -115,6 +115,16 @@ public static class ControlErrors
     public const string SettingsFailed = "settings_failed";
 
     /// <summary>
+    /// The calibration did not finish within its own timeout (the state of the centre is unknown).
+    /// </summary>
+    public const string CalibrateTimeout = "calibrate_timeout";
+
+    /// <summary>
+    /// The device threw while calibrating or resetting an output.
+    /// </summary>
+    public const string CalibrateFailed = "calibrate_failed";
+
+    /// <summary>
     /// Creates the tool exception for a code.
     /// </summary>
     /// <param name="code">One of the constants of this class.</param>
