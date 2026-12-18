@@ -88,6 +88,12 @@ public sealed class DevicePublisher : IMqttFeature
     {
         lock (_lock)
         {
+            // a snapshot that races Stop must not queue stale topics (and rewrite the stored ids) after the session ended
+            if (!_running)
+            {
+                return;
+            }
+
             // Forget what was sent: the broker may have lost its retained data or the client was away.
             _lastPayloads.Clear();
             ClearOldPrefixes();
