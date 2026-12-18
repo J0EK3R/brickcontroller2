@@ -317,6 +317,50 @@ public sealed class ControlTestDevice : Device
 
     public override DeviceType DeviceType => DeviceType.SBrick;
 
+    /// <summary>
+    /// Whether the fake offers auto calibration / reset (the base class says no).
+    /// </summary>
+    public bool CalibrationSupported { get; set; } = true;
+
+    /// <summary>
+    /// Result of the fake auto calibration.
+    /// </summary>
+    public (bool Success, float BaseServoAngle) CalibrateResult { get; set; } = (true, 0f);
+
+    /// <summary>
+    /// Replaces the fake calibration call (a hang, a throw); receives the token the tool passed.
+    /// </summary>
+    public Func<CancellationToken, Task>? CalibrateBehavior { get; set; }
+
+    /// <summary>
+    /// Recorded calibration calls: ("auto"|"reset", channel, value, token).
+    /// </summary>
+    public List<(string Kind, int Channel, float Value, CancellationToken Token)> CalibrateCalls { get; } = [];
+
+    public override bool CanAutoCalibrateOutput(int channel) => CalibrationSupported;
+
+    public override bool CanResetOutput(int channel) => CalibrationSupported;
+
+    public override async Task<(bool Success, float BaseServoAngle)> AutoCalibrateOutputAsync(int channel, CancellationToken token)
+    {
+        CalibrateCalls.Add(("auto", channel, 0f, token));
+        if (CalibrateBehavior is not null)
+        {
+            await CalibrateBehavior(token);
+        }
+
+        return CalibrateResult;
+    }
+
+    public override async Task ResetOutputAsync(int channel, float value, CancellationToken token)
+    {
+        CalibrateCalls.Add(("reset", channel, value, token));
+        if (CalibrateBehavior is not null)
+        {
+            await CalibrateBehavior(token);
+        }
+    }
+
     public override int NumberOfChannels => _channels;
 
     public override bool IsOutputTypeSupported(int channel, BrickController2.CreationManagement.ChannelOutputType outputType)
@@ -513,9 +557,11 @@ public sealed class ControlHarness : IDisposable
         Gated = new GatedBluetoothLEService(Ble, Registry, new FixedProfileLookup(new TwProfile()), Clock);
         Connect = new ConnectDeviceTool(Gate, DeviceManager.Object, Session, Registry, Audit, Clock);
         Disconnect = new DisconnectDeviceTool(Gate, DeviceManager.Object, Session, Clock);
-        Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock);
-        SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock);
-        SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Leases, Raw, Audit);
+        Guard = new CalibrationGuard();
+        Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock, Guard);
+        SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock, Guard);
+        SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Leases, Raw, Audit, Guard);
+        Calibrate = new CalibrateOutputTool(Gate, DeviceManager.Object, Session, Leases, Raw, Guard, Audit, Clock);
     }
 
     public ControlClock Clock { get; } = new();
@@ -543,6 +589,8 @@ public sealed class ControlHarness : IDisposable
     public SetOutputTool Set { get; }
     public SendRawTool SendRaw { get; }
     public SetDeviceSettingsTool SetSettings { get; }
+    public CalibrationGuard Guard { get; }
+    public CalibrateOutputTool Calibrate { get; }
 
     internal ControlTestDevice AddDevice(string address = "AA", int channels = 4, DeviceState state = DeviceState.Disconnected, bool withSettings = false, IDeviceRepository? repository = null)
     {
