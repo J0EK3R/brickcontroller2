@@ -55,6 +55,7 @@ public class McpModuleTests
         builder.RegisterInstance(preferences.Object).As<IPreferencesService>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
+        builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
         builder.RegisterModule<McpServerModule>();
         return builder.Build();
     }
