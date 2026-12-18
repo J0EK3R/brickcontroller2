@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="GroupHeader" xml:space="preserve"><value>MQTT</value></data>
+  <data name="MQTT" xml:space="preserve"><value>MQTT</value></data>
+  <data name="MQTT broker" xml:space="preserve"><value>MQTT-Broker</value></data>
+  <data name="MQTT client id" xml:space="preserve"><value>MQTT-Client-ID</value></data>
+  <data name="MQTT user" xml:space="preserve"><value>MQTT-Benutzer</value></data>
+  <data name="MQTT password" xml:space="preserve"><value>MQTT-Passwort</value></data>
+  <data name="MQTT topic prefix" xml:space="preserve"><value>MQTT-Topic-Präfix</value></data>
+  <data name="MQTT TLS" xml:space="preserve"><value>MQTT-TLS</value></data>
+  <data name="MQTT log level" xml:space="preserve"><value>MQTT-Log-Level</value></data>
+  <data name="Off" xml:space="preserve"><value>Aus</value></data>
+  <data name="On" xml:space="preserve"><value>Ein</value></data>
+  <data name="On (accept any certificate)" xml:space="preserve"><value>Ein (jedes Zertifikat akzeptieren)</value></data>
+  <data name="Error" xml:space="preserve"><value>Fehler</value></data>
+  <data name="Warning" xml:space="preserve"><value>Warnung</value></data>
+  <data name="Info" xml:space="preserve"><value>Info</value></data>
+  <data name="Debug" xml:space="preserve"><value>Debug</value></data>
+  <data name="Connected" xml:space="preserve"><value>Verbunden</value></data>
+  <data name="Connecting..." xml:space="preserve"><value>Verbinde...</value></data>
+  <data name="Reconnecting..." xml:space="preserve"><value>Verbinde erneut...</value></data>
+  <data name="Reconnecting... ({0})" xml:space="preserve"><value>Verbinde erneut... ({0})</value></data>
+  <data name="Error: {0}" xml:space="preserve"><value>Fehler: {0}</value></data>
+</root>
