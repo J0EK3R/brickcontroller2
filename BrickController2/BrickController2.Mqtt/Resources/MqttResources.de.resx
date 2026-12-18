@@ -26,4 +26,5 @@
   <data name="Reconnecting..." xml:space="preserve"><value>Verbinde erneut...</value></data>
   <data name="Reconnecting... ({0})" xml:space="preserve"><value>Verbinde erneut... ({0})</value></data>
   <data name="Error: {0}" xml:space="preserve"><value>Fehler: {0}</value></data>
+  <data name="MQTT allow control ⚠" xml:space="preserve"><value>MQTT Steuerung erlauben ⚠</value></data>
 </root>
