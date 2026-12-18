@@ -45,6 +45,9 @@ public sealed class MqttModule : Module
     {
         builder.RegisterType<StatusPublisher>().As<IMqttFeature>().SingleInstance();
         builder.RegisterType<DevicePublisher>().As<IMqttFeature>().SingleInstance();
+
+        // one instance serves as feature, subscriber (HA birth topic; found by the client service) and flag (info topic)
+        builder.RegisterType<DiscoveryPublisher>().As<IMqttFeature>().As<IMqttFeatureFlag>().SingleInstance();
         builder.RegisterType<MqttLogPipeline>().AsSelf().As<IMqttFeature>().SingleInstance();
 
         // The app's ILoggerFactory collects the ILoggerProvider registrations of the container.
@@ -52,7 +55,7 @@ public sealed class MqttModule : Module
     }
 
     /// <summary>
-    /// Settings storage and the eight rows of the settings page (#317 mechanism, no page code is touched).
+    /// Settings storage and the ten rows of the settings page (#317 mechanism, no page code is touched).
     /// Client events come from background threads, so the rows get the UI thread dispatcher.
     /// </summary>
     private static void RegisterSettings(ContainerBuilder builder)
@@ -60,6 +63,7 @@ public sealed class MqttModule : Module
         builder.RegisterType<MauiMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
         builder.RegisterType<MqttSettings>().As<IMqttSettings>().SingleInstance();
         builder.RegisterType<MqttTexts>().AsSelf().SingleInstance();
+        builder.RegisterType<MqttDiscoverySettings>().As<IMqttDiscoverySettings>().SingleInstance();
         builder.RegisterType<MqttSecretStore>().As<ISecretStore>().SingleInstance();
 
         var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
@@ -71,5 +75,7 @@ public sealed class MqttModule : Module
         builder.RegisterSettingsItem<MqttPrefixSettingsItem>().WithParameter(dispatch);
         builder.RegisterSettingsItem<MqttClientIdSettingsItem>().WithParameter(dispatch);
         builder.RegisterSettingsItem<MqttLogLevelSettingsItem>().WithParameter(dispatch);
+        builder.RegisterSettingsItem<MqttDiscoverySettingsItem>().WithParameter(dispatch);
+        builder.RegisterSettingsItem<MqttDiscoveryPrefixSettingsItem>().WithParameter(dispatch);
     }
 }
