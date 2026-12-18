@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
 using BrickController2.McpServer.Settings;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Settings;
@@ -34,12 +36,15 @@ public class McpSettingsItemTests
         _server.Setup(s => s.BuildClaudeCommand()).Returns("claude mcp add ...");
     }
 
+    private CultureInfo _culture = CultureInfo.InvariantCulture;
+    private McpTexts Texts => new(() => _culture);
+
     private static void Inline(Action action) => action();
 
-    private McpEnabledSettingsItem Enabled() => new(_server.Object, Inline);
-    private McpPortSettingsItem Port() => new(_server.Object, _dialogs.Object, _translation.Object, Inline);
-    private McpTokenSettingsItem Token() => new(_server.Object, _dialogs.Object, _translation.Object, Inline, text => { _clipboard.Add(text); return Task.CompletedTask; });
-    private McpBufferSettingsItem Buffer() => new(_server.Object, _dialogs.Object, _translation.Object, Inline);
+    private McpEnabledSettingsItem Enabled() => new(_server.Object, Texts, Inline);
+    private McpPortSettingsItem Port() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline);
+    private McpTokenSettingsItem Token() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline, text => { _clipboard.Add(text); return Task.CompletedTask; });
+    private McpBufferSettingsItem Buffer() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline);
 
     [Fact]
     public void AllRows_ShareTheMcpGroupAndComeAfterBuiltInAndUsbRows()
@@ -231,5 +236,32 @@ public class McpSettingsItemTests
         row.Detach();
         _server.Raise(s => s.StatusChanged += null, EventArgs.Empty);
         raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GermanCulture_TranslatesTitlesStatusAndSharedGroup()
+    {
+        _culture = CultureInfo.GetCultureInfo("de");
+        _server.SetupGet(s => s.Status).Returns(new McpServerStatus(McpServerState.Starting, null, null));
+        ISettingsItem[] rows = [Enabled(), Port(), Token(), Buffer()];
+
+        rows.Select(r => r.TitleKey).Should().Equal("MCP-Server", "MCP-Port", "MCP-Token", "MCP-Trace-Puffer");
+        rows.Select(r => r.GroupId).Distinct().Should().Equal("MCP");
+        Port().Status.Should().Be("Startet...");
+    }
+
+    [Fact]
+    public async Task GermanCulture_TokenPickerShowsTranslatedEntries_AndMapsSelectionBack()
+    {
+        _culture = CultureInfo.GetCultureInfo("de");
+        IEnumerable<string>? shown = null;
+        _dialogs.Setup(d => d.ShowSelectionDialogAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<string>, string, string, CancellationToken>((items, _, _, _) => shown = items)
+            .ReturnsAsync(new SelectionDialogResult<string>(true, "Token neu erzeugen"));
+
+        await Token().OnPressedAsync();
+
+        shown.Should().Equal("Token kopieren", "Claude-Befehl kopieren", "Token neu erzeugen");
+        _server.Verify(s => s.RegenerateToken(), Times.Once);
     }
 }
