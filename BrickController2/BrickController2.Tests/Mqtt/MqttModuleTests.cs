@@ -36,13 +36,13 @@ public class MqttModuleTests
     }
 
     [Fact]
-    public void Module_RegistersEightRows_InTheMqttGroup_FromOrder300()
+    public void Module_RegistersTenRows_InTheMqttGroup_FromOrder300()
     {
         using var container = BuildContainer();
 
         var rows = container.Resolve<IEnumerable<ISettingsItem>>().ToArray();
 
-        rows.Should().HaveCount(8);
+        rows.Should().HaveCount(10);
         rows.Select(r => r.GroupId).Should().OnlyContain(g => g == "MQTT");
         rows.Select(r => r.Order).Should().OnlyContain(o => o >= 300);
     }
@@ -93,11 +93,11 @@ public class MqttModuleTests
     }
 
     [Fact]
-    public void Module_RegistersThreeFeaturesAndTheLoggerProvider()
+    public void Module_RegistersFourFeaturesAndTheLoggerProvider()
     {
         using var container = BuildContainer();
 
-        container.Resolve<IEnumerable<IMqttFeature>>().Select(f => f.GetType()).Should().Equal(typeof(StatusPublisher), typeof(DevicePublisher), typeof(MqttLogPipeline));
+        container.Resolve<IEnumerable<IMqttFeature>>().Select(f => f.GetType()).Should().Equal(typeof(StatusPublisher), typeof(DevicePublisher), typeof(DiscoveryPublisher), typeof(MqttLogPipeline));
         container.Resolve<IEnumerable<ILoggerProvider>>().Should().ContainSingle(p => p is MqttLoggerProvider);
     }
 
