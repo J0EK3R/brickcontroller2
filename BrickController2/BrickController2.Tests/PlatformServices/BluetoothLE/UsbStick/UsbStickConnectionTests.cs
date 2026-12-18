@@ -313,13 +313,15 @@ public class UsbStickConnectionTests
         var lease = await h.ConnectAndLeaseAsync();
         await lease.StartAsync(32, 127, 0xFFF0, Payload);
 
+        var released = h.Clock.Now;
         lease.Dispose();
         await h.PumpUntilAsync(() => h.Connection.LeaseCount == 0);
         h.Stick!.Sets.Should().BeEmpty("the lease stops its own set");
         h.Stick.Requests(StickProtocol.TypeStopAll).Should().BeEmpty("STOP_ALL is redundant and could race with a new lease");
         h.Connection.Status.State.Should().Be(UsbStickState.Connected);
 
-        await h.RequireAsync(() => h.Connection.Status.State == UsbStickState.Idle && !h.Locator.Created.Last().IsOpen, "the idle close", TimeSpan.FromSeconds(10));
+        await h.RequireIdleCloseAsync(released);
+        h.Locator.Created.Last().IsOpen.Should().BeFalse();
 
         h.Connection.Status.State.Should().Be(UsbStickState.Idle);
         h.Locator.Created.Last().IsOpen.Should().BeFalse();
