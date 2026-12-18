@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.PlatformServices.BluetoothLE.UsbStick;
+using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -136,6 +137,27 @@ internal sealed class StickHarness : IDisposable
         // The condition may be the first visible sign of a longer chain: let its tail finish before the caller goes on.
         await SettleAsync();
         return condition();
+    }
+
+    /// <summary>
+    /// The idle close delay of the connection (it closes the port this long after the last user went away).
+    /// </summary>
+    public static readonly TimeSpan IdleCloseDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Pumps until the connection is <see cref="UsbStickState.Idle"/> (port closed) and asserts that exactly the idle close
+    /// delay passed on the fake clock since <paramref name="since"/>. The pump waits do not limit the fake time any more,
+    /// so without this check a wrong delay (too short or too long) would go unnoticed.
+    /// </summary>
+    /// <param name="since">Fake time at which the last user was released.</param>
+    public async Task RequireIdleCloseAsync(TimeSpan since)
+    {
+        await RequireAsync(() => Connection.Status.State == UsbStickState.Idle, "the idle close");
+
+        // the pump moves in 10 ms steps and the release itself may need a few steps: a small tolerance, never less than the delay
+        var elapsed = Clock.Now - since;
+        elapsed.Should().BeGreaterThanOrEqualTo(IdleCloseDelay, "the port must not close before the idle close delay");
+        elapsed.Should().BeLessThanOrEqualTo(IdleCloseDelay + TimeSpan.FromMilliseconds(500), "the port closes right after the idle close delay");
     }
 
     /// <summary>
