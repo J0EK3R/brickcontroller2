@@ -103,7 +103,7 @@ public class ControlModuleTests
         var names = container.Resolve<McpToolRegistry>().Tools.Select(t => t.Name).ToArray();
 
         names.Should().Equal(
-            "app_info", "clear_trace", "connect_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace",
+            "app_info", "calibrate_output", "clear_trace", "connect_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace",
             "list_devices", "send_raw", "set_device_settings", "set_output", "stop_all");
     }
 
@@ -112,7 +112,7 @@ public class ControlModuleTests
     {
         using var container = Build(new FakeBleService(), withStandIn: false, withControl: false);
 
-        container.Resolve<McpToolRegistry>().Tools.Should().HaveCount(8);
+        container.Resolve<McpToolRegistry>().Tools.Should().HaveCount(8).And.NotContain(t => t.Name == "calibrate_output");
         container.Resolve<IBluetoothLEService>().Should().BeOfType<TrafficCapturingBluetoothLEService>();
     }
 

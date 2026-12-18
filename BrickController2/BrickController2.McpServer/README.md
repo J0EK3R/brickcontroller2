@@ -37,7 +37,7 @@ Nothing in the core project is changed and the block has no compile-time referen
 `DeviceType.ToString()` at runtime (`MKH4` today, so raw works only in channels that contain that device).
 
 ### Switches (settings page, group MCP, both off by default, both ask for confirmation when switched on)
-* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`. While off every call answers `control_disabled`.
+* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`. While off every call answers `control_disabled`.
 * **MCP allow raw send** (persisted, off by default, switching *allow control* off clears it; it may be switched on while control is off and then stays on, but is only effective together with *allow control*): `send_raw`, answers `raw_disabled` otherwise. The row title carries a warning sign (⚠).
 
 Anyone with the token can move your models while *allow control* is on: enable it only on a trusted network and regenerate the token afterwards.
@@ -60,6 +60,12 @@ Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
   (`set_output 0` or `stop_all` first), `settings_failed` when persisting failed (the values in memory are restored). Argument errors for unknown names and bad values. Codes: `control_disabled unknown_device unsupported device_in_use device_busy settings_failed`.
   The device itself decides what a connected device sends (MKH4: only changed stall protection / strength / limits, best effort). **An open device settings page is not detected**: it keeps its old copies but saves only what the user changed, so a value
   set over MCP survives unless the user edits the same setting there (last save wins).
+* `calibrate_output {deviceId, channel, action?, baseAngle?, timeoutMs?}`: calibrates a **servo channel** like the channel setup page, through the generic device API (`CanAutoCalibrateOutput`/`AutoCalibrateOutputAsync`, `CanResetOutput`/`ResetOutputAsync`).
+  `action` `auto` (default): the current shaft position becomes the centre; `reset`: move to `baseAngle` (-180..180, default = `servoBaseAngle` of the connection) and make it the centre (value = angle / 180). `baseAngle` is refused with `auto`; `timeoutMs` 1000..30000 (default 10000).
+  The device must be connected through `connect_device` and the channel must be listed there as `type:"servo"`. It runs on the running connection (no reconnect); the device must be quiet: refused with `device_busy` while a `set_output` lease, raw hold or raw write is active
+  (`set_output 0` or `stop_all` first), during connect/disconnect and while another calibration runs; `set_output`, `send_raw` and `set_device_settings` answer `device_busy` during a calibration. `device_in_use` when the app uses the device, `unsupported` for a motor channel or a device without calibration.
+  Answer: `deviceId channel action success baseAngle previousBaseAngle message`. `auto`: `baseAngle` = `(int)(angle*180)` reported by the device, `success:false` when the device did not confirm (nothing changed). `previousBaseAngle` is the angle the connection was set up with.
+  The centre is **not** stored in any creation; to keep it connect again with `servoBaseAngle=baseAngle`. Codes: `control_disabled unknown_device unsupported not_connected not_owned device_in_use device_busy calibrate_timeout calibrate_failed cancelled`. Start, result and failures are written to the audit trace.
 * Changed stage 1 tools: `get_device` adds `kind`, `raw`, `options` (enum) and `min`/`max` (percent) to every setting (`value` stays the display form); `app_info` shows the real switches and `mcp.control`; `stop_all` also cancels all leases and holds; `get_outputs.lastTelegram` is the last **complete drive message** the device wrote
   (never the acknowledge byte or the heartbeat; `null` until the first one), the old value is `lastWrite`; new `owner`, `leases`, `rawHold`.
 
@@ -87,3 +93,5 @@ This is **not an emergency stop** in the safety sense: a lost BLE write, a broke
 9. Open the device page of an MCP-connected hub: MCP releases it, page reconnects. Open the page first, then `connect_device`: `device_in_use`.
 10. Settings (MKH4): `get_device`: `MKH4MoveSpeed` has `raw:62.5`, `value:"63%"`. `set_device_settings {"MKH4MoveSpeed":40}`, check `get_device` and the app's settings page, restore with the returned `old` (`raw` is 62.5 again).
     Connected through `connect_device`: change stall protection, `get_ble_traffic` shows the matching `F` message. With an active `set_output` lease: `device_busy`; hub connected by the app: `device_in_use`.
+11. Calibration (MKH4 + XL motor with coloured pins): `connect_device` with `channels:[{channel:N,type:"servo",servoBaseAngle:0}]`, move the pins off-centre (`set_output`, then `set_output 0`), `calibrate_output {deviceId, channel:N}` gives `success:true`.
+    `disconnect_device`, `connect_device` again with the same servo config: the pins stay exactly where they were at the calibration (new centre). With an active lease: `device_busy`; motor channel: `unsupported`; control switch off: `control_disabled`.
