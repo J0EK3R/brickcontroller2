@@ -547,6 +547,32 @@ public class ControlNavigateTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_Device_ConnectedThroughout_ReturnsAfterTheStableWindow()
+    {
+        var device = _h.AddDevice("AA", state: DeviceState.Connected);
+
+        var json = await NavPumped($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
+
+        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
+        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(2000, 2500);
+    }
+
+    [Fact]
+    public async Task Open_Device_ConnectedAtFirstButDisconnectedByThePageBelow_WaitsForTheSecondConnectAndTheWindow()
+    {
+        var device = _h.AddDevice("AA", state: DeviceState.Connected);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Disconnecting), null, TimeSpan.FromMilliseconds(1200), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Disconnected), null, TimeSpan.FromMilliseconds(1800), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(2500), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connected), null, TimeSpan.FromMilliseconds(5000), Timeout.InfiniteTimeSpan);
+
+        var json = await NavPumped($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
+
+        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
+        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(7000, 7500);
+    }
+
+    [Fact]
     public async Task Open_Device_ReturnsWhenTheOpenedPageClosedItself()
     {
         var device = _h.AddDevice("AA");
