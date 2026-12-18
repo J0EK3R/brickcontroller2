@@ -5,22 +5,18 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
 using BrickController2.UI.Commands;
 using BrickController2.UI.Services.Settings;
 
 namespace BrickController2.McpServer.Settings;
 
 /// <summary>
-/// Base class of the MCP settings rows. All rows share the group id <see cref="GroupId"/> (a group of its own,
+/// Base class of the MCP settings rows. All rows share the group id <see cref="GroupId"/> (the translated header text) (a group of its own,
 /// positioned after the built-in groups by their <see cref="ISettingsItem.Order"/> of 200 and more).
 /// </summary>
 public abstract class McpSettingsItemBase : ISettingsItem
 {
-    /// <summary>
-    /// Group id and (untranslated) header text of the MCP rows.
-    /// </summary>
-    public const string McpGroupId = "MCP";
-
     private readonly Action<Action> _dispatch;
     private CancellationTokenSource? _attachedTokenSource;
 
@@ -28,10 +24,12 @@ public abstract class McpSettingsItemBase : ISettingsItem
     /// Creates the row.
     /// </summary>
     /// <param name="server">The server service the row shows and controls.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread (status changes arrive on background threads).</param>
-    protected McpSettingsItemBase(IMcpServerService server, Action<Action> dispatch)
+    protected McpSettingsItemBase(IMcpServerService server, McpTexts texts, Action<Action> dispatch)
     {
         Server = server;
+        Texts = texts;
         _dispatch = dispatch;
         Command = new SafeCommand(OnPressedAsync);
     }
@@ -52,7 +50,7 @@ public abstract class McpSettingsItemBase : ISettingsItem
     public ICommand Command { get; }
 
     /// <inheritdoc />
-    public string GroupId => McpGroupId;
+    public string GroupId => Texts.GroupHeader;
 
     /// <inheritdoc />
     public abstract int Order { get; }
@@ -61,6 +59,11 @@ public abstract class McpSettingsItemBase : ISettingsItem
     /// The server service.
     /// </summary>
     protected IMcpServerService Server { get; }
+
+    /// <summary>
+    /// Translator of the module texts.
+    /// </summary>
+    protected McpTexts Texts { get; }
 
     /// <summary>
     /// Token cancelled when the page disappears (closes open dialogs); never cancelled while not attached.
