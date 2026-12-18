@@ -2,6 +2,9 @@
 using System;
 using System.Threading.Tasks;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
+using System.Collections.Generic;
+using System.Linq;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
 
@@ -39,15 +42,17 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     /// <param name="server">The server service.</param>
     /// <param name="dialogService">Shows the dialogs.</param>
     /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
     /// <param name="copyToClipboard">Puts text on the clipboard.</param>
     public McpTokenSettingsItem(
         IMcpServerService server,
         IDialogService dialogService,
         ITranslationService translationService,
+        McpTexts texts,
         Action<Action> dispatch,
         Func<string, Task> copyToClipboard)
-        : base(server, dispatch)
+        : base(server, texts, dispatch)
     {
         _dialogService = dialogService;
         _translationService = translationService;
@@ -55,7 +60,7 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MCP token";
+    public override string TitleKey => Texts.Get("MCP token");
 
     /// <inheritdoc />
     public override int Order => 220;
@@ -94,9 +99,11 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     /// <inheritdoc />
     protected internal override async Task OnPressedAsync()
     {
+        // The picker shows translated entries; map the selected text back to the (English) constants.
+        var entries = new[] { CopyToken, CopyCommand, Regenerate }.ToDictionary(Texts.Get);
         var result = await _dialogService.ShowSelectionDialogAsync(
-            new[] { CopyToken, CopyCommand, Regenerate },
-            _translationService.Translate("MCP token"),
+            entries.Keys.ToArray(),
+            TitleKey,
             _translationService.Translate("Cancel"),
             DisappearingToken);
 
@@ -105,7 +112,7 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
             return;
         }
 
-        switch (result.SelectedItem)
+        switch (entries.GetValueOrDefault(result.SelectedItem))
         {
             case CopyToken:
                 await _copyToClipboard(Server.Token);
