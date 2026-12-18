@@ -4,7 +4,7 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
-using BrickController2.McpServer.Settings;
+using BrickController2.McpServer.Localization;
 using BrickController2.UI.Commands;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Settings;
@@ -30,11 +30,13 @@ public abstract class McpControlToggleItemBase : ISettingsToggleItem
     /// </summary>
     /// <param name="settings">The switches.</param>
     /// <param name="dialogs">Shows the confirmation.</param>
-    /// <param name="translation">Translates the dialog texts.</param>
+    /// <param name="translation">Translates the shared dialog words (Yes / No).</param>
+    /// <param name="texts">Translator of the module texts (title, group header, confirmation).</param>
     /// <param name="dispatch">Runs an action on the UI thread (the switches can change on other threads).</param>
-    protected McpControlToggleItemBase(IMcpControlSettings settings, IDialogService dialogs, ITranslationService translation, Action<Action> dispatch)
+    protected McpControlToggleItemBase(IMcpControlSettings settings, IDialogService dialogs, ITranslationService translation, McpTexts texts, Action<Action> dispatch)
     {
         _settings = settings;
+        Texts = texts;
         _dialogs = dialogs;
         _translation = translation;
         _dispatch = dispatch;
@@ -51,7 +53,7 @@ public abstract class McpControlToggleItemBase : ISettingsToggleItem
     public abstract int Order { get; }
 
     /// <inheritdoc />
-    public string GroupId => McpSettingsItemBase.McpGroupId;
+    public string GroupId => Texts.GroupHeader;
 
     /// <inheritdoc />
     public string Value => string.Empty;
@@ -70,9 +72,14 @@ public abstract class McpControlToggleItemBase : ISettingsToggleItem
     }
 
     /// <summary>
-    /// Text of the confirmation question (untranslated key).
+    /// Translator of the module texts.
     /// </summary>
-    protected abstract string ConfirmationText { get; }
+    protected McpTexts Texts { get; }
+
+    /// <summary>
+    /// Key of the confirmation question in the module resources.
+    /// </summary>
+    protected abstract string ConfirmationKey { get; }
 
     /// <summary>
     /// Reads the switch this row shows.
@@ -125,8 +132,8 @@ public abstract class McpControlToggleItemBase : ISettingsToggleItem
         try
         {
             confirmed = await _dialogs.ShowQuestionDialogAsync(
-                _translation.Translate(TitleKey),
-                _translation.Translate(ConfirmationText),
+                TitleKey,
+                Texts.Get(ConfirmationKey),
                 _translation.Translate("Yes"),
                 _translation.Translate("No"),
                 _attached?.Token ?? default);
@@ -160,20 +167,19 @@ public sealed class McpAllowControlSettingsItem : McpControlToggleItemBase
     /// <summary>
     /// Creates the row.
     /// </summary>
-    public McpAllowControlSettingsItem(IMcpControlSettings settings, IDialogService dialogs, ITranslationService translation, Action<Action> dispatch)
-        : base(settings, dialogs, translation, dispatch)
+    public McpAllowControlSettingsItem(IMcpControlSettings settings, IDialogService dialogs, ITranslationService translation, McpTexts texts, Action<Action> dispatch)
+        : base(settings, dialogs, translation, texts, dispatch)
     {
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MCP allow control";
+    public override string TitleKey => Texts.Get("MCP allow control");
 
     /// <inheritdoc />
     public override int Order => 240;
 
     /// <inheritdoc />
-    protected override string ConfirmationText =>
-        "Lets the MCP client connect devices and drive motors. Anyone with the token can move your models. Motors stop after at most 10 s without a new command.";
+    protected override string ConfirmationKey => "ConfirmControl";
 
     /// <inheritdoc />
     protected override bool ReadSwitch(IMcpControlSettings settings) => settings.AllowControl;
@@ -190,20 +196,19 @@ public sealed class McpAllowRawSettingsItem : McpControlToggleItemBase
     /// <summary>
     /// Creates the row.
     /// </summary>
-    public McpAllowRawSettingsItem(IMcpControlSettings settings, IDialogService dialogs, ITranslationService translation, Action<Action> dispatch)
-        : base(settings, dialogs, translation, dispatch)
+    public McpAllowRawSettingsItem(IMcpControlSettings settings, IDialogService dialogs, ITranslationService translation, McpTexts texts, Action<Action> dispatch)
+        : base(settings, dialogs, translation, texts, dispatch)
     {
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MCP allow raw send ⚠";
+    public override string TitleKey => Texts.Get("MCP allow raw send ⚠");
 
     /// <inheritdoc />
     public override int Order => 250;
 
     /// <inheritdoc />
-    protected override string ConfirmationText =>
-        "Sends free telegrams to a connected device. Wrong data can damage a module or its firmware. Firmware update commands are blocked. Needs the control switch and is switched off together with it.";
+    protected override string ConfirmationKey => "ConfirmRaw";
 
     /// <inheritdoc />
     protected override bool ReadSwitch(IMcpControlSettings settings) => settings.AllowRaw;

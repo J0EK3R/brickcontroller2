@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.McpServer.Control.Settings;
+using BrickController2.McpServer.Localization;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Preferences;
 using BrickController2.UI.Services.Settings;
@@ -23,6 +25,8 @@ public class ControlSettingsTests
     private readonly Mock<IPreferencesService> _preferences = new();
     private readonly Mock<IDialogService> _dialogs = new();
     private readonly Mock<ITranslationService> _translation = new();
+    private CultureInfo _culture = CultureInfo.InvariantCulture;
+    private McpTexts Texts => new(() => _culture);
     private bool _stored;
     private bool _storedRaw;
 
@@ -170,8 +174,8 @@ public class ControlSettingsTests
         var settings = Settings();
         ISettingsItem[] rows =
         [
-            new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, a => a()),
-            new McpAllowRawSettingsItem(settings, _dialogs.Object, _translation.Object, a => a()),
+            new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, Texts, a => a()),
+            new McpAllowRawSettingsItem(settings, _dialogs.Object, _translation.Object, Texts, a => a()),
         ];
 
         rows.Select(r => r.GroupId).Should().OnlyContain(g => g == "MCP");
@@ -184,7 +188,7 @@ public class ControlSettingsTests
     public async Task EnablingAsksForConfirmationAndOnlyYesTurnsTheSwitchOn()
     {
         var settings = Settings();
-        var row = new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, a => a());
+        var row = new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, Texts, a => a());
         Answer(false);
 
         await row.SetToggledAsync(true);
@@ -201,7 +205,7 @@ public class ControlSettingsTests
     [Fact]
     public async Task DecliningMakesTheSwitchSnapBack()
     {
-        var row = new McpAllowRawSettingsItem(Settings(), _dialogs.Object, _translation.Object, a => a());
+        var row = new McpAllowRawSettingsItem(Settings(), _dialogs.Object, _translation.Object, Texts, a => a());
         var raised = new List<string?>();
         row.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
         Answer(false);
@@ -216,7 +220,7 @@ public class ControlSettingsTests
     public async Task ACancelledDialogCountsAsNo()
     {
         var settings = Settings();
-        var row = new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, a => a());
+        var row = new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, Texts, a => a());
         _dialogs.Setup(d => d.ShowQuestionDialogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
@@ -230,7 +234,7 @@ public class ControlSettingsTests
     {
         var settings = Settings();
         settings.AllowControl = true;
-        var row = new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, a => a());
+        var row = new McpAllowControlSettingsItem(settings, _dialogs.Object, _translation.Object, Texts, a => a());
 
         await row.SetToggledAsync(false);
 
@@ -244,7 +248,7 @@ public class ControlSettingsTests
         var settings = Settings();
         settings.AllowControl = true;
         settings.AllowRaw = true;
-        var row = new McpAllowRawSettingsItem(settings, _dialogs.Object, _translation.Object, a => a());
+        var row = new McpAllowRawSettingsItem(settings, _dialogs.Object, _translation.Object, Texts, a => a());
         var raised = 0;
         row.PropertyChanged += (_, _) => raised++;
         row.Attach();
@@ -255,5 +259,21 @@ public class ControlSettingsTests
         raised.Should().BeGreaterThan(0);
         row.IsToggled.Should().BeFalse();
         row.Detach();
+    }
+
+    [Fact]
+    public async Task GermanCulture_TranslatesTitlesAndTheConfirmationDialog()
+    {
+        _culture = CultureInfo.GetCultureInfo("de");
+        var raw = new McpAllowRawSettingsItem(Settings(), _dialogs.Object, _translation.Object, Texts, a => a());
+        var control = new McpAllowControlSettingsItem(Settings(), _dialogs.Object, _translation.Object, Texts, a => a());
+        Answer(false);
+
+        await raw.SetToggledAsync(true);
+
+        raw.TitleKey.Should().Be("MCP Rohdaten senden erlauben ⚠");
+        control.TitleKey.Should().Be("MCP Steuerung erlauben");
+        raw.GroupId.Should().Be(control.GroupId);
+        _dialogs.Verify(d => d.ShowQuestionDialogAsync("MCP Rohdaten senden erlauben ⚠", It.Is<string>(m => m.StartsWith("Sendet freie Telegramme")), "Yes", "No", It.IsAny<CancellationToken>()), Times.Once);
     }
 }
