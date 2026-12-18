@@ -125,6 +125,36 @@ public static class ControlErrors
     public const string CalibrateFailed = "calibrate_failed";
 
     /// <summary>
+    /// A page change failed or did not take effect (the text lists the pages that were already closed).
+    /// </summary>
+    public const string NavigationFailed = "navigation_failed";
+
+    /// <summary>
+    /// The page name is not one of the pages <c>navigate</c> can open.
+    /// </summary>
+    public const string UnknownPage = "unknown_page";
+
+    /// <summary>
+    /// No creation with this id or name.
+    /// </summary>
+    public const string UnknownCreation = "unknown_creation";
+
+    /// <summary>
+    /// The creation has no controller profile with this id or name.
+    /// </summary>
+    public const string UnknownProfile = "unknown_profile";
+
+    /// <summary>
+    /// A name matches more than one creation or profile.
+    /// </summary>
+    public const string Ambiguous = "ambiguous";
+
+    /// <summary>
+    /// The page would connect a device that MCP owns a connection to.
+    /// </summary>
+    public const string DeviceOwnedByMcp = "device_owned_by_mcp";
+
+    /// <summary>
     /// Creates the tool exception for a code.
     /// </summary>
     /// <param name="code">One of the constants of this class.</param>

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.McpServer.Ble;
 using BrickController2.McpServer.Control;
@@ -523,6 +524,121 @@ public sealed class FakeProbe : IUiUsageProbe
         => Throws ? throw new InvalidOperationException("probe failed") : Task.FromResult<IReadOnlySet<string>?>(InUse);
 }
 
+/// <summary>
+/// Page stack fake: a list of pages (top first, the last one is the start page). Popping removes the top page and runs the
+/// cleanup callback like MAUI's disappearing; failures can be injected.
+/// </summary>
+public sealed class FakeNavigator : IUiNavigator
+{
+    /// <summary>
+    /// The stack, top first; the last entry is the start page.
+    /// </summary>
+    public List<UiPage> Stack { get; } = [new UiPage("devices", "DeviceListPageViewModel", false, 0)];
+
+    /// <summary>
+    /// Names of the closed pages in order (each page's cleanup ran once per entry).
+    /// </summary>
+    public List<string> Cleanups { get; } = [];
+
+    /// <summary>
+    /// Every request that reached <see cref="OpenAsync"/>.
+    /// </summary>
+    public List<OpenPageRequest> Opened { get; } = [];
+
+    /// <summary>
+    /// Number of calls that changed or read the stack.
+    /// </summary>
+    public int Calls { get; private set; }
+
+    /// <summary>
+    /// Runs when a page is closed (the page's OnDisappearing cleanup).
+    /// </summary>
+    public Action<UiPage>? OnClosed { get; set; }
+
+    /// <summary>
+    /// The nth pop (1-based) throws.
+    /// </summary>
+    public int? ThrowOnPop { get; set; }
+
+    /// <summary>
+    /// OpenAsync throws this (view model constructor failure).
+    /// </summary>
+    public Exception? ThrowOnOpen { get; set; }
+
+    /// <summary>
+    /// GetPages throws (no window page).
+    /// </summary>
+    public bool NoWindow { get; set; }
+
+    private int _pops;
+
+    /// <summary>
+    /// Puts pages on top of the start page (the last argument is the new top).
+    /// </summary>
+    public void Push(params UiPage[] pages)
+    {
+        foreach (var page in pages)
+        {
+            Stack.Insert(0, page);
+        }
+    }
+
+    public IReadOnlyList<UiPage> GetPages()
+    {
+        Calls++;
+        return NoWindow ? throw new InvalidOperationException("The app has no window page.") : Stack.Select((p, i) => p with { Index = i }).ToList();
+    }
+
+    public Task CloseTopAsync(IList<UiPage> closed)
+    {
+        Calls++;
+        if (Stack.Count > 1)
+        {
+            Pop(closed);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task CloseToRootAsync(IList<UiPage> closed)
+    {
+        Calls++;
+        while (Stack.Count > 1)
+        {
+            Pop(closed);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task OpenAsync(OpenPageRequest request)
+    {
+        Calls++;
+        if (ThrowOnOpen is not null)
+        {
+            throw ThrowOnOpen;
+        }
+
+        Opened.Add(request);
+        Stack.Insert(0, new UiPage(request.Kind.ToString(), request.Kind + "PageViewModel", false, 0));
+        return Task.CompletedTask;
+    }
+
+    private void Pop(IList<UiPage> closed)
+    {
+        if (++_pops == ThrowOnPop)
+        {
+            throw new InvalidOperationException("pop failed");
+        }
+
+        var top = Stack[0];
+        Stack.RemoveAt(0);
+        Cleanups.Add(top.Page);
+        OnClosed?.Invoke(top);
+        closed.Add(top);
+    }
+}
+
 public sealed class FakeBackground : IBackgroundService
 {
     public event EventHandler<EventArgs>? ApplicationSleepEvent;
@@ -562,6 +678,9 @@ public sealed class ControlHarness : IDisposable
         SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock, Guard);
         SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Leases, Raw, Audit, Guard);
         Calibrate = new CalibrateOutputTool(Gate, DeviceManager.Object, Session, Leases, Raw, Guard, Audit, Clock);
+        Creations.SetupGet(c => c.Creations).Returns(CreationList);
+        GetUiState = new GetUiStateTool(Navigator, Session, Clock);
+        Navigate = new NavigateTool(Gate, DeviceManager.Object, Session, Navigator, Creations.Object, Audit, Clock);
     }
 
     public ControlClock Clock { get; } = new();
@@ -591,6 +710,11 @@ public sealed class ControlHarness : IDisposable
     public SetDeviceSettingsTool SetSettings { get; }
     public CalibrationGuard Guard { get; }
     public CalibrateOutputTool Calibrate { get; }
+    public FakeNavigator Navigator { get; } = new();
+    public Mock<ICreationManager> Creations { get; } = new();
+    public ObservableCollection<Creation> CreationList { get; } = [];
+    public GetUiStateTool GetUiState { get; }
+    public NavigateTool Navigate { get; }
 
     internal ControlTestDevice AddDevice(string address = "AA", int channels = 4, DeviceState state = DeviceState.Disconnected, bool withSettings = false, IDeviceRepository? repository = null)
     {
