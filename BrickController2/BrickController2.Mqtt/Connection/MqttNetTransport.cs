@@ -29,6 +29,9 @@ public sealed class MqttNetTransport : IMqttTransport, IDisposable
 
     private readonly IMqttClient _client;
 
+    // Completed by the client's disconnected event; lets DisconnectAsync wait until that event was delivered (see there).
+    private volatile TaskCompletionSource? _disconnectedSignal;
+
     /// <summary>
     /// Creates the transport.
     /// </summary>
@@ -38,6 +41,7 @@ public sealed class MqttNetTransport : IMqttTransport, IDisposable
         _client.DisconnectedAsync += _ =>
         {
             Disconnected?.Invoke(this, EventArgs.Empty);
+            _disconnectedSignal?.TrySetResult();
             return Task.CompletedTask;
         };
         _client.ApplicationMessageReceivedAsync += args =>
@@ -92,8 +96,21 @@ public sealed class MqttNetTransport : IMqttTransport, IDisposable
     }
 
     /// <inheritdoc />
-    public Task DisconnectAsync(CancellationToken token)
-        => _client.IsConnected ? _client.DisconnectAsync(new MqttClientDisconnectOptions(), token) : Task.CompletedTask;
+    public async Task DisconnectAsync(CancellationToken token)
+    {
+        if (!_client.IsConnected)
+        {
+            return;
+        }
+
+        // MQTTnet raises the disconnected event after DisconnectAsync returned. Returning before it arrived lets the event of
+        // this (ended) connection hit the handlers of the NEXT connection, which then looks lost and is torn down again
+        // (seen: a restart reconnected at once and the retained configs queued for the first connection were discarded).
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _disconnectedSignal = signal;
+        await _client.DisconnectAsync(new MqttClientDisconnectOptions(), token).ConfigureAwait(false);
+        await signal.Task.WaitAsync(token).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task PublishAsync(MqttOutgoing message, CancellationToken token)
