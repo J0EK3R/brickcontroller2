@@ -96,7 +96,9 @@ public class MqttClientServiceTests
         await rig.SettleAsync();
 
         rig.Transport.ConnectAttempts.Should().HaveCount(2);
-        var again = rig.Transport.Published.Skip(before).Select(m => m.Topic).ToArray();
+        // The log sinks are process wide: an error logged by a test that runs in parallel is published live to this rig as
+        // well, at any time, so the log topics are not part of the snapshot this test looks at.
+        var again = rig.Transport.Published.Skip(before).Select(m => m.Topic).Where(t => !t.StartsWith("bc2/test/log/", StringComparison.Ordinal)).ToArray();
         again[0].Should().Be("bc2/test/status");
         again.Should().Contain(["bc2/test/info", "bc2/test/devices", "bc2/test/device/mk6_aabbccddeeff/state"]);
     }
