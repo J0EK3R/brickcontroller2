@@ -72,19 +72,20 @@ internal class MKH4 : BluetoothDevice
     /// How often a request is (re)sent before it is given up. The module answers a request with the matching
     /// response, so the request is repeated until that response arrives.
     /// </summary>
-    private const int REQUEST_MAX_ATTEMPTS = 20;
+    private const int REQUEST_MAX_ATTEMPTS = 8;
 
     /// <summary>
-    /// Wait time between two attempts of a request (40 ms). Together with <see cref="REQUEST_MAX_ATTEMPTS"/>
-    /// this gives a total timeout of about 20 x 40 ms = 800 ms per request.
+    /// Wait time between two attempts of a request (100 ms). The module needs about 42-60 ms to answer, so a
+    /// shorter delay would send every request twice. Together with <see cref="REQUEST_MAX_ATTEMPTS"/>
+    /// this gives a total timeout of about 8 x 100 ms = 800 ms per request.
     /// </summary>
-    private static readonly TimeSpan REQUEST_RETRY_DELAY = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan REQUEST_RETRY_DELAY = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
     /// How often the very first request (T041AABBW) is sent before the module counts as not answering:
-    /// 50 x 40 ms = 2 s. The answer to it (T01711W) is the proof that the module is alive and listening.
+    /// 20 x 100 ms = 2 s. The answer to it (T01711W) is the proof that the module is alive and listening.
     /// </summary>
-    private const int FIRST_ANSWER_MAX_ATTEMPTS = 50;
+    private const int FIRST_ANSWER_MAX_ATTEMPTS = 20;
 
     /// <summary>
     /// Max number of connection attempts of one ConnectAsync call (first try plus retries). A retry is only made
