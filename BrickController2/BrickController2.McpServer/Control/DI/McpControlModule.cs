@@ -44,6 +44,7 @@ public sealed class McpControlModule : Module
         builder.RegisterType<ControlGate>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceManagerRawProfileLookup>().As<IRawProfileLookup>().SingleInstance();
         builder.RegisterType<MauiUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
+        builder.RegisterType<MauiUiNavigator>().As<IUiNavigator>().SingleInstance();
         builder.Register(c => new MarshalingUiDispatcher(MainThread.InvokeOnMainThreadAsync, c.Resolve<TimeProvider>())).As<IUiDispatcher>().SingleInstance();
         builder.RegisterType<McpControlSettings>().As<IMcpControlSettings>().SingleInstance();
 
@@ -65,6 +66,8 @@ public sealed class McpControlModule : Module
         builder.RegisterType<SendRawTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<SetDeviceSettingsTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<CalibrateOutputTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<GetUiStateTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<NavigateTool>().As<IMcpTool>().SingleInstance();
 
         builder.RegisterDecorator<ControlAppInfoToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(AppInfoTool));
         builder.RegisterDecorator<ControlStopAllToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(StopAllTool));
