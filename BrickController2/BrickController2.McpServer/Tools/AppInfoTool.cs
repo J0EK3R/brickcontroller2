@@ -72,7 +72,7 @@ public sealed class AppInfoTool : IMcpTool
             ["mcp"] = new JsonObject
             {
                 ["protocolVersion"] = McpProtocolHandler.SupportedVersions[0],
-                ["serverVersion"] = McpProtocolHandler.ServerVersion,
+                ["serverVersion"] = McpServerVersion.Current,
                 ["uptimeSec"] = (long)_state.UptimeSeconds,
                 ["requestCount"] = _state.RequestCount,
                 ["clientsSeen"] = _state.ClientsSeen,

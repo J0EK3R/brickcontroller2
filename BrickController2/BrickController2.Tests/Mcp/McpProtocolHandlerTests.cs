@@ -67,6 +67,7 @@ public class McpProtocolHandlerTests
         json!["id"]!.GetValue<int>().Should().Be(1);
         json["result"]!["protocolVersion"]!.GetValue<string>().Should().Be("2024-11-05");
         json["result"]!["serverInfo"]!["name"]!.GetValue<string>().Should().Be("brickcontroller2");
+        json["result"]!["serverInfo"]!["version"]!.GetValue<string>().Should().Be(McpServerVersion.Current);
         json["result"]!["capabilities"]!["tools"].Should().NotBeNull();
     }
 
