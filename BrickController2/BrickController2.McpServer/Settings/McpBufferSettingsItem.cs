@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
 
@@ -27,16 +28,17 @@ public sealed class McpBufferSettingsItem : McpSettingsItemBase
     /// <param name="server">The server service.</param>
     /// <param name="dialogService">Shows the selection dialog.</param>
     /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public McpBufferSettingsItem(IMcpServerService server, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
-        : base(server, dispatch)
+    public McpBufferSettingsItem(IMcpServerService server, IDialogService dialogService, ITranslationService translationService, McpTexts texts, Action<Action> dispatch)
+        : base(server, texts, dispatch)
     {
         _dialogService = dialogService;
         _translationService = translationService;
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MCP trace buffer";
+    public override string TitleKey => Texts.Get("MCP trace buffer");
 
     /// <inheritdoc />
     public override int Order => 230;
@@ -49,7 +51,7 @@ public sealed class McpBufferSettingsItem : McpSettingsItemBase
     {
         var result = await _dialogService.ShowSelectionDialogAsync(
             Capacities.Select(c => c.ToString()).ToArray(),
-            _translationService.Translate("MCP trace buffer"),
+            TitleKey,
             _translationService.Translate("Cancel"),
             DisappearingToken);
 
