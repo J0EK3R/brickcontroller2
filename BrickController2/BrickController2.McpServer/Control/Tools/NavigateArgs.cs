@@ -61,7 +61,7 @@ public static class NavigateArgs
     /// <summary>
     /// Default wait for the devices to settle after closing pages.
     /// </summary>
-    public const int DefaultTimeoutMs = 5000;
+    public const int DefaultTimeoutMs = 15000;
 
     /// <summary>
     /// Default length of the watch for orphaned device connections after home / back. The connect loop of a dead page
@@ -91,7 +91,7 @@ public static class NavigateArgs
             args.Has("channel") ? args.GetInt("channel", 0, 0, 255) : null,
             args.GetIdOrName("creation"),
             args.GetIdOrName("profile"),
-            args.GetInt("timeoutMs", DefaultTimeoutMs, 1000, 10000),
+            args.GetInt("timeoutMs", DefaultTimeoutMs, 1000, 30000),
             args.GetInt("watchMs", DefaultWatchMs, 0, 10000));
         CheckArgumentCombination(request, args);
         return request;
