@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
 
@@ -21,10 +22,11 @@ public abstract class MqttTextSettingsItemBase : MqttSettingsItemBase
     /// </summary>
     /// <param name="client">The client service.</param>
     /// <param name="dialogService">Shows the input dialog.</param>
-    /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="translationService">Translates the shared dialog words (Ok / Cancel).</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    protected MqttTextSettingsItemBase(IMqttClientService client, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
-        : base(client, dispatch)
+    protected MqttTextSettingsItemBase(IMqttClientService client, IDialogService dialogService, ITranslationService translationService, MqttTexts texts, Action<Action> dispatch)
+        : base(client, texts, dispatch)
     {
         _dialogService = dialogService;
         _translationService = translationService;
@@ -52,7 +54,7 @@ public abstract class MqttTextSettingsItemBase : MqttSettingsItemBase
     {
         var result = await _dialogService.ShowInputDialogAsync(
             CurrentText,
-            _translationService.Translate(TitleKey),
+            TitleKey,
             _translationService.Translate("Ok"),
             _translationService.Translate("Cancel"),
             KeyboardType.Text,

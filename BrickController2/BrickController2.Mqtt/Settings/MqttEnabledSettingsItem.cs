@@ -1,6 +1,7 @@
 // Settings row "MQTT": the on/off switch.
 using System;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Services.Settings;
 
 namespace BrickController2.Mqtt.Settings;
@@ -15,14 +16,15 @@ public sealed class MqttEnabledSettingsItem : MqttSettingsItemBase, ISettingsTog
     /// Creates the row.
     /// </summary>
     /// <param name="client">The client service.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public MqttEnabledSettingsItem(IMqttClientService client, Action<Action> dispatch)
-        : base(client, dispatch)
+    public MqttEnabledSettingsItem(IMqttClientService client, MqttTexts texts, Action<Action> dispatch)
+        : base(client, texts, dispatch)
     {
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MQTT";
+    public override string TitleKey => Texts.Get("MQTT");
 
     /// <inheritdoc />
     public override int Order => 300;
