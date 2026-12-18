@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
 
@@ -21,16 +22,17 @@ public sealed class McpPortSettingsItem : McpSettingsItemBase
     /// <param name="server">The server service.</param>
     /// <param name="dialogService">Shows the input dialog.</param>
     /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public McpPortSettingsItem(IMcpServerService server, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
-        : base(server, dispatch)
+    public McpPortSettingsItem(IMcpServerService server, IDialogService dialogService, ITranslationService translationService, McpTexts texts, Action<Action> dispatch)
+        : base(server, texts, dispatch)
     {
         _dialogService = dialogService;
         _translationService = translationService;
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MCP port";
+    public override string TitleKey => Texts.Get("MCP port");
 
     /// <inheritdoc />
     public override int Order => 210;
@@ -47,8 +49,8 @@ public sealed class McpPortSettingsItem : McpSettingsItemBase
             return status.State switch
             {
                 McpServerState.Running => status.Url ?? string.Empty,
-                McpServerState.Starting => "Starting...",
-                McpServerState.Error => $"Error: {status.Error}",
+                McpServerState.Starting => Texts.Get("Starting..."),
+                McpServerState.Error => Texts.Format("Error: {0}", status.Error ?? string.Empty),
                 _ => string.Empty,
             };
         }
@@ -59,7 +61,7 @@ public sealed class McpPortSettingsItem : McpSettingsItemBase
     {
         var result = await _dialogService.ShowInputDialogAsync(
             Server.Port.ToString(),
-            _translationService.Translate("MCP port"),
+            TitleKey,
             _translationService.Translate("Ok"),
             _translationService.Translate("Cancel"),
             KeyboardType.Numeric,
