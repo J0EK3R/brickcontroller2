@@ -113,8 +113,9 @@ public class UsbStickConnectionGattTests
         await h.PumpAsync(TimeSpan.FromSeconds(20));
         h.Connection.Status.State.Should().Be(UsbStickState.Connected);
 
+        var released = h.Clock.Now;
         link.Dispose();
-        (await h.PumpUntilAsync(() => h.Connection.Status.State == UsbStickState.Idle, TimeSpan.FromSeconds(10))).Should().BeTrue();
+        await h.RequireIdleCloseAsync(released);
     }
 
     [Fact]
@@ -143,9 +144,10 @@ public class UsbStickConnectionGattTests
         h.Connection.Status.State.Should().Be(UsbStickState.Connected);
         h.Stick!.Scanning.Should().BeTrue();
 
+        var stopped = h.Clock.Now;
         await h.RunAsync(scanner.StopAsync());
         h.Stick.Scanning.Should().BeFalse();
-        (await h.PumpUntilAsync(() => h.Connection.Status.State == UsbStickState.Idle, TimeSpan.FromSeconds(10))).Should().BeTrue();
+        await h.RequireIdleCloseAsync(stopped);
     }
 
     // ------------------------------------------------------------------ stick loss
