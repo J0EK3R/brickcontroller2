@@ -163,7 +163,10 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
         StopAll("MQTT session ended or control switched off", unconditional: false);
         lock (_sync)
         {
+            // Inactive and queue emptied in one lock: an input that raced the stop cannot leave a sample behind that the
+            // next session (or the UI pump) would replay.
             _active = false;
+            ForgetHeldInputs();
             _watchdog?.Dispose();
             _watchdog = null;
         }
@@ -189,12 +192,6 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
             {
                 return;
             }
-        }
-
-        // second barrier: the switch may have been turned off while the session is still ending (the restart follows)
-        if (!_settings.AllowControl)
-        {
-            return;
         }
 
         if (message.Retain)
@@ -290,6 +287,13 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
             _stopPending = !run && _active;
         }
 
+        // second barrier (after the rate limiter, so a flood never pays for the settings read): the switch may have been
+        // turned off while the session is still ending (the restart follows)
+        if (run && !_settings.AllowControl)
+        {
+            return;
+        }
+
         if (run)
         {
             // an explicit command always runs, even if MQTT did not move anything before
@@ -333,7 +337,10 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
             _lastRefresh = now;
         }
 
-        session.RequestSnapshot();
+        if (_settings.AllowControl)
+        {
+            session.RequestSnapshot();
+        }
     }
 
     // button, axis and heartbeat messages share one rate limit
@@ -342,6 +349,12 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
         if (!_messageLimiter.TryTake())
         {
             Count(MqttControlRejection.RateLimited);
+            return;
+        }
+
+        // second barrier (see OnStopAllCommand): read only for messages that passed the rate limiter
+        if (!_settings.AllowControl)
+        {
             return;
         }
 
