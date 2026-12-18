@@ -25,9 +25,9 @@ namespace BrickController2.Tests.DeviceManagement.MouldKing;
 public class MKH4ConnectRetryTests
 {
     /// <summary>
-    /// Step of the manual clock while a test waits for code that sleeps (the request retry delay is 40 ms).
+    /// Step of the manual clock while a test waits for code that sleeps (the request retry delay is 100 ms).
     /// </summary>
-    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan ClockStep = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
     /// Real time a test waits for something before it fails (a failing test must not hang for minutes).
@@ -233,6 +233,46 @@ public class MKH4ConnectRetryTests
         rig.Device.DeviceState.Should().Be(DeviceState.Disconnected);
         rig.Hub.Links[0].Writes.Count(w => w == "T041AABBW").Should().BeGreaterThan(1, "the request is repeated while the link is up");
         rig.Time.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task NoFirstAnswer_IsGivenUpAfterAbout2SecondsWith20Attempts()
+    {
+        var rig = new Rig(_ => new FakeLinkScript { AnswerFirst = false });
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Error);
+        rig.Hub.Links[0].Writes.Count(w => w == "T041AABBW").Should().Be(20, "20 attempts x 100 ms");
+        rig.Time.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1900)).And.BeLessThanOrEqualTo(TimeSpan.FromMilliseconds(2200));
+    }
+
+    [Fact]
+    public async Task LaterRequestWithoutAnswer_IsGivenUpAfterAbout800MillisecondsWith8Attempts()
+    {
+        var rig = new Rig(_ => new FakeLinkScript { AnswerLater = false });
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Ok);
+        rig.Hub.Links[0].Writes.Count(w => w == "T00EW").Should().Be(8, "8 attempts x 100 ms");
+    }
+
+    [Fact]
+    public async Task FirstRequestAnsweredAfter60Milliseconds_IsSentOnlyOnce()
+    {
+        // the module answers after about 60 ms, which must be before the first resend
+        var rig = new Rig(_ => new FakeLinkScript { AnswerFirst = false });
+
+        var connect = rig.ConnectAsync(TestToken);
+        await Rig.WaitUntilAsync(() => rig.Time.ActiveTimerCount > 0 && rig.Hub.Links.Count == 1 && rig.Hub.Links[0].Writes.Contains("T041AABBW"));
+        rig.Time.Advance(TimeSpan.FromMilliseconds(60));
+        rig.Hub.Links[0].RaiseNotification("T01711W");
+
+        // the clock stays still until the connect went on to the next request, so the answer is processed first
+        await Rig.WaitUntilAsync(() => rig.Hub.Links[0].Writes.Contains("T00EW"));
+        (await rig.RunAsync(connect)).Should().Be(DeviceConnectionResult.Ok);
+        rig.Hub.Links[0].Writes.Count(w => w == "T041AABBW").Should().Be(1, "the answer came before the 100 ms resend");
     }
 
     [Fact]
@@ -566,7 +606,7 @@ public class MKH4ConnectRetryTests
 
         var connect = rig.ConnectAsync(cts.Token);
 
-        // parked in the 40 ms wait after the first request (the clock is not moved)
+        // parked in the 100 ms wait after the first request (the clock is not moved)
         await Rig.WaitUntilAsync(() => rig.Hub.Links.Count == 1 && rig.Hub.Links[0].Writes.Contains("T041AABBW"));
         cts.Cancel();
 
