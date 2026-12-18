@@ -32,6 +32,8 @@ namespace BrickController2.DeviceManagement.MouldKing;
 /// the counter was reset the last time with T028XX). The center of a servo channel is this zero plus the
 /// configured base angle. To get a fixed mechanical center, turn the shaft into that position
 /// before switching on the module (or calibrate with "center here" after each power cycle).
+/// The counter is never reset by this class: T028XX makes the first move after it land about 0x4000 units
+/// off (firmware behaviour), so "center here" is done in software by changing the base angle instead.
 /// </summary>
 internal class MKH4 : BluetoothDevice
 {
@@ -111,6 +113,11 @@ internal class MKH4 : BluetoothDevice
     private static readonly TimeSpan CONNECT_TOTAL_LIMIT = TimeSpan.FromSeconds(18);
 
     /// <summary>
+    /// Largest base angle in degrees (the calibration slider value -1..1 is scaled with it).
+    /// </summary>
+    private const int MAX_BASE_ANGLE = 180;
+
+    /// <summary>
     /// Max time to wait for the "position reached" message (T027300W) during calibration.
     /// </summary>
     private static readonly TimeSpan POSITION_REACHED_TIMEOUT = TimeSpan.FromSeconds(5);
@@ -170,6 +177,13 @@ internal class MKH4 : BluetoothDevice
     /// volatile module counter (= base angle of the channel configuration converted to position units).
     /// </summary>
     private readonly int[] _centerPositions;
+
+    /// <summary>
+    /// The last requested target position (counter units) of each servo channel, i.e. where the last base angle
+    /// move or servo command put the shaft. "Center here" turns it into the new center. Only meaningful while
+    /// the channel is ready. Written by the output thread and the calibration, read by the calibration.
+    /// </summary>
+    private readonly int[] _currentTargets;
 
     /// <summary>
     /// True if the center position of a servo channel is known, so that targets can be calculated.
@@ -257,6 +271,7 @@ internal class MKH4 : BluetoothDevice
         _outputValues = new OutputValuesGroup<int>(CHANNEL_COUNT);
         _servoTargets = new OutputValuesGroup<int>(CHANNEL_COUNT);
         _centerPositions = new int[CHANNEL_COUNT];
+        _currentTargets = new int[CHANNEL_COUNT];
         _servoReady = new bool[CHANNEL_COUNT];
 
         // default configuration (normal motors) until a connection delivers the real channel configuration,
@@ -327,7 +342,7 @@ internal class MKH4 : BluetoothDevice
 
     /// <summary>
     /// "Auto calibration" does not search for mechanical end stops here.
-    /// It defines the current shaft position as center, see <see cref="AutoCalibrateOutputAsync"/>.
+    /// It defines the current shaft position as center (as base angle), see <see cref="AutoCalibrateOutputAsync"/>.
     /// </summary>
     public override bool CanAutoCalibrateOutput(int channel) => true;
 
@@ -490,38 +505,68 @@ internal class MKH4 : BluetoothDevice
         var channelIndex = CheckChannel(channel);
 
         // value -1..1 -> base angle -180..180 degrees
-        var baseAngle = Convert.ToInt32(value * 180);
+        var baseAngle = Convert.ToInt32(value * MAX_BASE_ANGLE);
 
         await MoveServoToBaseAngleAsync(channelIndex, baseAngle, POSITION_REACHED_TIMEOUT, token).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// "Center here": defines the current shaft position as zero of the module counter (T028XX)
-    /// and as center of the servo channel, so the base angle becomes 0.
-    /// Move the shaft to the wanted center position first (e.g. with the calibration slider), then call this.
-    /// The module counter is volatile, so this is valid until the module is switched off.
+    /// "Center here": makes the position the servo channel was last sent to (by the base angle move or a servo
+    /// command, so where the shaft is) the new center and returns it as base angle (-1..1 = degrees / 180).
+    /// The module counter is NOT reset (T028XX would make the next move land off, see the class description),
+    /// the center is only changed in software: a connect with the returned base angle (rounded to whole
+    /// degrees, as the channel setup page stores it) reaches the same shaft position.
+    /// Nothing is sent to the module; the target is moved onto the rounded center (less than one degree).
+    /// Fails (false, 0) if the channel has no known target (not centred yet, e.g. a channel that is not a servo
+    /// or the page was not connected with a base angle) or if the position is outside -180..180 degrees,
+    /// because such a base angle can neither be stored nor reproduced (no clamping, the shaft would end up
+    /// somewhere else after a reconnect).
     /// </summary>
-    public override async Task<(bool Success, float BaseServoAngle)> AutoCalibrateOutputAsync(int channel, CancellationToken token)
+    public override Task<(bool Success, float BaseServoAngle)> AutoCalibrateOutputAsync(int channel, CancellationToken token)
     {
         var channelIndex = CheckChannel(channel);
 
-        // the module counter becomes 0 at the current position
-        if (!await ResetPositionAsync(channelIndex, token).ConfigureAwait(false))
-        {
-            return (false, 0F);
-        }
-
-        // the current position is now the center
-        _centerPositions[channelIndex] = 0;
         lock (_servoLock)
         {
-            _servoReady[channelIndex] = true;
+            if (!_servoReady[channelIndex])
+            {
+                return Task.FromResult((false, 0F));
+            }
         }
 
-        // keep the output loop in sync, so that it does not move the motor somewhere else afterwards
-        _servoTargets.SetOutput(channelIndex, 0);
+        // current position in whole degrees (the base angle is an integer number of degrees)
+        var baseAngle = (int)Math.Round(_currentTargets[channelIndex] / _config.UnitsPerDegree(channelIndex));
+        if (baseAngle < -MAX_BASE_ANGLE || baseAngle > MAX_BASE_ANGLE)
+        {
+            return Task.FromResult((false, 0F));
+        }
 
-        return (true, 0F);
+        // the center is exactly what a reconnect computes from the base angle
+        var center = AngleToPosition(channelIndex, baseAngle);
+        _centerPositions[channelIndex] = center;
+        _currentTargets[channelIndex] = center;
+
+        // keep the output loop in sync, so that it holds the new center
+        _servoTargets.SetOutput(channelIndex, center);
+
+        return Task.FromResult((true, BaseAngleToValue(baseAngle)));
+    }
+
+    /// <summary>
+    /// Converts a base angle in whole degrees to the value (-1..1) the UI turns back into the same degrees with
+    /// <c>(int)(value * 180)</c>. The plain division can be a tiny bit too small in float precision
+    /// (e.g. 113 / 180 * 180 = 112.99999), which the truncation would turn into the wrong angle,
+    /// so the value is moved to the next float away from zero until the round trip is exact.
+    /// </summary>
+    internal static float BaseAngleToValue(int baseAngle)
+    {
+        var value = baseAngle / (float)MAX_BASE_ANGLE;
+        while ((int)(value * MAX_BASE_ANGLE) != baseAngle)
+        {
+            value = baseAngle > 0 ? MathF.BitIncrement(value) : MathF.BitDecrement(value);
+        }
+
+        return value;
     }
 
     /// <summary>
@@ -567,6 +612,7 @@ internal class MKH4 : BluetoothDevice
         var target = _centerPositions[channel] + AngleToPosition(channel, angle);
 
         // the group detects whether the target changed and schedules the transmission
+        _currentTargets[channel] = target;
         _servoTargets.SetOutput(channel, target);
     }
 
@@ -620,6 +666,7 @@ internal class MKH4 : BluetoothDevice
         var center = AngleToPosition(channel, baseAngle);
 
         _centerPositions[channel] = center;
+        _currentTargets[channel] = center;
         lock (_servoLock)
         {
             _servoReady[channel] = true;
@@ -1278,23 +1325,6 @@ internal class MKH4 : BluetoothDevice
         return response[1] == '-' ? -value : value;
     }
 
-    /// <summary>
-    /// Sets the current position of one motor to 0 (T028XXW -> T027800W, XX = motor bitmask,
-    /// e.g. T02804W for motor C).
-    /// This defines the zero of the module counter, which is the reference of the servo base angle.
-    /// The counter is volatile and starts at 0 again after a power cycle of the module.
-    /// </summary>
-    internal async Task<bool> ResetPositionAsync(int channelNo, CancellationToken token)
-    {
-        var channelIndex = CheckChannel(channelNo);
-
-        // the motor is selected with a bitmask (bit 0 = A ... bit 3 = D) in two hex digits
-        var response = await RequestAsync('8', (1 << channelIndex).ToString("X2"), token).ConfigureAwait(false);
-
-        // any response means that the module has executed the command
-        return response is not null;
-    }
-
     // ------------------------------------------------------------------------------------------
     // disconnect
     // ------------------------------------------------------------------------------------------
@@ -1439,6 +1469,9 @@ internal class MKH4 : BluetoothDevice
                 if (IsServoReady(channel))
                 {
                     _servoTargets.SetOutput(channel, _centerPositions[channel]);
+
+                    // the shaft is driven to the center now, so that is where "center here" has to start from
+                    _currentTargets[channel] = _centerPositions[channel];
                 }
             }
 
