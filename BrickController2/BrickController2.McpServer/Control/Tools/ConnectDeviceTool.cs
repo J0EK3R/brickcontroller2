@@ -87,8 +87,12 @@ public sealed class ConnectDeviceTool : ControlToolBase
             return Describe(device, existing.Plan, alreadyConnected: true, channelsIgnored: args.Has("channels") && !SamePlan(existing.Plan, plan), TimeSpan.Zero);
         }
 
+        // Registered for the whole connect, adopt and clean-up: disconnect_device cancels it through the scope token and
+        // waits until the scope is disposed, so it never overtakes a connect that is still running.
+        using var running = Session.BeginConnect(device, cancellationToken);
+        var token = running.Token;
         var started = _time.GetTimestamp();
-        var failure = await ConnectAsync(device, plan, requestInfo, timeoutMs, cancellationToken);
+        var failure = await ConnectAsync(device, plan, requestInfo, timeoutMs, token);
         var elapsed = _time.GetElapsedTime(started);
         _audit.Info($"connect dev={device.Id} owner=mcp channels={plan.Channels.Count} result={(failure is null ? "ok" : "error")} ({(int)elapsed.TotalMilliseconds} ms)");
         if (failure is not null)
@@ -96,7 +100,7 @@ public sealed class ConnectDeviceTool : ControlToolBase
             throw failure;
         }
 
-        return await AdoptAsync(device, plan, elapsed, cancellationToken);
+        return await AdoptAsync(device, plan, elapsed, token);
     }
 
     // Registers the connection, then re-checks everything that may have changed while the connect was running. Adopting
