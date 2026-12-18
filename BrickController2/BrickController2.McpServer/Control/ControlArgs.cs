@@ -64,6 +64,28 @@ public sealed class ControlArgs
         => GetString(name) is { Length: > 0 } s ? s : throw new McpArgumentException($"Argument '{name}' is required.");
 
     /// <summary>
+    /// Optional identifier given either as a string (a name) or as an integer (an id); an integer is returned as its text.
+    /// </summary>
+    /// <param name="name">Argument name.</param>
+    public string? GetIdOrName(string name)
+    {
+        var node = _json[name];
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node is JsonValue v && v.TryGetValue<string>(out var s))
+        {
+            return s;
+        }
+
+        return node is JsonValue n && TryGetDouble(n, out var d) && d == Math.Floor(d) && Math.Abs(d) < int.MaxValue
+            ? ((int)d).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : throw new McpArgumentException($"Argument '{name}' must be a string or an integer.");
+    }
+
+    /// <summary>
     /// Optional boolean argument.
     /// </summary>
     /// <param name="name">Argument name.</param>
