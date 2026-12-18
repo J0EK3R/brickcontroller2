@@ -1,6 +1,7 @@
 // Settings row "MQTT publish values": switch for the channel value messages.
 using System;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.UI.Services.Settings;
 
 namespace BrickController2.Mqtt.Settings;
@@ -18,15 +19,16 @@ public sealed class MqttPublishValuesSettingsItem : MqttSettingsItemBase, ISetti
     /// </summary>
     /// <param name="settings">The settings.</param>
     /// <param name="client">The client service.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public MqttPublishValuesSettingsItem(IMqttValuesSettings settings, IMqttClientService client, Action<Action> dispatch)
-        : base(client, dispatch)
+    public MqttPublishValuesSettingsItem(IMqttValuesSettings settings, IMqttClientService client, MqttTexts texts, Action<Action> dispatch)
+        : base(client, texts, dispatch)
     {
         _settings = settings;
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MQTT publish values";
+    public override string TitleKey => Texts.Get("MQTT publish values");
 
     /// <inheritdoc />
     public override int Order => 380;
