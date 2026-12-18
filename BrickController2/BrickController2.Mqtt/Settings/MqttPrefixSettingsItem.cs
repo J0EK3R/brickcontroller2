@@ -2,6 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Localization;
 using BrickController2.Mqtt.Publishing;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
@@ -21,16 +22,17 @@ public sealed class MqttPrefixSettingsItem : MqttTextSettingsItemBase
     /// <param name="settings">The settings.</param>
     /// <param name="client">The client service.</param>
     /// <param name="dialogService">Shows the input dialog.</param>
-    /// <param name="translationService">Translates dialog texts.</param>
+    /// <param name="translationService">Translates the shared dialog words (Ok / Cancel).</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public MqttPrefixSettingsItem(IMqttSettings settings, IMqttClientService client, IDialogService dialogService, ITranslationService translationService, Action<Action> dispatch)
-        : base(client, dialogService, translationService, dispatch)
+    public MqttPrefixSettingsItem(IMqttSettings settings, IMqttClientService client, IDialogService dialogService, ITranslationService translationService, MqttTexts texts, Action<Action> dispatch)
+        : base(client, dialogService, translationService, texts, dispatch)
     {
         _settings = settings;
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MQTT topic prefix";
+    public override string TitleKey => Texts.Get("MQTT topic prefix");
 
     /// <inheritdoc />
     public override int Order => 350;
