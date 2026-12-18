@@ -2,6 +2,7 @@
 using System;
 using System.ComponentModel;
 using BrickController2.McpServer.Hosting;
+using BrickController2.McpServer.Localization;
 using BrickController2.UI.Services.Settings;
 
 namespace BrickController2.McpServer.Settings;
@@ -15,14 +16,15 @@ public sealed class McpEnabledSettingsItem : McpSettingsItemBase, ISettingsToggl
     /// Creates the row.
     /// </summary>
     /// <param name="server">The server service.</param>
+    /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
-    public McpEnabledSettingsItem(IMcpServerService server, Action<Action> dispatch)
-        : base(server, dispatch)
+    public McpEnabledSettingsItem(IMcpServerService server, McpTexts texts, Action<Action> dispatch)
+        : base(server, texts, dispatch)
     {
     }
 
     /// <inheritdoc />
-    public override string TitleKey => "MCP server";
+    public override string TitleKey => Texts.Get("MCP server");
 
     /// <inheritdoc />
     public override int Order => 200;
