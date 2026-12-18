@@ -87,7 +87,7 @@ public class MqttControlModuleTests
 
         var features = container.Resolve<IEnumerable<IMqttFeature>>().ToArray();
 
-        features.Select(f => f.GetType()).Should().Equal(typeof(StatusPublisher), typeof(DevicePublisher), typeof(MqttLogPipeline), typeof(MqttControlFeature));
+        features.Select(f => f.GetType()).Should().Equal(typeof(StatusPublisher), typeof(DevicePublisher), typeof(DiscoveryPublisher), typeof(MqttLogPipeline), typeof(MqttControlFeature));
         var feature = features.Last();
         feature.Should().BeSameAs(container.Resolve<MqttControlFeature>());
         feature.Should().BeAssignableTo<IMqttSubscriber>();
@@ -136,7 +136,8 @@ public class MqttControlModuleTests
         await Wait.UntilAsync(() => container.Resolve<IMqttClientService>().Status.State == MqttState.Connected, "connected");
         await Wait.UntilAsync(() => transport.Published.Any(m => m.Topic.EndsWith("/info")), "info published");
 
-        transport.Subscriptions.Should().BeEmpty();
+        // only the Home Assistant birth topic of the discovery (default on) is subscribed, never an input or command topic
+        transport.Subscriptions.Should().OnlyContain(s => s.Filter.EndsWith("/status"));
         transport.Published.Where(m => m.Topic.EndsWith("/info")).Should().OnlyContain(m => m.Payload.Contains("\"control\":false"));
     }
 
