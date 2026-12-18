@@ -421,7 +421,7 @@ public class MqttValuesTests
         var client = new Mock<IMqttClientService>();
         client.Setup(c => c.RestartAsync()).Returns(Task.CompletedTask);
         var settings = new MqttValuesSettings(new MemoryPreferences());
-        var row = new MqttPublishValuesSettingsItem(settings, client.Object, action => action());
+        var row = new MqttPublishValuesSettingsItem(settings, client.Object, new BrickController2.Mqtt.Localization.MqttTexts(() => System.Globalization.CultureInfo.InvariantCulture), action => action());
 
         row.TitleKey.Should().Be("MQTT publish values");
         row.Order.Should().Be(380);
@@ -433,5 +433,15 @@ public class MqttValuesTests
 
         settings.PublishValues.Should().BeFalse();
         client.Verify(c => c.RestartAsync(), Times.Once);
+    }
+
+    [Fact]
+    public void Row_TitleAndGroupAreGerman_UnderGermanCulture()
+    {
+        var texts = new BrickController2.Mqtt.Localization.MqttTexts(() => System.Globalization.CultureInfo.GetCultureInfo("de"));
+        var row = new MqttPublishValuesSettingsItem(new MqttValuesSettings(new MemoryPreferences()), new Mock<IMqttClientService>().Object, texts, action => action());
+
+        row.TitleKey.Should().Be("MQTT-Werte veröffentlichen");
+        row.GroupId.Should().Be("MQTT");
     }
 }
