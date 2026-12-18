@@ -50,7 +50,7 @@ public sealed class McpProtocolHandler
     /// <summary>
     /// Version string reported in <c>serverInfo</c>.
     /// </summary>
-    public static string ServerVersion { get; } = typeof(McpProtocolHandler).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+    public static string ServerVersion => McpServerVersion.Current;
 
     /// <summary>
     /// Processes one request body.
