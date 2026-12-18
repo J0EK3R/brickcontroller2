@@ -530,18 +530,32 @@ public class ControlNavigateTests : IDisposable
     }
 
     [Fact]
-    public async Task Open_Device_ReturnsWhenTheConnectFailed()
+    public async Task Open_Device_KeepsWaitingThroughATransientDisconnected_AndALateStart()
     {
         var device = _h.AddDevice("AA");
-        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
-        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Disconnected), null, TimeSpan.FromMilliseconds(800), Timeout.InfiniteTimeSpan);
 
-        var task = Nav($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
-        await _h.Pump(task);
-        var json = await task;
+        // The page starts connecting 3 s late; the hub retries internally (Connecting -> Disconnected -> Connecting).
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(3000), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Disconnected), null, TimeSpan.FromMilliseconds(4000), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connecting), null, TimeSpan.FromMilliseconds(4500), Timeout.InfiniteTimeSpan);
+        _h.Clock.CreateTimer(_ => device.Force(DeviceState.Connected), null, TimeSpan.FromMilliseconds(7000), Timeout.InfiniteTimeSpan);
+
+        var json = await NavPumped($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
 
         json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
-        json["elapsedMs"]!.GetValue<long>().Should().BeLessThan(1400);
+        json["elapsedMs"]!.GetValue<long>().Should().BeGreaterThanOrEqualTo(7000);
+    }
+
+    [Fact]
+    public async Task Open_Device_ReturnsWhenTheOpenedPageClosedItself()
+    {
+        var device = _h.AddDevice("AA");
+        _h.Clock.CreateTimer(_ => _h.Navigator.Stack.RemoveAt(0), null, TimeSpan.FromMilliseconds(1000), Timeout.InfiniteTimeSpan);
+
+        var json = await NavPumped($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
+
+        json["devicesStillBusy"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(device.Id);
+        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(1000, 2000);
     }
 
     [Fact]
@@ -571,16 +585,14 @@ public class ControlNavigateTests : IDisposable
     }
 
     [Fact]
-    public async Task Open_Device_ThatNeverStartsConnecting_ReturnsAfterTheGrace()
+    public async Task Open_Device_ThatNeverConnects_ReportsItBusyAtTheTimeout()
     {
         var device = _h.AddDevice("AA");
 
-        var task = Nav($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}"}""");
-        await _h.Pump(task);
-        var json = await task;
+        var json = await NavPumped($$"""{"action":"open","page":"device","deviceId":"{{device.Id}}","timeoutMs":2000}""");
 
-        json["devicesStillBusy"]!.AsArray().Should().BeEmpty();
-        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(1500, 2500);
+        json["devicesStillBusy"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal(device.Id);
+        json["elapsedMs"]!.GetValue<long>().Should().BeInRange(2000, 2500);
     }
 
     // ---- orphaned connections after home / back ----
