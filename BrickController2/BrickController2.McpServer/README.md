@@ -15,6 +15,15 @@ Plain HTTP with a bearer token: use it on a trusted home network only. *Regenera
 `app_info`, `list_devices`, `get_device`, `get_trace`, `clear_trace`, `get_ble_traffic`, `get_outputs`, `stop_all`.
 `get_trace` / `get_ble_traffic` are cursor based: pass `nextCursor` of the last answer as `since`.
 
+## Versioning
+`serverVersion` (`initialize` -> `serverInfo.version`, `app_info` -> `mcp.serverVersion`) is the manually maintained version of the
+tool interface; the single place is `Protocol/McpServerVersion.cs`. It is not a build stamp (the app version stays the same for every rebuild).
+* MAJOR: breaking change of a tool (tool or argument removed/renamed, changed meaning).
+* MINOR: new tool, argument or result field.
+* PATCH: behaviour fix without interface change.
+
+Every change to MCP tools (any mcp* block) bumps the version in the same commit.
+
 ## What is captured
 * Trace: `ILogger` output, `Helpers/Log` messages (any build, via the log sink), `Trace`/`Debug` output (DEBUG builds), device events, unhandled exceptions, MCP audit lines.
 * BLE: everything that passes `IBluetoothLEService` (GATT write/read/notify, advertiser telegrams, connect/disconnect, throttled scan results).

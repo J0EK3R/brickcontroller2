@@ -55,6 +55,7 @@ public class McpToolTests
         json["bluetoothOn"]!.GetValue<bool>().Should().BeTrue();
         json["deviceCount"]!.GetValue<int>().Should().Be(1);
         json["mcp"]!["allowControl"]!.GetValue<bool>().Should().BeFalse();
+        json["mcp"]!["serverVersion"]!.GetValue<string>().Should().Be(McpServerVersion.Current);
         json["buffers"]!["trace"]!["count"]!.GetValue<int>().Should().Be(1);
         json["buffers"]!["ble"]!["capacity"]!.GetValue<int>().Should().Be(100);
     }
