@@ -19,7 +19,7 @@ the default level is *Warning*, *Off* disables it. Mobile systems drop the conne
 | Topic | Payload | QoS | Retain |
 |---|---|---|---|
 | `P/status` | `online` / `offline` (Last Will = `offline`) | 1 | yes |
-| `P/info` | JSON: app, version, platform, clientId, started, features | 1 | yes |
+| `P/info` | JSON: app, version, platform, clientId, started, features (`log`, `values`, `control`, `discovery`) | 1 | yes |
 | `P/devices` | JSON: `{"devices":[{"tid","id","name","type"}]}` | 1 | yes |
 | `P/device/<tid>/state` | `Disconnected` / `Connecting` / `Discovering` / `Connected` / `Disconnecting` | 1 | yes |
 | `P/device/<tid>/battery` | number as reported (V or %, unit in `info`); empty = unknown (clears) | 1 | yes |
@@ -34,6 +34,36 @@ retained topics of the old one once: `devices`, `info` and `device/<tid>/{state,
 `status` of the old prefix is set to `offline`. This also works after an app restart or when the broker was unreachable at the change;
 switching back to an old prefix never deletes the topics in use. A changed **broker address** cannot be cleaned up (the old broker is not
 contacted). Another instance that still uses the old prefix may lose its retained topics until its next snapshot.
+
+## Home Assistant (discovery)
+Task 125. With the row **MQTT Home Assistant discovery** (default **on**, as soon as MQTT is on) the app and every BC2 device appear in Home Assistant
+as devices with entities, without any YAML. Needs **Home Assistant 2024.11 or newer** (MQTT *device-based* discovery: one config message per device,
+topic `<dp>/device/<node>/config`, QoS 1, retained; `dp` = row **MQTT discovery prefix**, default `homeassistant`, an empty text restores it).
+Both rows restart the connection. Existing topics and payloads are unchanged; only `P/info` gets `features.discovery`.
+Discovery only adds retained config topics under `dp` and subscribes to `dp/status`; nothing that moves a motor.
+
+| Device (node id) | Entity | Source |
+|---|---|---|
+| App (`bc2_<8 hex>`, a stable instance id: a changed client id or topic prefix keeps the entities) | `online` binary sensor | `P/status`, no availability (stays usable while the app is offline) |
+| | `version`, `devices` sensors (diagnostic) | `P/info`, `P/devices` |
+| | buttons **Stop all**, **Refresh** | `P/cmd/stop_all`, `P/cmd/refresh`; only while **MQTT allow control** is on |
+| BC2 device (`<instance>_<tid>`, linked to the app device) | `connected` binary sensor, `state` enum sensor (diagnostic) | `P/device/<tid>/state` |
+| | `battery` sensor (`V` -> voltage, `%` -> battery) | `P/device/<tid>/battery`; only for device types with a battery |
+| | `Channel 1..n` sensors, **disabled by default** in HA (enable them in the entity settings; up to 10 values per second load the recorder) | `P/device/<tid>/channel/<n>`; only while **MQTT publish values** is on |
+
+* Availability of every entity except `online` follows `P/status` (the Last Will turns them *unavailable*).
+* When the HA integration (re)starts it publishes `<dp>/status` = `online` (not retained). The app then publishes all configs again (at most once per 2 s);
+  retained messages and `offline` are ignored.
+* **What is removed (empty retained config):** a BC2 device that is removed from the app, everything when discovery is switched off, all nodes of the old
+  prefix when the discovery prefix is changed, and nodes whose component set changed (control / values switched; cleared first, then published again, so HA drops
+  the old entities). The nodes that were published are stored in the app preferences. Nothing can be cleared while MQTT is off or the broker is unreachable;
+  the next connect does it. A changed **topic prefix** republishes the configs with the new topics under the same unique ids (HA updates the entities in place).
+* **No motor control from HA.** HA cannot send the heartbeat (`input/1/alive`) that held inputs need, so the only controls are the two buttons, which need no
+  heartbeat. A user script that publishes `input/1/...` is the user's responsibility (see [A held input must be repeated](#a-held-input-must-be-repeated-watchdog)).
+* ACL: the app user may additionally read `homeassistant/status` and write `homeassistant/#` (use your `dp`).
+* Manual test steps: enable discovery, connect, open HA -> Settings -> Devices & services -> MQTT: the app device and one device per BC2 device are listed;
+  stop the app hard: entities turn unavailable, the app's *online* sensor turns off; remove a device in the app: it disappears from HA; press *Refresh*.
+  (Not testable without a real HA; implementation follows the HA MQTT discovery docs, abbreviations `dev`, `o`, `cmps`, `p`; full option names inside the components.)
 
 ## Channel values (stage 2)
 Block `featureblock/mqtt-values` (module `MqttValuesModule`, needs the core hook `PR/vicocz/output-observer`: it does not build alone,
@@ -73,6 +103,10 @@ user controller
 topic write  P/input/#
 topic write  P/cmd/+
 topic read   P/status
+# Home Assistant discovery (dp = discovery prefix): the app publishes the configs and listens for the HA birth message
+user bc2app
+topic write  dp/#
+topic read   dp/status
 ```
 
 | Topic | Payload | Direction / QoS |
@@ -155,7 +189,7 @@ Use "add for specific controller" to store `MQTT 1`. The tester page shows the c
    device topics. Kill the app hard (Task Manager) to see the Last Will `offline`.
 
 **B. Home Assistant**: Settings -> Apps -> App-Store -> install "Mosquitto broker" -> Start; create an HA user (Settings -> People -> Users) as MQTT login;
-Settings -> Devices & services -> add the MQTT integration. BC2 broker = HA IP, port 1883, that user. Topics: MQTT integration -> Configure -> "Listen to a topic" `bc2/#`.
+Settings -> Devices & services -> add the MQTT integration. BC2 broker = HA IP, port 1883, that user. With discovery on (default) the app and its devices show up under Settings -> Devices & services -> MQTT; see [Home Assistant](#home-assistant-discovery). Raw topics: MQTT integration -> Configure -> "Listen to a topic" `bc2/#`.
 
 **C. Docker (any host)**: put the three config lines of A (and a `passwd` file) into a volume `mosq`, then
 `docker run -d -p 1883:1883 -v mosq:/mosquitto/config eclipse-mosquitto`.

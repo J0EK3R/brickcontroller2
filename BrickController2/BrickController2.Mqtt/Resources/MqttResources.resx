@@ -13,6 +13,8 @@
   <data name="MQTT topic prefix" xml:space="preserve"><value>MQTT topic prefix</value></data>
   <data name="MQTT TLS" xml:space="preserve"><value>MQTT TLS</value></data>
   <data name="MQTT publish values" xml:space="preserve"><value>MQTT publish values</value></data>
+  <data name="MQTT Home Assistant discovery" xml:space="preserve"><value>MQTT Home Assistant discovery</value></data>
+  <data name="MQTT discovery prefix" xml:space="preserve"><value>MQTT discovery prefix</value></data>
   <data name="MQTT log level" xml:space="preserve"><value>MQTT log level</value></data>
   <data name="Off" xml:space="preserve"><value>Off</value></data>
   <data name="On" xml:space="preserve"><value>On</value></data>

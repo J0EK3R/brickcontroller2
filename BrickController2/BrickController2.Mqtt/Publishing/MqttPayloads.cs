@@ -69,7 +69,7 @@ public static class MqttPayloads
     /// <param name="clientId">MQTT client id.</param>
     /// <param name="started">Start time of the MQTT session.</param>
     /// <param name="logEnabled">Whether log lines are published.</param>
-    /// <param name="flags">Feature flags of other blocks by name; <c>values</c> and <c>control</c> override their default false.</param>
+    /// <param name="flags">Feature flags of other blocks by name; <c>values</c>, <c>control</c> and <c>discovery</c> override their default false.</param>
     public static string AppInfo(
         string version,
         string platform,
@@ -89,6 +89,7 @@ public static class MqttPayloads
             w.WriteBoolean("log", logEnabled);
             w.WriteBoolean("values", Flag(flags, "values"));
             w.WriteBoolean("control", Flag(flags, "control"));
+            w.WriteBoolean("discovery", Flag(flags, "discovery"));
             w.WriteEndObject();
         });
 
