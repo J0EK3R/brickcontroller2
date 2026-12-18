@@ -30,6 +30,7 @@ public sealed class SendRawTool : ControlToolBase
     private readonly BleTrafficBuffer _traffic;
     private readonly ControlAudit _audit;
     private readonly TimeProvider _time;
+    private readonly CalibrationGuard _guard;
     private readonly KeyedRateLimit _calls;
     private readonly KeyedRateLimit _bytes;
 
@@ -44,7 +45,8 @@ public sealed class SendRawTool : ControlToolBase
         OutputLeaseManager leases,
         BleTrafficBuffer traffic,
         ControlAudit audit,
-        TimeProvider time)
+        TimeProvider time,
+        CalibrationGuard guard)
         : base(gate, devices, session)
     {
         _raw = raw;
@@ -52,6 +54,7 @@ public sealed class SendRawTool : ControlToolBase
         _traffic = traffic;
         _audit = audit;
         _time = time;
+        _guard = guard;
         _calls = new KeyedRateLimit(() => new TokenBucket(time, 10, 10));
         _bytes = new KeyedRateLimit(() => new TokenBucket(time, 2048, 2048));
     }
@@ -91,6 +94,11 @@ public sealed class SendRawTool : ControlToolBase
         }
 
         RequireOwnedConnection(device);
+        if (_guard.IsCalibrating(device.Id))
+        {
+            throw ControlErrors.Make(ControlErrors.DeviceBusy, $"Device '{device.Id}' is being calibrated; try again in a moment.");
+        }
+
         var wrapper = _raw.WrapperOf(device);
         var profile = wrapper?.Profile ?? throw ControlErrors.Make(ControlErrors.RawUnsupported, $"Device type {device.DeviceType} has no raw profile.");
         if (!wrapper.CanWriteRaw)
