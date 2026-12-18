@@ -136,7 +136,9 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
         await Wait.UntilAsync(() => expected.All(t => received.Any(m => m.Topic == t)), "retained messages delivered");
 
         received.Single(m => m.Topic == "bc2/it/status").Should().Be(new MqttReceived("bc2/it/status", "online", true));
-        received.Should().OnlyContain(m => m.Retain);
+        // The log topics are live, not retained: the log sinks are process wide, so an error logged by a test that runs in
+        // parallel reaches this client's log feed at any time. Everything else the late subscriber gets is a retained replay.
+        received.Where(m => !m.Topic.StartsWith("bc2/it/log/", StringComparison.Ordinal)).Should().OnlyContain(m => m.Retain);
     }
 
     [Fact]
