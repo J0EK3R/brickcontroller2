@@ -135,6 +135,8 @@ public sealed class MqttClientService : IMqttClientService, IMqttSessionActions,
             var watch = Stopwatch.StartNew();
             if (!_gate.Wait(OfflineTimeout))
             {
+                // A transition holds the gate: do not wait longer, but still release held inputs and the like.
+                StopFeatures();
                 return;
             }
 
