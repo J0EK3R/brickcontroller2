@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="GroupHeader" xml:space="preserve"><value>MCP</value></data>
+  <data name="MCP server" xml:space="preserve"><value>MCP server</value></data>
+  <data name="MCP port" xml:space="preserve"><value>MCP port</value></data>
+  <data name="MCP token" xml:space="preserve"><value>MCP token</value></data>
+  <data name="MCP trace buffer" xml:space="preserve"><value>MCP trace buffer</value></data>
+  <data name="Copy token" xml:space="preserve"><value>Copy token</value></data>
+  <data name="Copy claude command" xml:space="preserve"><value>Copy claude command</value></data>
+  <data name="Regenerate token" xml:space="preserve"><value>Regenerate token</value></data>
+  <data name="Starting..." xml:space="preserve"><value>Starting...</value></data>
+  <data name="Error: {0}" xml:space="preserve"><value>Error: {0}</value></data>
+</root>
