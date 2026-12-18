@@ -68,6 +68,8 @@ public class ControlModuleTests
         builder.RegisterDecorator<OtherDecorator, IBluetoothLEService>();
         builder.RegisterInstance(devices.Object).As<IDeviceManager>();
         builder.RegisterInstance(preferences.Object).As<IPreferencesService>();
+        builder.RegisterInstance(new Mock<BrickController2.UI.Services.Navigation.INavigationService>().Object).As<BrickController2.UI.Services.Navigation.INavigationService>();
+        builder.RegisterInstance(new Mock<BrickController2.CreationManagement.ICreationManager>().Object).As<BrickController2.CreationManagement.ICreationManager>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterInstance(new FakeBackground()).As<IBackgroundService>();
@@ -103,8 +105,8 @@ public class ControlModuleTests
         var names = container.Resolve<McpToolRegistry>().Tools.Select(t => t.Name).ToArray();
 
         names.Should().Equal(
-            "app_info", "calibrate_output", "clear_trace", "connect_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace",
-            "list_devices", "send_raw", "set_device_settings", "set_output", "stop_all");
+            "app_info", "calibrate_output", "clear_trace", "connect_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace", "get_ui_state",
+            "list_devices", "navigate", "send_raw", "set_device_settings", "set_output", "stop_all");
     }
 
     [Fact]
@@ -202,6 +204,7 @@ public class ControlModuleTests
         container.Resolve<IEnumerable<IStartable>>().Should().Contain(s => s is ControlSession);
         container.Resolve<IUiDispatcher>().Should().BeOfType<MarshalingUiDispatcher>();
         container.Resolve<IUiUsageProbe>().Should().BeOfType<MauiUiUsageProbe>();
+        container.Resolve<IUiNavigator>().Should().BeOfType<MauiUiNavigator>();
     }
 
     [Fact]
