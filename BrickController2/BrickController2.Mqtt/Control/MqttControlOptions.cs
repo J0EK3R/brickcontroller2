@@ -26,6 +26,21 @@ public static class MqttControlOptions
     public static readonly TimeSpan RefreshMinInterval = TimeSpan.FromSeconds(2);
 
     /// <summary>
+    /// Selectable values (seconds) of the "MQTT max hold time" setting.
+    /// </summary>
+    public static readonly int[] HoldChoices = [5, 10, 20, 30, 60];
+
+    /// <summary>
+    /// Default of the maximum hold time (seconds).
+    /// </summary>
+    public const int DefaultHoldSeconds = 10;
+
+    /// <summary>
+    /// Shortest watchdog timer delay when a hold deadline is near (a 0.2 s tap is released after about 0.2-0.25 s).
+    /// </summary>
+    public static readonly TimeSpan MinTimerDelay = TimeSpan.FromMilliseconds(20);
+
+    /// <summary>
     /// Id of the single controller; also the topic segment (<c>input/1</c>).
     /// </summary>
     public const int ControllerNumber = 1;
