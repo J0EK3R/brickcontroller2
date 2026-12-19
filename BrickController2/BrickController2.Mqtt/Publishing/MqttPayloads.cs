@@ -2,6 +2,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -70,13 +71,15 @@ public static class MqttPayloads
     /// <param name="started">Start time of the MQTT session.</param>
     /// <param name="logEnabled">Whether log lines are published.</param>
     /// <param name="flags">Feature flags of other blocks by name; <c>values</c>, <c>control</c> and <c>discovery</c> override their default false.</param>
+    /// <param name="holdMaxSeconds">Maximum hold time of the hold input topics (seconds); written as <c>features.holdMaxSeconds</c> only when not null (control on).</param>
     public static string AppInfo(
         string version,
         string platform,
         string clientId,
         DateTimeOffset started,
         bool logEnabled,
-        System.Collections.Generic.IReadOnlyDictionary<string, bool>? flags = null)
+        System.Collections.Generic.IReadOnlyDictionary<string, bool>? flags = null,
+        int? holdMaxSeconds = null)
         => Json(w =>
         {
             w.WriteNumber("payloadVersion", PayloadVersion);
@@ -90,6 +93,11 @@ public static class MqttPayloads
             w.WriteBoolean("values", Flag(flags, "values"));
             w.WriteBoolean("control", Flag(flags, "control"));
             w.WriteBoolean("discovery", Flag(flags, "discovery"));
+            if (holdMaxSeconds is { } hold)
+            {
+                w.WriteNumber("holdMaxSeconds", hold);
+            }
+
             w.WriteEndObject();
         });
 
@@ -191,6 +199,74 @@ public static class MqttPayloads
 
         return char.IsHighSurrogate(text[maxLength - 1]) ? text[..(maxLength - 1)] : text[..maxLength];
     }
+
+    /// <summary>
+    /// Most creations (and, per creation, profiles) listed on the creations topic.
+    /// </summary>
+    public const int MaxCreations = 200;
+
+    /// <summary>
+    /// Most profiles listed per creation.
+    /// </summary>
+    public const int MaxProfiles = 50;
+
+    /// <summary>
+    /// Payload of the creations topic: names of the creations with the names of their profiles (plain text, duplicates as they are).
+    /// </summary>
+    /// <param name="creations">The creations in app order.</param>
+    public static string Creations(System.Collections.Generic.IEnumerable<(string Name, System.Collections.Generic.IReadOnlyList<string> Profiles)> creations)
+        => Json(w =>
+        {
+            w.WriteNumber("payloadVersion", PayloadVersion);
+            w.WriteStartArray("creations");
+            foreach (var (name, profiles) in creations.Take(MaxCreations))
+            {
+                w.WriteStartObject();
+                w.WriteString("name", name);
+                w.WriteStartArray("profiles");
+                foreach (var profile in profiles.Take(MaxProfiles))
+                {
+                    w.WriteStringValue(profile);
+                }
+
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+        });
+
+    /// <summary>
+    /// Payload of the play topic: the played creation and profile with the inputs the profile uses, or <c>active:false</c>.
+    /// </summary>
+    /// <param name="play">What is played; null when no creation is open on a Play page.</param>
+    public static string Play(Play.MqttPlayInfo? play)
+        => Json(w =>
+        {
+            w.WriteNumber("payloadVersion", PayloadVersion);
+            w.WriteBoolean("active", play is not null);
+            if (play is null)
+            {
+                return;
+            }
+
+            w.WriteString("creation", play.Creation);
+            w.WriteString("profile", play.Profile);
+            w.WriteStartArray("axes");
+            foreach (var axis in play.Axes)
+            {
+                w.WriteStringValue(axis);
+            }
+
+            w.WriteEndArray();
+            w.WriteStartArray("buttons");
+            foreach (var button in play.Buttons)
+            {
+                w.WriteStringValue(button);
+            }
+
+            w.WriteEndArray();
+        });
 
     // Writes one JSON object (the callback fills the properties) and returns it as UTF-8 text without BOM.
     private static string Json(Action<Utf8JsonWriter> fill)
