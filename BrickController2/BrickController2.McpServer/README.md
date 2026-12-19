@@ -13,6 +13,10 @@ Plain HTTP with a bearer token: use it on a trusted home network only. *Regenera
 
 ## Tools (stage 1)
 `app_info`, `list_devices`, `get_device`, `get_trace`, `clear_trace`, `get_ble_traffic`, `get_outputs`, `stop_all`.
+`app_info` also returns `appIdentifier` (read-only, no gate): the app's pairing identifier, which advertising receivers latch from the first
+Connect telegram, so `advertise_raw` clients need it. Shape: `{"hex","mouldKing","jieStar","powerBox","caDA"}`, e.g. `"3B60A1"` / `"3B60"` x3 / `"3B60A1"`.
+MouldKing, JieStar and PowerBox use the first 2 bytes, CaDA the first 3 (`AppIdentifierLength` of the device managers); `hex` is the 3 bytes the tool reads.
+Only 3 bytes (the service's minimum) are requested, so reading never writes preferences. The field is `null` if the service cannot be read.
 `get_trace` / `get_ble_traffic` are cursor based: pass `nextCursor` of the last answer as `since`.
 
 ## Versioning
