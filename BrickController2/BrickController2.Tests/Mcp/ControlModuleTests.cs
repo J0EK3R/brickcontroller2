@@ -68,6 +68,7 @@ public class ControlModuleTests
         builder.RegisterDecorator<OtherDecorator, IBluetoothLEService>();
         builder.RegisterInstance(devices.Object).As<IDeviceManager>();
         builder.RegisterInstance(preferences.Object).As<IPreferencesService>();
+        builder.RegisterInstance(new Mock<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>().Object).As<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>();
         builder.RegisterInstance(new Mock<BrickController2.UI.Services.Navigation.INavigationService>().Object).As<BrickController2.UI.Services.Navigation.INavigationService>();
         builder.RegisterInstance(new Mock<BrickController2.CreationManagement.ICreationManager>().Object).As<BrickController2.CreationManagement.ICreationManager>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
