@@ -6,34 +6,13 @@ namespace BrickController2.Protocols;
 public static class BluetoothLowEnergy
 {
     // advertisment data types
-    /// <summary>
-    /// Advertisement data type 0x02: Incomplete list of 16-bit service UUIDs.
-    /// </summary>
-    public const byte ADTYPE_INCOMPLETE_SERVICE_16BIT = 0x02;
-    /// <summary>
-    /// Advertisement data type 0x03: Complete list of 16-bit service UUIDs.
-    /// </summary>
-    public const byte ADTYPE_COMPLETE_SERVICE_16BIT = 0x03;
-    /// <summary>
-    /// Advertisement data type 0x06: Incomplete list of 128-bit service UUIDs.
-    /// </summary>
-    public const byte ADTYPE_INCOMPLETE_SERVICE_128BIT = 0x06;
-    /// <summary>
-    /// Advertisement data type 0x07: Complete list of 128-bit service UUIDs.
-    /// </summary>
-    public const byte ADTYPE_COMPLETE_SERVICE_128BIT = 0x07;
-    /// <summary>
-    /// Advertisement data type 0x08: Shortened local name.
-    /// </summary>
-    public const byte ADTYPE_LOCAL_NAME_SHORT = 0x08;
-    /// <summary>
-    /// Advertisement data type 0x09: Complete local name.
-    /// </summary>
-    public const byte ADTYPE_LOCAL_NAME_COMPLETE = 0x09;
-    /// <summary>
-    /// Advertisement data type 0xFF: Manufacturer specific data.
-    /// </summary>
-    public const byte ADTYPE_MANUFACTURER_SPECIFIC = 0xFF;
+    public const byte ADTYPE_INCOMPLETE_SERVICE_16BIT = 0x02;  // Incomplete list of 16-bit service UUIDs
+    public const byte ADTYPE_COMPLETE_SERVICE_16BIT = 0x03;    // Complete list of 16-bit service UUIDs
+    public const byte ADTYPE_INCOMPLETE_SERVICE_128BIT = 0x06; // Incomplete list of 128-bit service UUIDs
+    public const byte ADTYPE_COMPLETE_SERVICE_128BIT = 0x07;   // Complete list of 128-bit service UUIDs
+    public const byte ADTYPE_LOCAL_NAME_SHORT = 0x08;          // Shortened local name
+    public const byte ADTYPE_LOCAL_NAME_COMPLETE = 0x09;       // Complete local name
+    public const byte ADTYPE_MANUFACTURER_SPECIFIC = 0xFF;     // Manufacturer specific data
 
     public static ushort GetUInt16(this ReadOnlySpan<byte> value, int index = 0)
         => BinaryPrimitives.ReadUInt16LittleEndian(value[index..]);
