@@ -1,7 +1,7 @@
-// Decorator of the BLE service used by the MKH4.0 module.
+// Decorator of the BLE service used by the Control Plus hubs (MKH4.0, MKH6.0).
 //
 // It hands the disconnect and notification callbacks of the platform through the current connection attempt
-// (MKH4ConnectAttempt) before they reach BluetoothDevice. This gives MKH4 an early, platform independent signal
+// (MKControlPlusConnectAttempt) before they reach BluetoothDevice. This gives the hub an early, platform independent signal
 // for a link loss during the connect setup without touching the base class: the callback is the same on Windows,
 // Android and iOS (it is only raised for a connection that was fully established, and the State of the device is
 // "Disconnected" from then on).
@@ -17,18 +17,18 @@ namespace BrickController2.DeviceManagement.MouldKing;
 /// <summary>
 /// Holds the attempt that is currently connecting (or is connected).
 /// </summary>
-internal sealed class MKH4LinkGuard
+internal sealed class MKControlPlusLinkGuard
 {
     /// <summary>
     /// The latest attempt. Volatile because the connect task writes it and the platform callback threads read it
     /// without a lock.
     /// </summary>
-    private volatile MKH4ConnectAttempt? _current;
+    private volatile MKControlPlusConnectAttempt? _current;
 
     /// <summary>
     /// The attempt of the latest connect call, null before the first one.
     /// </summary>
-    public MKH4ConnectAttempt? Current => _current;
+    public MKControlPlusConnectAttempt? Current => _current;
 
     /// <summary>
     /// Starts a new attempt and makes it the current one.
@@ -37,9 +37,9 @@ internal sealed class MKH4LinkGuard
     /// <param name="deadline">Time limit of the attempt or null for none.</param>
     /// <param name="time">Time source of the deadline.</param>
     /// <returns>The new attempt.</returns>
-    public MKH4ConnectAttempt BeginAttempt(CancellationToken callerToken, TimeSpan? deadline, TimeProvider time)
+    public MKControlPlusConnectAttempt BeginAttempt(CancellationToken callerToken, TimeSpan? deadline, TimeProvider time)
     {
-        var attempt = new MKH4ConnectAttempt(callerToken, deadline, time);
+        var attempt = new MKControlPlusConnectAttempt(callerToken, deadline, time);
         _current = attempt;
         return attempt;
     }
@@ -49,13 +49,13 @@ internal sealed class MKH4LinkGuard
     /// </summary>
     /// <param name="attempt">The attempt to check.</param>
     /// <returns>True if no newer attempt was started.</returns>
-    public bool IsCurrent(MKH4ConnectAttempt attempt) => ReferenceEquals(_current, attempt);
+    public bool IsCurrent(MKControlPlusConnectAttempt attempt) => ReferenceEquals(_current, attempt);
 }
 
 /// <summary>
 /// BLE service that wraps every device it returns, everything else is passed through.
 /// </summary>
-internal sealed class MKH4GuardedBleService : IBluetoothLEService
+internal sealed class MKControlPlusGuardedBleService : IBluetoothLEService
 {
     /// <summary>
     /// The platform BLE service that does the real work.
@@ -65,7 +65,7 @@ internal sealed class MKH4GuardedBleService : IBluetoothLEService
     /// <summary>
     /// Provides the current connection attempt to the devices created by this service.
     /// </summary>
-    private readonly MKH4LinkGuard _guard;
+    private readonly MKControlPlusLinkGuard _guard;
 
     /// <summary>
     /// Creates a guarded service together with its own, new link guard (one guard per device).
@@ -77,10 +77,10 @@ internal sealed class MKH4GuardedBleService : IBluetoothLEService
     /// <param name="inner">The platform BLE service to wrap.</param>
     /// <param name="guard">The newly created guard that is shared with the returned service.</param>
     /// <returns>The guarded service.</returns>
-    internal static MKH4GuardedBleService Create(IBluetoothLEService inner, out MKH4LinkGuard guard)
+    internal static MKControlPlusGuardedBleService Create(IBluetoothLEService inner, out MKControlPlusLinkGuard guard)
     {
-        guard = new MKH4LinkGuard();
-        return new MKH4GuardedBleService(inner, guard);
+        guard = new MKControlPlusLinkGuard();
+        return new MKControlPlusGuardedBleService(inner, guard);
     }
 
     /// <summary>
@@ -88,7 +88,7 @@ internal sealed class MKH4GuardedBleService : IBluetoothLEService
     /// </summary>
     /// <param name="inner">The platform BLE service to wrap.</param>
     /// <param name="guard">Holder of the current connection attempt.</param>
-    public MKH4GuardedBleService(IBluetoothLEService inner, MKH4LinkGuard guard)
+    public MKControlPlusGuardedBleService(IBluetoothLEService inner, MKControlPlusLinkGuard guard)
     {
         _inner = inner;
         _guard = guard;
@@ -120,20 +120,20 @@ internal sealed class MKH4GuardedBleService : IBluetoothLEService
     public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice() => _inner.CreateBluetoothLEAdvertiserDevice();
 
     /// <summary>
-    /// Returns the platform device wrapped in a <see cref="MKH4GuardedBleDevice"/>, or null if it is unknown.
+    /// Returns the platform device wrapped in a <see cref="MKControlPlusGuardedBleDevice"/>, or null if it is unknown.
     /// </summary>
     /// <param name="address">Bluetooth address of the device.</param>
     public async Task<IBluetoothLEDevice?> GetKnownDeviceAsync(string address)
     {
         var device = await _inner.GetKnownDeviceAsync(address).ConfigureAwait(false);
-        return device is null ? null : new MKH4GuardedBleDevice(device, _guard);
+        return device is null ? null : new MKControlPlusGuardedBleDevice(device, _guard);
     }
 }
 
 /// <summary>
 /// BLE device that routes its callbacks through the attempt that was current when the connect started.
 /// </summary>
-internal sealed class MKH4GuardedBleDevice : IBluetoothLEDevice
+internal sealed class MKControlPlusGuardedBleDevice : IBluetoothLEDevice
 {
     /// <summary>
     /// The platform device that does the real work.
@@ -143,14 +143,14 @@ internal sealed class MKH4GuardedBleDevice : IBluetoothLEDevice
     /// <summary>
     /// Provides the connection attempt whose callbacks are guarded.
     /// </summary>
-    private readonly MKH4LinkGuard _guard;
+    private readonly MKControlPlusLinkGuard _guard;
 
     /// <summary>
     /// Creates the guarded device.
     /// </summary>
     /// <param name="inner">The platform device to wrap.</param>
     /// <param name="guard">Holder of the current connection attempt.</param>
-    public MKH4GuardedBleDevice(IBluetoothLEDevice inner, MKH4LinkGuard guard)
+    public MKControlPlusGuardedBleDevice(IBluetoothLEDevice inner, MKControlPlusLinkGuard guard)
     {
         _inner = inner;
         _guard = guard;

@@ -963,79 +963,79 @@
   <data name="Input" xml:space="preserve">
     <value>Eingabe</value>
   </data>
-  <data name="MKH4StallProtection" xml:space="preserve">
+  <data name="MKControlPlusStallProtection" xml:space="preserve">
     <value>Blockierschutz</value>
   </data>
-  <data name="MKH4MoveSpeed" xml:space="preserve">
+  <data name="MKControlPlusMoveSpeed" xml:space="preserve">
     <value>Geschwindigkeit bei Positionsfahrten (%)</value>
   </data>
-  <data name="MKH4MotorStrengthEnabled" xml:space="preserve">
+  <data name="MKControlPlusMotorStrengthEnabled" xml:space="preserve">
     <value>Motorstärke setzen</value>
   </data>
-  <data name="MKH4MotorStrength" xml:space="preserve">
+  <data name="MKControlPlusMotorStrength" xml:space="preserve">
     <value>Motorstärke (%)</value>
   </data>
-  <data name="MKH4GroupMotorStrength" xml:space="preserve">
+  <data name="MKControlPlusGroupMotorStrength" xml:space="preserve">
     <value>Motorstärke</value>
   </data>
-  <data name="MKH4GroupLimitA" xml:space="preserve">
+  <data name="MKControlPlusGroupLimitA" xml:space="preserve">
     <value>Port A</value>
   </data>
-  <data name="MKH4MotorTypeA" xml:space="preserve">
+  <data name="MKControlPlusMotorTypeA" xml:space="preserve">
     <value>Motortyp</value>
   </data>
-  <data name="MKH4LimitEnabledA" xml:space="preserve">
+  <data name="MKControlPlusLimitEnabledA" xml:space="preserve">
     <value>Positionslimits aktiv</value>
   </data>
-  <data name="MKH4LimitMaxA" xml:space="preserve">
+  <data name="MKControlPlusLimitMaxA" xml:space="preserve">
     <value>Positives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4LimitMinA" xml:space="preserve">
+  <data name="MKControlPlusLimitMinA" xml:space="preserve">
     <value>Negatives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4GroupLimitB" xml:space="preserve">
+  <data name="MKControlPlusGroupLimitB" xml:space="preserve">
     <value>Port B</value>
   </data>
-  <data name="MKH4MotorTypeB" xml:space="preserve">
+  <data name="MKControlPlusMotorTypeB" xml:space="preserve">
     <value>Motortyp</value>
   </data>
-  <data name="MKH4LimitEnabledB" xml:space="preserve">
+  <data name="MKControlPlusLimitEnabledB" xml:space="preserve">
     <value>Positionslimits aktiv</value>
   </data>
-  <data name="MKH4LimitMaxB" xml:space="preserve">
+  <data name="MKControlPlusLimitMaxB" xml:space="preserve">
     <value>Positives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4LimitMinB" xml:space="preserve">
+  <data name="MKControlPlusLimitMinB" xml:space="preserve">
     <value>Negatives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4GroupLimitC" xml:space="preserve">
+  <data name="MKControlPlusGroupLimitC" xml:space="preserve">
     <value>Port C</value>
   </data>
-  <data name="MKH4MotorTypeC" xml:space="preserve">
+  <data name="MKControlPlusMotorTypeC" xml:space="preserve">
     <value>Motortyp</value>
   </data>
-  <data name="MKH4LimitEnabledC" xml:space="preserve">
+  <data name="MKControlPlusLimitEnabledC" xml:space="preserve">
     <value>Positionslimits aktiv</value>
   </data>
-  <data name="MKH4LimitMaxC" xml:space="preserve">
+  <data name="MKControlPlusLimitMaxC" xml:space="preserve">
     <value>Positives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4LimitMinC" xml:space="preserve">
+  <data name="MKControlPlusLimitMinC" xml:space="preserve">
     <value>Negatives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4GroupLimitD" xml:space="preserve">
+  <data name="MKControlPlusGroupLimitD" xml:space="preserve">
     <value>Port D</value>
   </data>
-  <data name="MKH4MotorTypeD" xml:space="preserve">
+  <data name="MKControlPlusMotorTypeD" xml:space="preserve">
     <value>Motortyp</value>
   </data>
-  <data name="MKH4LimitEnabledD" xml:space="preserve">
+  <data name="MKControlPlusLimitEnabledD" xml:space="preserve">
     <value>Positionslimits aktiv</value>
   </data>
-  <data name="MKH4LimitMaxD" xml:space="preserve">
+  <data name="MKControlPlusLimitMaxD" xml:space="preserve">
     <value>Positives Limit (% einer Umdrehung)</value>
   </data>
-  <data name="MKH4LimitMinD" xml:space="preserve">
+  <data name="MKControlPlusLimitMinD" xml:space="preserve">
     <value>Negatives Limit (% einer Umdrehung)</value>
   </data>
 </root>

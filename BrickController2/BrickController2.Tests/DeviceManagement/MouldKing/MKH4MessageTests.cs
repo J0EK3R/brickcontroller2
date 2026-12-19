@@ -61,7 +61,7 @@ public class MKH4MessageTests
     public void BuildSpeedPayload_AllLimitsDisabled_EqualsPlainZeroFlags()
     {
         // regression: the default flags must give the same bytes as before the settings existed
-        var flags = new string(MKH4Config.LimitDisabledFlag, 4);
+        var flags = new string(MKControlPlusConfig.LimitDisabledFlag, 4);
 
         MKH4.BuildSpeedPayload([0x7FFF, 0, -0x7FFF, 1], flags)
             .Should().Be(MKH4.BuildSpeedPayload([0x7FFF, 0, -0x7FFF, 1], "0000"));
