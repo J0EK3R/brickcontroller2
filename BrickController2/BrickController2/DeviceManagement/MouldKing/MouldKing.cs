@@ -17,6 +17,8 @@ internal class MouldKing : Vendor<MouldKing>
         builder.ContainerBuilder.RegisterDevice<MK_DIY>(DeviceType.MK_DIY);
         // MKH4.0 module with four channels (detected by service UUID or local name, see MouldKingDeviceManager)
         builder.ContainerBuilder.RegisterDevice<MKH4>(DeviceType.MKH4);
+        // MKH6.0 hub with six channels (detected by local name, or by service UUID plus local name)
+        builder.ContainerBuilder.RegisterDevice<MKH6>(DeviceType.MKH6);
 
         // manually added devices
         builder.RegisterDevice<MK3>()

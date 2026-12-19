@@ -1035,16 +1035,46 @@
   <data name="MKControlPlusGroupLimitD" xml:space="preserve">
     <value>Port D</value>
   </data>
+  <data name="MKControlPlusGroupLimitE" xml:space="preserve">
+    <value>Port E</value>
+  </data>
+  <data name="MKControlPlusGroupLimitF" xml:space="preserve">
+    <value>Port F</value>
+  </data>
   <data name="MKControlPlusMotorTypeD" xml:space="preserve">
+    <value>Motor type</value>
+  </data>
+  <data name="MKControlPlusMotorTypeE" xml:space="preserve">
+    <value>Motor type</value>
+  </data>
+  <data name="MKControlPlusMotorTypeF" xml:space="preserve">
     <value>Motor type</value>
   </data>
   <data name="MKControlPlusLimitEnabledD" xml:space="preserve">
     <value>Limit positions</value>
   </data>
+  <data name="MKControlPlusLimitEnabledE" xml:space="preserve">
+    <value>Limit positions</value>
+  </data>
+  <data name="MKControlPlusLimitEnabledF" xml:space="preserve">
+    <value>Limit positions</value>
+  </data>
   <data name="MKControlPlusLimitMaxD" xml:space="preserve">
     <value>Positive limit (% of one turn)</value>
   </data>
+  <data name="MKControlPlusLimitMaxE" xml:space="preserve">
+    <value>Positive limit (% of one turn)</value>
+  </data>
+  <data name="MKControlPlusLimitMaxF" xml:space="preserve">
+    <value>Positive limit (% of one turn)</value>
+  </data>
   <data name="MKControlPlusLimitMinD" xml:space="preserve">
+    <value>Negative limit (% of one turn)</value>
+  </data>
+  <data name="MKControlPlusLimitMinE" xml:space="preserve">
+    <value>Negative limit (% of one turn)</value>
+  </data>
+  <data name="MKControlPlusLimitMinF" xml:space="preserve">
     <value>Negative limit (% of one turn)</value>
   </data>
 </root>
