@@ -1,4 +1,4 @@
-// Profile of the T...W telegram protocol (MouldKing MKH4 hub).
+// Profile of the T...W telegram protocol (MouldKing MKH4 hub with four ports and MKH6 hub with six ports).
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -9,6 +9,8 @@ namespace BrickController2.McpServer.Control.Raw;
 /// Grammar: <c>'T' LL C payload 'W'</c> with <c>LL</c> two upper case hex digits (number of payload characters),
 /// <c>C</c> the command and payload characters in <c>[0-9A-F+-]</c>. Only complete, well-formed messages are accepted,
 /// which is what makes a hidden or fragmented firmware-update command impossible.
+/// The grammar is the same for every hub, only the number of ports differs: the speed message (command 4) carries
+/// 5 characters per port and the position message (command 3) 12 characters per port.
 /// </summary>
 public sealed class TwProfile : IRawProfile
 {
@@ -20,18 +22,34 @@ public sealed class TwProfile : IRawProfile
     // Commands BrickController2 itself sends plus the read commands.
     private const string AllowedCommands = "134689ABCEFb";
     private readonly TimeSpan _staleAfter;
+    private readonly string _deviceTypeName;
+    private readonly int _ports;
 
     /// <summary>
-    /// Creates the profile.
+    /// Creates the profile of the four port MKH4 hub.
     /// </summary>
     /// <param name="staleAfter">Time after which a half written device message counts as abandoned (default 500 ms; tests use a long time).</param>
     public TwProfile(TimeSpan? staleAfter = null)
+        : this("MKH4", 4, staleAfter)
     {
+    }
+
+    /// <summary>
+    /// Creates the profile of a hub with the given number of ports.
+    /// </summary>
+    /// <param name="deviceTypeName">Name of the BrickController2 device type the profile belongs to (e.g. MKH6).</param>
+    /// <param name="ports">Number of motor ports (4 for the MKH4, 6 for the MKH6).</param>
+    /// <param name="staleAfter">Time after which a half written device message counts as abandoned (default 500 ms; tests use a long time).</param>
+    public TwProfile(string deviceTypeName, int ports, TimeSpan? staleAfter = null)
+    {
+        _deviceTypeName = deviceTypeName;
+        _ports = ports;
         _staleAfter = staleAfter ?? TimeSpan.FromMilliseconds(500);
+        StopTelegram = Encoding.ASCII.GetBytes($"T{ports * 5:X2}4{new string('0', ports * 5)}W");
     }
 
     /// <inheritdoc />
-    public string DeviceTypeName => "MKH4";
+    public string DeviceTypeName => _deviceTypeName;
 
     /// <inheritdoc />
     public Guid WriteCharacteristic { get; } = Guid.Parse("0000ae3b-0000-1000-8000-00805f9b34fb");
@@ -40,7 +58,7 @@ public sealed class TwProfile : IRawProfile
     public int PacketSize => 20;
 
     /// <inheritdoc />
-    public byte[] StopTelegram { get; } = Encoding.ASCII.GetBytes("T14400000000000000000000W");
+    public byte[] StopTelegram { get; }
 
     /// <inheritdoc />
     public TelegramFramer CreateFramer(TimeProvider time) => new(time, _staleAfter);
@@ -86,7 +104,7 @@ public sealed class TwProfile : IRawProfile
     }
 
     // Reads and checks the message that starts at position and moves position behind it.
-    private static RawMessage ReadMessage(byte[] data, ref int position)
+    private RawMessage ReadMessage(byte[] data, ref int position)
     {
         if (data[position] != (byte)'T')
         {
@@ -126,14 +144,14 @@ public sealed class TwProfile : IRawProfile
     }
 
     // Speed (4) and position (3) messages have a fixed payload size; the kind decides whether a hold is armed.
-    private static RawKind Classify(char command, byte[] message, int length)
+    private RawKind Classify(char command, byte[] message, int length)
     {
         switch (command)
         {
             case '4':
-                RequireLength(length, 0x14);
-                // Payload: four times flag + 4 hex digits of speed; stopped when every speed field is zero.
-                for (var port = 0; port < 4; port++)
+                RequireLength(length, _ports * 5);
+                // Payload: once per port flag + 4 hex digits of speed; stopped when every speed field is zero.
+                for (var port = 0; port < _ports; port++)
                 {
                     for (var digit = 1; digit < 5; digit++)
                     {
@@ -146,7 +164,7 @@ public sealed class TwProfile : IRawProfile
 
                 return RawKind.Stop;
             case '3':
-                RequireLength(length, 0x30);
+                RequireLength(length, _ports * 12);
                 return RawKind.Drive;
             default:
                 return RawKind.Query;

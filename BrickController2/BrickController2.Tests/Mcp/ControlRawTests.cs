@@ -274,4 +274,66 @@ public class ControlRawTests
         RawProfiles.Find("MKH4").Should().BeOfType<TwProfile>();
         RawProfiles.Find("SBrick").Should().BeNull();
     }
+
+    // ---- six port profile of the MKH6 hub ----
+
+    private const string Mkh6Stop = "T1E4000000000000000000000000000000W";
+    private const string Mkh6Drive = "T1E407FFF0000000000000000000000000W";
+    private static readonly string Mkh6Position = "T483" + new string('0', 72) + "W";
+
+    private static IRawProfile Mkh6 => RawProfiles.Find("MKH6")!;
+
+    [Fact]
+    public void Mkh6Profile_IsFoundAndHasSixPortStopTelegram()
+    {
+        Mkh6.Should().BeOfType<TwProfile>();
+        Encoding.ASCII.GetString(Mkh6.StopTelegram).Should().Be(Mkh6Stop).And.HaveLength(35);
+    }
+
+    [Fact]
+    public void Mkh4Profile_StopTelegramIsUnchanged()
+    {
+        Encoding.ASCII.GetString(_profile.StopTelegram).Should().Be(Stop);
+        _profile.DeviceTypeName.Should().Be("MKH4");
+    }
+
+    [Theory]
+    [InlineData(Mkh6Stop, RawKind.Stop)]
+    [InlineData(Mkh6Drive, RawKind.Drive)]
+    [InlineData("T1E4000000000000000000000000000001W", RawKind.Drive)]
+    [InlineData("T00BW", RawKind.Query)]
+    public void Mkh6Profile_ClassifiesDriveStopAndQuery(string text, RawKind kind)
+    {
+        Mkh6.Validate(Ascii(text)).Single().Kind.Should().Be(kind);
+    }
+
+    [Fact]
+    public void Mkh6Profile_PositionMessageWith72CharactersIsADriveMessage()
+    {
+        Mkh6.Validate(Ascii(Mkh6Position)).Single().Kind.Should().Be(RawKind.Drive);
+    }
+
+    [Fact]
+    public void Mkh6Profile_RejectsTheFourPortMessages()
+    {
+        Assert.Throws<RawPolicyException>(() => Mkh6.Validate(Ascii(Stop))).Code.Should().Be(ControlErrors.MalformedTelegram);
+        Assert.Throws<RawPolicyException>(() => Mkh6.Validate(Ascii(Position))).Code.Should().Be(ControlErrors.MalformedTelegram);
+    }
+
+    [Fact]
+    public void Mkh4Profile_RejectsTheSixPortMessages()
+    {
+        Rejects(Ascii(Mkh6Stop)).Code.Should().Be(ControlErrors.MalformedTelegram);
+        Rejects(Ascii(Mkh6Position)).Code.Should().Be(ControlErrors.MalformedTelegram);
+    }
+
+    [Theory]
+    [InlineData("T00DW")]
+    [InlineData("T0250AW")]
+    [InlineData("T0Aa00W")]
+    [InlineData("T002W")]
+    public void Mkh6Profile_KeepsTheDenylist(string text)
+    {
+        Assert.Throws<RawPolicyException>(() => Mkh6.Validate(Ascii(text))).Code.Should().Be(ControlErrors.DeniedCommand);
+    }
 }
