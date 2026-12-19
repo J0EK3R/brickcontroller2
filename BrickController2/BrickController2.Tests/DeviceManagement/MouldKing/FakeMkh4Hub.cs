@@ -1,4 +1,4 @@
-// A scripted BLE stack for the MKH4.0 module: it answers the T...W requests like the module and can lose the
+// A scripted BLE stack for the MKH4.0 / MKH6.0 hubs: it answers the T...W requests like the module and can lose the
 // link at chosen moments, so connect tests need neither hardware nor timing.
 
 using BrickController2.DeviceManagement;
@@ -217,7 +217,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
     public int DisconnectCalls { get; private set; }
 
     /// <summary>
-    /// Completes with the first speed message (T144...) written on this link.
+    /// Completes with the first speed message (T144... or T1E4...) written on this link.
     /// </summary>
     public Task<string> FirstSpeedMessage => _firstSpeedMessage.Task;
 
@@ -389,7 +389,8 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
             count = ++_writeCount;
         }
 
-        if (message.StartsWith("T144", StringComparison.Ordinal))
+        // speed message of any port count: "T1" + one hex digit of the length + command 4 (T144 for 4 ports, T1E4 for 6)
+        if (message.Length > 3 && message.StartsWith("T1", StringComparison.Ordinal) && message[3] == '4')
         {
             _firstSpeedMessage.TrySetResult(message);
         }
