@@ -53,6 +53,7 @@ public class McpModuleTests
         builder.RegisterDecorator<OtherDecorator, IBluetoothLEService>();
         builder.RegisterInstance(devices.Object).As<IDeviceManager>();
         builder.RegisterInstance(preferences.Object).As<IPreferencesService>();
+        builder.RegisterInstance(new Mock<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>().Object).As<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
