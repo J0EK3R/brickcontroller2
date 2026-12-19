@@ -246,7 +246,7 @@ public class MqttValuesTests
     }
 
     [Fact]
-    public void Publisher_ValueChange_QueuesOneQosZeroMessage_NotRetained()
+    public void Publisher_ValueChange_QueuesOneQosZeroMessage_Retained()
     {
         var device = ConnectedCrane();
         using var f = new Fixture(true, device);
@@ -256,7 +256,7 @@ public class MqttValuesTests
         device.ApplyOutput(0, 0.5f);
 
         var message = f.Take().Should().ContainSingle().Subject;
-        (message.Topic, message.Payload, message.QosLevel, message.Retain).Should().Be((ChannelTopic + "0", "0.5", 0, false));
+        (message.Topic, message.Payload, message.QosLevel, message.Retain).Should().Be((ChannelTopic + "0", "0.5", 0, true));
     }
 
     [Fact]
@@ -318,7 +318,56 @@ public class MqttValuesTests
         f.Publisher.PublishSnapshot();
 
         f.Take().Select(m => (m.Topic, m.Payload, m.QosLevel, m.Retain)).Should().BeEquivalentTo(
-            [(ChannelTopic + "0", "0.5", 0, false), (ChannelTopic + "1", "0", 0, false)]);
+            [(ChannelTopic + "0", "0.5", 0, true), (ChannelTopic + "1", "0", 0, true)]);
+    }
+
+    [Fact]
+    public void Publisher_Snapshot_AddsAZeroForChannelsWithoutAValue()
+    {
+        var device = ConnectedCrane(); // two channels
+        using var f = new Fixture(true, device);
+        f.Publisher.Start();
+        device.ApplyOutput(0, 0.5f);
+        f.Take();
+
+        f.Publisher.PublishSnapshot();
+
+        f.Take().Select(m => (m.Topic, m.Payload, m.Retain)).Should().BeEquivalentTo(
+            [(ChannelTopic + "0", "0.5", true), (ChannelTopic + "1", "0", true)]);
+    }
+
+    [Fact]
+    public void Publisher_DeviceBecomesConnected_PublishesZeroForEveryChannel_ButKeepsAValueAppliedFirst()
+    {
+        var device = Crane();
+        using var f = new Fixture(true, device);
+        f.Publisher.Start();
+
+        device.SetState(DeviceState.Connected);
+
+        f.Take().Select(m => (m.Topic, m.Payload, m.Retain)).Should().BeEquivalentTo(
+            [(ChannelTopic + "0", "0", true), (ChannelTopic + "1", "0", true)]);
+
+        // a value that was already reported is not overwritten by a second state change to connected
+        device.ApplyOutput(0, 0.5f);
+        f.Take();
+        device.SetState(DeviceState.Connected);
+        f.Take().Where(m => m.Payload != "0").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Publisher_DeviceRemoved_ClearsTheRetainedChannelTopics()
+    {
+        var device = ConnectedCrane();
+        using var f = new Fixture(true, device);
+        f.Publisher.Start();
+        device.ApplyOutput(0, 0.5f);
+        f.Take();
+
+        f.Rig.DeviceManager.Devices.Remove(device);
+
+        f.Take().Select(m => (m.Topic, m.Payload, m.QosLevel, m.Retain)).Should().BeEquivalentTo(
+            [(ChannelTopic + "0", "", 1, true), (ChannelTopic + "1", "", 1, true)]);
     }
 
     [Fact]
