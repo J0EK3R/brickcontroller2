@@ -1,9 +1,18 @@
 // Registry of the running playbacks: lets a safety mechanism stop all of them without a reference to the Play page.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using BrickController2.CreationManagement;
 
 namespace BrickController2.BusinessLogic;
+
+/// <summary>
+/// What a running playback plays right now.
+/// </summary>
+/// <param name="Creation">The creation open on the Play page; null if the page did not tell.</param>
+/// <param name="Profile">The active controller profile; null if none is selected.</param>
+public sealed record ActivePlay(Creation? Creation, ControllerProfile? Profile);
 
 /// <summary>
 /// Knows every <see cref="IPlayLogic"/> between its <see cref="IPlayLogic.StartPlay"/> and <see cref="IPlayLogic.StopPlay"/>
@@ -17,6 +26,33 @@ public static class ActivePlayLogics
     private static readonly object _gate = new();
 
     /// <summary>
+    /// Raised after a playback was registered or unregistered and after a playback changed its creation or active
+    /// profile. Raised on the thread that caused the change (normally the UI thread); handlers must not block.
+    /// </summary>
+    public static event Action? Changed;
+
+    /// <summary>
+    /// The creation and profile of every running playback (a snapshot, in registration order).
+    /// </summary>
+    public static IReadOnlyList<ActivePlay> Current
+        => Volatile.Read(ref _active).Select(p => new ActivePlay(p.Creation, p.ActiveProfile)).ToList();
+
+    /// <summary>
+    /// Raises <see cref="Changed"/>. A playback calls it when its creation or active profile changed.
+    /// </summary>
+    public static void NotifyChanged()
+    {
+        try
+        {
+            Changed?.Invoke();
+        }
+        catch (Exception)
+        {
+            // a faulty observer must never break playback
+        }
+    }
+
+    /// <summary>
     /// Adds a playback; it is removed again when the returned object is disposed. Registering twice is allowed.
     /// </summary>
     /// <param name="playLogic">The running playback.</param>
@@ -27,6 +63,8 @@ public static class ActivePlayLogics
         {
             _active = [.. _active, playLogic];
         }
+
+        NotifyChanged();
 
         return new Registration(playLogic);
     }
@@ -69,6 +107,8 @@ public static class ActivePlayLogics
                 list.Remove(playLogic);
                 _active = [.. list];
             }
+
+            NotifyChanged();
         }
     }
 }
