@@ -100,6 +100,21 @@ public static class ControlErrors
     public const string PayloadTooLarge = "payload_too_large";
 
     /// <summary>
+    /// The platform cannot advertise (no advertiser, advertising not supported).
+    /// </summary>
+    public const string AdvertiseUnsupported = "advertise_unsupported";
+
+    /// <summary>
+    /// The advertisement could not be started (Bluetooth off or the platform call failed).
+    /// </summary>
+    public const string AdvertiseFailed = "advertise_failed";
+
+    /// <summary>
+    /// Another advertisement is still running; only one runs at a time.
+    /// </summary>
+    public const string AdvertiseBusy = "advertise_busy";
+
+    /// <summary>
     /// The device is in the middle of one of its own messages.
     /// </summary>
     public const string DeviceBusy = "device_busy";
