@@ -48,7 +48,7 @@ public interface IRawProfile
 /// </summary>
 public static class RawProfiles
 {
-    private static readonly IRawProfile[] All = [new TwProfile()];
+    private static readonly IRawProfile[] All = [new TwProfile(), new TwProfile("MKH6", 6)];
 
     /// <summary>
     /// Finds the profile for a device type name.
