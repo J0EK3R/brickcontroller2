@@ -141,6 +141,15 @@ public abstract class BluetoothDeviceManagerBase : IBluetoothLEDeviceManager
         return false;
     }
 
+    /// <summary>
+    /// Walks through a list of 16-bit service UUIDs (2 bytes each, little endian) of an advertisement
+    /// and returns the first one that identifies a known device.
+    /// </summary>
+    /// <param name="template">Device template filled from the scan result.</param>
+    /// <param name="scanResult">The scan result the data belongs to.</param>
+    /// <param name="serviceData">Raw AD structure payload: a sequence of 16-bit UUIDs.</param>
+    /// <param name="device">The recognized device, or default if none matched.</param>
+    /// <returns>True if a device was recognized.</returns>
     private bool TryGetDeviceByServiceUiid_16BIT(FoundDevice template, ScanResult scanResult, ReadOnlySpan<byte> serviceData, out FoundDevice device)
     {
         // go through all service UUIDs if needed
@@ -158,6 +167,16 @@ public abstract class BluetoothDeviceManagerBase : IBluetoothLEDeviceManager
         device = default;
         return false;
     }
+
+    /// <summary>
+    /// Walks through a list of 128-bit service UUIDs (16 bytes each, little endian) of an advertisement
+    /// and returns the first one that identifies a known device.
+    /// </summary>
+    /// <param name="template">Device template filled from the scan result.</param>
+    /// <param name="scanResult">The scan result the data belongs to.</param>
+    /// <param name="serviceData">Raw AD structure payload: a sequence of 128-bit UUIDs.</param>
+    /// <param name="device">The recognized device, or default if none matched.</param>
+    /// <returns>True if a device was recognized.</returns>
     private bool TryGetDeviceByServiceUiid_128BIT(FoundDevice template, ScanResult scanResult, ReadOnlySpan<byte> serviceData, out FoundDevice device)
     {
         // go through all service UUIDs if needed

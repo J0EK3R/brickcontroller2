@@ -6,13 +6,34 @@ namespace BrickController2.Protocols;
 public static class BluetoothLowEnergy
 {
     // advertisment data types
-    public const byte ADTYPE_INCOMPLETE_SERVICE_16BIT = 0x02;  // Incomplete list of 16-bit service UUIDs
-    public const byte ADTYPE_COMPLETE_SERVICE_16BIT = 0x03;    // Complete list of 16-bit service UUIDs
-    public const byte ADTYPE_INCOMPLETE_SERVICE_128BIT = 0x06; // Incomplete list of 128-bit service UUIDs
-    public const byte ADTYPE_COMPLETE_SERVICE_128BIT = 0x07;   // Complete list of 128-bit service UUIDs
-    public const byte ADTYPE_LOCAL_NAME_SHORT = 0x08;          // Shortened local name
-    public const byte ADTYPE_LOCAL_NAME_COMPLETE = 0x09;       // Complete local name
-    public const byte ADTYPE_MANUFACTURER_SPECIFIC = 0xFF;     // Manufacturer specific data
+    /// <summary>
+    /// Advertisement data type 0x02: Incomplete list of 16-bit service UUIDs.
+    /// </summary>
+    public const byte ADTYPE_INCOMPLETE_SERVICE_16BIT = 0x02;
+    /// <summary>
+    /// Advertisement data type 0x03: Complete list of 16-bit service UUIDs.
+    /// </summary>
+    public const byte ADTYPE_COMPLETE_SERVICE_16BIT = 0x03;
+    /// <summary>
+    /// Advertisement data type 0x06: Incomplete list of 128-bit service UUIDs.
+    /// </summary>
+    public const byte ADTYPE_INCOMPLETE_SERVICE_128BIT = 0x06;
+    /// <summary>
+    /// Advertisement data type 0x07: Complete list of 128-bit service UUIDs.
+    /// </summary>
+    public const byte ADTYPE_COMPLETE_SERVICE_128BIT = 0x07;
+    /// <summary>
+    /// Advertisement data type 0x08: Shortened local name.
+    /// </summary>
+    public const byte ADTYPE_LOCAL_NAME_SHORT = 0x08;
+    /// <summary>
+    /// Advertisement data type 0x09: Complete local name.
+    /// </summary>
+    public const byte ADTYPE_LOCAL_NAME_COMPLETE = 0x09;
+    /// <summary>
+    /// Advertisement data type 0xFF: Manufacturer specific data.
+    /// </summary>
+    public const byte ADTYPE_MANUFACTURER_SPECIFIC = 0xFF;
 
     public static ushort GetUInt16(this ReadOnlySpan<byte> value, int index = 0)
         => BinaryPrimitives.ReadUInt16LittleEndian(value[index..]);
@@ -32,11 +53,23 @@ public static class BluetoothLowEnergy
             data[index + 7], data[index + 6], data[index + 5], data[index + 4], data[index + 3], data[index + 2], data[index + 1], data[index]);
     }
 
+    /// <summary>
+    /// Reads a 16-bit Bluetooth UUID (little endian) and expands it to the full 128-bit GUID
+    /// using the Bluetooth Base UUID.
+    /// </summary>
+    /// <param name="data">Advertisement bytes containing the 16-bit UUID.</param>
+    /// <param name="index">Offset of the UUID inside <paramref name="data"/>.</param>
+    /// <returns>The 128-bit GUID.</returns>
     public static Guid GetGuid_16BIT(this ReadOnlySpan<byte> data, int index = 0)
     {
         return GetGuid(BinaryPrimitives.ReadUInt16LittleEndian(data[(index)..]));
     }
 
+    /// <summary>
+    /// Expands a 16-bit Bluetooth UUID to the full 128-bit GUID using the Bluetooth Base UUID.
+    /// </summary>
+    /// <param name="data">The 16-bit UUID value.</param>
+    /// <returns>The 128-bit GUID.</returns>
     public static Guid GetGuid(ushort data)
     {
         // Bluetooth defines a Base UUID of 0000xxxx-0000-1000-8000-00805F9B34FB.
