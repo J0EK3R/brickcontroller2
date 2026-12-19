@@ -41,13 +41,16 @@ public enum MqttLeaseDecision
 /// A "held" input (button down, axis not zero) is a lease, not a latch: it must be confirmed at least every
 /// <see cref="MqttControlOptions.LeaseTimeout"/>. Leases are tracked per input, so a healthy axis cannot keep a dead one alive.
 /// After a stop every held input is blocked until it delivers a neutral value, so a publisher that keeps streaming a
-/// held value cannot restart the motors. Not thread-safe: the owner serialises access. All time comes from a
+/// held value cannot restart the motors. A hold is the third state of an input: a value that BC2 keeps itself until a
+/// deadline, so the publisher needs no heartbeat (it only sent the value once, for example Home Assistant). A key is a lease or a
+/// hold, never both. Not thread-safe: the owner serialises access. All time comes from a
 /// <see cref="TimeProvider"/> so tests use a fake clock.
 /// </summary>
 public sealed class MqttControlLeases
 {
     private readonly TimeProvider _time;
     private readonly Dictionary<MqttControlKey, long> _leases = [];
+    private readonly Dictionary<MqttControlKey, long> _holds = [];
     private readonly HashSet<MqttControlKey> _blocked = [];
     private long _sessionBeat;
     private bool _sessionArmed;
@@ -64,7 +67,12 @@ public sealed class MqttControlLeases
     /// <summary>
     /// Number of inputs that are held right now.
     /// </summary>
-    public int ActiveCount => _leases.Count;
+    public int ActiveCount => _leases.Count + _holds.Count;
+
+    /// <summary>
+    /// Number of inputs that are held by a hold deadline (not by a lease) right now.
+    /// </summary>
+    public int HoldCount => _holds.Count;
 
     /// <summary>
     /// Number of inputs that wait for a neutral value.
@@ -90,8 +98,9 @@ public sealed class MqttControlLeases
     {
         if (neutral)
         {
-            // a neutral value ends the lease and also frees a blocked input
+            // a neutral value ends the lease or hold and also frees a blocked input
             _leases.Remove(key);
+            _holds.Remove(key);
             _blocked.Remove(key);
             return MqttLeaseDecision.Accept;
         }
@@ -101,13 +110,97 @@ public sealed class MqttControlLeases
             return MqttLeaseDecision.Blocked;
         }
 
-        if (!_leases.ContainsKey(key) && _leases.Count >= MqttControlOptions.MaxLeases)
+        if (!_leases.ContainsKey(key) && !_holds.ContainsKey(key) && ActiveCount >= MqttControlOptions.MaxLeases)
         {
             return MqttLeaseDecision.TooManyKeys;
         }
 
+        // a plain message replaces a hold by a lease (last writer wins)
+        _holds.Remove(key);
         _leases[key] = _time.GetTimestamp();
         return MqttLeaseDecision.Accept;
+    }
+
+    /// <summary>
+    /// Registers a valid hold message of an input: the value stays valid until the deadline without any repetition.
+    /// A new hold replaces an older hold or lease of the input (new deadline, no stacking).
+    /// </summary>
+    /// <param name="key">The input.</param>
+    /// <param name="neutral">Whether the value is neutral; that ends the lease or hold at once (like <see cref="Offer"/>).</param>
+    /// <param name="duration">How long to keep the value (already clamped by the caller).</param>
+    public MqttLeaseDecision OfferHold(MqttControlKey key, bool neutral, TimeSpan duration)
+    {
+        if (neutral)
+        {
+            return Offer(key, neutral: true);
+        }
+
+        if (_blocked.Contains(key))
+        {
+            return MqttLeaseDecision.Blocked;
+        }
+
+        if (!_leases.ContainsKey(key) && !_holds.ContainsKey(key) && ActiveCount >= MqttControlOptions.MaxLeases)
+        {
+            return MqttLeaseDecision.TooManyKeys;
+        }
+
+        _leases.Remove(key);
+        _holds[key] = _time.GetTimestamp() + (long)(duration.TotalSeconds * _time.TimestampFrequency);
+        return MqttLeaseDecision.Accept;
+    }
+
+    /// <summary>
+    /// Removes and returns the holds whose deadline has been reached. The caller raises a neutral value for each of them
+    /// (a normal end, not a stop: other inputs keep running).
+    /// </summary>
+    public IReadOnlyList<MqttControlKey> TakeExpiredHolds()
+    {
+        if (_holds.Count == 0)
+        {
+            return [];
+        }
+
+        var now = _time.GetTimestamp();
+        var expired = new List<MqttControlKey>();
+        foreach (var (key, deadline) in _holds)
+        {
+            if (now >= deadline)
+            {
+                expired.Add(key);
+            }
+        }
+
+        foreach (var key in expired)
+        {
+            _holds.Remove(key);
+        }
+
+        return expired;
+    }
+
+    /// <summary>
+    /// Time until the nearest hold deadline.
+    /// </summary>
+    /// <param name="remaining">Time left (zero when already due).</param>
+    /// <returns>False when no hold exists.</returns>
+    public bool TryGetNextHoldDeadline(out TimeSpan remaining)
+    {
+        remaining = default;
+        if (_holds.Count == 0)
+        {
+            return false;
+        }
+
+        var now = _time.GetTimestamp();
+        var nearest = long.MaxValue;
+        foreach (var deadline in _holds.Values)
+        {
+            nearest = Math.Min(nearest, deadline);
+        }
+
+        remaining = nearest <= now ? TimeSpan.Zero : _time.GetElapsedTime(now, nearest);
+        return true;
     }
 
     /// <summary>
@@ -158,6 +251,7 @@ public sealed class MqttControlLeases
     public IReadOnlyList<MqttControlKey> BlockAndClear()
     {
         var held = new List<MqttControlKey>(_leases.Keys);
+        held.AddRange(_holds.Keys);
         foreach (var key in held)
         {
             if (_blocked.Count < MqttControlOptions.MaxBlocked)
@@ -167,6 +261,7 @@ public sealed class MqttControlLeases
         }
 
         _leases.Clear();
+        _holds.Clear();
         _sessionArmed = false;
         return held;
     }
@@ -177,6 +272,7 @@ public sealed class MqttControlLeases
     public void Reset()
     {
         _leases.Clear();
+        _holds.Clear();
         _blocked.Clear();
         _sessionArmed = false;
     }

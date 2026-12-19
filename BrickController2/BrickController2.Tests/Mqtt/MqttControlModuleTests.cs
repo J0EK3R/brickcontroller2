@@ -33,6 +33,9 @@ public class MqttControlModuleTests
         devices.SetupGet(d => d.Devices).Returns([]);
         builder.RegisterInstance(devices.Object).As<IDeviceManager>();
         builder.RegisterInstance(preferences ?? new MemoryPreferences()).As<IPreferencesService>();
+        var creations = new Mock<BrickController2.CreationManagement.ICreationManager>();
+        creations.SetupGet(c => c.Creations).Returns([]);
+        builder.RegisterInstance(creations.Object).As<BrickController2.CreationManagement.ICreationManager>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterInstance(new Mock<IBackgroundService>().Object).As<IBackgroundService>();
@@ -64,6 +67,30 @@ public class MqttControlModuleTests
     }
 
     [Fact]
+    public void Module_RegistersTheMaxHoldRow_BelowAllowControl_DefaultTenSeconds_AndInfoAnnouncesIt()
+    {
+        using var container = BuildContainer();
+
+        var row = container.Resolve<IEnumerable<ISettingsItem>>().OfType<MqttMaxHoldSettingsItem>().Should().ContainSingle().Subject;
+
+        row.GroupId.Should().Be("MQTT");
+        row.Order.Should().Be(391);
+        row.TitleKey.Should().Be("MQTT max hold time");
+        row.Value.Should().Be("10 s");
+        container.Resolve<IMqttControlSettings>().MaxHoldSeconds = 30;
+        row.Value.Should().Be("30 s");
+    }
+
+    [Fact]
+    public void Module_RegistersThePlaySource_AndTheFeatureThatPublishesIt()
+    {
+        using var container = BuildContainer();
+
+        container.Resolve<BrickController2.Mqtt.Play.IMqttPlayInfoSource>().Should().BeOfType<BrickController2.Mqtt.Play.ActivePlayLogicsPlayInfoSource>();
+        container.Resolve<IEnumerable<IMqttFeature>>().OfType<PlayInfoPublisher>().Should().ContainSingle();
+    }
+
+    [Fact]
     public void Row_Toggle_StoresTheSetting_AndRestartsTheSession()
     {
         var preferences = new MemoryPreferences();
@@ -87,7 +114,7 @@ public class MqttControlModuleTests
 
         var features = container.Resolve<IEnumerable<IMqttFeature>>().ToArray();
 
-        features.Select(f => f.GetType()).Should().Equal(typeof(StatusPublisher), typeof(DevicePublisher), typeof(DiscoveryPublisher), typeof(MqttLogPipeline), typeof(MqttControlFeature));
+        features.Select(f => f.GetType()).Should().Equal(typeof(StatusPublisher), typeof(DevicePublisher), typeof(DiscoveryPublisher), typeof(MqttLogPipeline), typeof(PlayInfoPublisher), typeof(MqttControlFeature));
         var feature = features.Last();
         feature.Should().BeSameAs(container.Resolve<MqttControlFeature>());
         feature.Should().BeAssignableTo<IMqttSubscriber>();

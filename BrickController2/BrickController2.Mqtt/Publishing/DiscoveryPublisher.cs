@@ -4,8 +4,11 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using BrickController2.DeviceManagement;
 using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Control;
+using BrickController2.Mqtt.Play;
 using BrickController2.Mqtt.Settings;
 using BrickController2.UI.Services.Preferences;
 
@@ -32,6 +35,11 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
     private const string PublishedKey = "DiscoveryPublished";
     private static readonly TimeSpan BirthMinInterval = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// Quiet time after the last play change before the play node is updated (published after the <c>P/play</c> topic).
+    /// </summary>
+    public static readonly TimeSpan PlayDebounce = TimeSpan.FromMilliseconds(500);
+
     private readonly IDeviceManager _deviceManager;
     private readonly IMqttOutbox _outbox;
     private readonly MqttTopics _topics;
@@ -41,6 +49,7 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
     private readonly TimeProvider _time;
     private readonly IMqttValuesSettings? _values;
     private readonly IMqttControlSettings? _control;
+    private readonly IMqttPlayInfoSource? _play;
 
     private readonly object _lock = new();
     private readonly Dictionary<string, string> _lastPayloads = [];
@@ -48,6 +57,7 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
     private readonly List<MqttSubscription> _subscriptions = [];
     private string _publishedPrefix = string.Empty;
     private Dictionary<string, string> _published = [];
+    private ITimer? _playDebounce;
     private long? _lastBirth;
     private bool _running;
 
@@ -63,6 +73,7 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
     /// <param name="time">Clock (rate limit of the birth message).</param>
     /// <param name="values">Setting of the channel values; null when that block is not part of the build (no channel sensors).</param>
     /// <param name="control">Setting of the control source; null when that block is not part of the build (no buttons).</param>
+    /// <param name="play">Source of the played creation; null when that block is not part of the build (no play node).</param>
     public DiscoveryPublisher(
         IDeviceManager deviceManager,
         IMqttOutbox outbox,
@@ -72,8 +83,10 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
         IMqttEnvironment environment,
         TimeProvider time,
         IMqttValuesSettings? values = null,
-        IMqttControlSettings? control = null)
+        IMqttControlSettings? control = null,
+        IMqttPlayInfoSource? play = null)
     {
+        _play = play;
         _deviceManager = deviceManager;
         _outbox = outbox;
         _topics = topics;
@@ -118,6 +131,11 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
             }
 
             _deviceManager.Devices.CollectionChanged += OnDevicesChanged;
+            if (_settings.Enabled && _control?.AllowControl == true && _play is not null)
+            {
+                _play.Changed += OnPlayChanged;
+            }
+
             foreach (var device in CurrentDevices())
             {
                 Attach(device);
@@ -132,6 +150,13 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
         {
             _running = false;
             _deviceManager.Devices.CollectionChanged -= OnDevicesChanged;
+            if (_play is not null)
+            {
+                _play.Changed -= OnPlayChanged;
+            }
+
+            _playDebounce?.Dispose();
+            _playDebounce = null;
             foreach (var device in _observed)
             {
                 device.PropertyChanged -= OnDevicePropertyChanged;
@@ -203,6 +228,67 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
     public void OnConnectionLost()
     {
         // nothing to stop: the configs are plain retained data
+    }
+
+    // ---- play node ------------------------------------------------------------------------------------------------------
+
+    // The played profile changed (UI thread): update the play node once the changes stopped for a moment.
+    private void OnPlayChanged()
+    {
+        lock (_lock)
+        {
+            if (!_running)
+            {
+                return;
+            }
+
+            _playDebounce?.Dispose();
+            _playDebounce = _time.CreateTimer(OnPlayDebounceElapsed, null, PlayDebounce, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    // Compares the entities of the played profile with the published play node: nothing when equal, a new node (cleared first, so
+    // Home Assistant drops entities that vanished) when different, removal when nothing is played.
+    private void OnPlayDebounceElapsed(object? state)
+    {
+        lock (_lock)
+        {
+            // another prefix than the published one: the next snapshot cleans up and publishes everything
+            if (!_running || !_settings.Enabled || _publishedPrefix != _settings.Prefix)
+            {
+                return;
+            }
+
+            var context = Context();
+            var node = DiscoveryPayloads.PlayNode(context);
+            _published.TryGetValue(node, out var oldSignature);
+            if (!DiscoveryPayloads.HasPlayNode(context))
+            {
+                if (oldSignature is not null)
+                {
+                    Clear(node);
+                    _published.Remove(node);
+                    SavePublished();
+                }
+
+                return;
+            }
+
+            var signature = DiscoveryPayloads.PlaySignature(context);
+            if (oldSignature == signature)
+            {
+                return;
+            }
+
+            if (oldSignature is not null)
+            {
+                Clear(node);
+            }
+
+            Publish(node, new NodeConfig(DiscoveryPayloads.PlayDevice(context), signature));
+            _published[node] = signature;
+            SavePublished();
+        }
     }
 
     // ---- device observation ---------------------------------------------------------------------------------------------
@@ -290,7 +376,9 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
         _settings.InstanceId,
         _environment.Version,
         _values?.PublishValues ?? false,
-        _control?.AllowControl ?? false);
+        _control?.AllowControl ?? false,
+        _control?.MaxHoldSeconds ?? MqttControlOptions.DefaultHoldSeconds,
+        _control?.AllowControl == true ? _play?.Current : null);
 
     // The configs that should exist now: the app and every observed device.
     private Dictionary<string, NodeConfig> DesiredNodes()
@@ -304,6 +392,11 @@ public sealed class DiscoveryPublisher : IMqttFeature, IMqttSubscriber, IMqttFea
         foreach (var device in _observed)
         {
             nodes[DiscoveryPayloads.DeviceNode(context, device.Id)] = new(DiscoveryPayloads.Device(context, device), signature);
+        }
+
+        if (DiscoveryPayloads.HasPlayNode(context))
+        {
+            nodes[DiscoveryPayloads.PlayNode(context)] = new(DiscoveryPayloads.PlayDevice(context), DiscoveryPayloads.PlaySignature(context));
         }
 
         return nodes;
