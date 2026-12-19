@@ -149,7 +149,7 @@ namespace BrickController2.BusinessLogic
                                 }
 
                                 var outputValue = ProcessButtonEvent(isPressed, controllerAction, device);
-                                device.SetOutput(channel, outputValue);
+                                device.ApplyOutput(channel, outputValue);
                             }
                             else if (gameControllerEvent.Key.EventType == InputDeviceEventType.Axis)
                             {
@@ -170,7 +170,7 @@ namespace BrickController2.BusinessLogic
                                 {
                                     StoreAxisOutputValue(axisValue, controllerAction.DeviceId, controllerAction.Channel, controllerEvent.EventType, controllerEvent.EventCode);
                                     var outputValue = CombineAxisOutputValues(controllerAction.DeviceId, controllerAction.Channel);
-                                    device.SetOutput(channel, outputValue);
+                                    device.ApplyOutput(channel, outputValue);
                                 }
                             }
                         }
