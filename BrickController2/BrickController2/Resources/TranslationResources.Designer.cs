@@ -1580,6 +1580,24 @@ namespace BrickController2.Resources {
                 return ResourceManager.GetString("MKControlPlusGroupLimitD", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Port E.
+        /// </summary>
+        internal static string MKControlPlusGroupLimitE {
+            get {
+                return ResourceManager.GetString("MKControlPlusGroupLimitE", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Port F.
+        /// </summary>
+        internal static string MKControlPlusGroupLimitF {
+            get {
+                return ResourceManager.GetString("MKControlPlusGroupLimitF", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor strength.
@@ -1652,6 +1670,24 @@ namespace BrickController2.Resources {
                 return ResourceManager.GetString("MKControlPlusMotorTypeD", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Motor type.
+        /// </summary>
+        internal static string MKControlPlusMotorTypeE {
+            get {
+                return ResourceManager.GetString("MKControlPlusMotorTypeE", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Motor type.
+        /// </summary>
+        internal static string MKControlPlusMotorTypeF {
+            get {
+                return ResourceManager.GetString("MKControlPlusMotorTypeF", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Limit positions.
@@ -1659,6 +1695,24 @@ namespace BrickController2.Resources {
         internal static string MKControlPlusLimitEnabledD {
             get {
                 return ResourceManager.GetString("MKControlPlusLimitEnabledD", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Limit positions.
+        /// </summary>
+        internal static string MKControlPlusLimitEnabledE {
+            get {
+                return ResourceManager.GetString("MKControlPlusLimitEnabledE", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Limit positions.
+        /// </summary>
+        internal static string MKControlPlusLimitEnabledF {
+            get {
+                return ResourceManager.GetString("MKControlPlusLimitEnabledF", resourceCulture);
             }
         }
         
@@ -1697,6 +1751,24 @@ namespace BrickController2.Resources {
                 return ResourceManager.GetString("MKControlPlusLimitMaxD", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Positive limit (% of one turn).
+        /// </summary>
+        internal static string MKControlPlusLimitMaxE {
+            get {
+                return ResourceManager.GetString("MKControlPlusLimitMaxE", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Positive limit (% of one turn).
+        /// </summary>
+        internal static string MKControlPlusLimitMaxF {
+            get {
+                return ResourceManager.GetString("MKControlPlusLimitMaxF", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Negative limit (% of one turn).
@@ -1731,6 +1803,24 @@ namespace BrickController2.Resources {
         internal static string MKControlPlusLimitMinD {
             get {
                 return ResourceManager.GetString("MKControlPlusLimitMinD", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Negative limit (% of one turn).
+        /// </summary>
+        internal static string MKControlPlusLimitMinE {
+            get {
+                return ResourceManager.GetString("MKControlPlusLimitMinE", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Negative limit (% of one turn).
+        /// </summary>
+        internal static string MKControlPlusLimitMinF {
+            get {
+                return ResourceManager.GetString("MKControlPlusLimitMinF", resourceCulture);
             }
         }
         
