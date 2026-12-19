@@ -40,6 +40,7 @@ public sealed class McpControlModule : Module
         builder.RegisterType<ConnectionRegistry>().AsSelf().SingleInstance();
         builder.RegisterType<OutputLeaseManager>().AsSelf().SingleInstance();
         builder.RegisterType<RawSender>().AsSelf().SingleInstance();
+        builder.RegisterType<RawAdvertiser>().AsSelf().SingleInstance();
         builder.RegisterType<CalibrationGuard>().AsSelf().SingleInstance();
         builder.RegisterType<ControlGate>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceManagerRawProfileLookup>().As<IRawProfileLookup>().SingleInstance();
@@ -64,6 +65,7 @@ public sealed class McpControlModule : Module
         builder.RegisterType<DisconnectDeviceTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<SetOutputTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<SendRawTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<AdvertiseRawTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<SetDeviceSettingsTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<CalibrateOutputTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<GetUiStateTool>().As<IMcpTool>().SingleInstance();
