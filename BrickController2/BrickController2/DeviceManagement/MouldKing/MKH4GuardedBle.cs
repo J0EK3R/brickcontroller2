@@ -68,6 +68,22 @@ internal sealed class MKH4GuardedBleService : IBluetoothLEService
     private readonly MKH4LinkGuard _guard;
 
     /// <summary>
+    /// Creates a guarded service together with its own, new link guard (one guard per device).
+    /// </summary>
+    /// <remarks>
+    /// Usable inside a base constructor call: the guard is returned as an out parameter, so that the device
+    /// can keep the same instance that the service uses.
+    /// </remarks>
+    /// <param name="inner">The platform BLE service to wrap.</param>
+    /// <param name="guard">The newly created guard that is shared with the returned service.</param>
+    /// <returns>The guarded service.</returns>
+    internal static MKH4GuardedBleService Create(IBluetoothLEService inner, out MKH4LinkGuard guard)
+    {
+        guard = new MKH4LinkGuard();
+        return new MKH4GuardedBleService(inner, guard);
+    }
+
+    /// <summary>
     /// Creates the guarded service.
     /// </summary>
     /// <param name="inner">The platform BLE service to wrap.</param>
