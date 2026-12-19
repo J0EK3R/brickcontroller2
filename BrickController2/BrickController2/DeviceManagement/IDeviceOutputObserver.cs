@@ -2,7 +2,8 @@ namespace BrickController2.DeviceManagement
 {
     /// <summary>
     /// Receives the output values that are applied to device channels by the playback of creations
-    /// (controller input, sequences). Register an implementation with <see cref="DeviceOutputObservers.Add"/>.
+    /// (controller input, sequences) and by the manual test controls of the device page and the channel setup page.
+    /// Register an implementation with <see cref="DeviceOutputObservers.Add"/>.
     /// </summary>
     public interface IDeviceOutputObserver
     {
@@ -11,7 +12,7 @@ namespace BrickController2.DeviceManagement
         /// The value is the requested value clamped to [-1, 1], not the value a device may have quantised it to.
         /// </summary>
         /// <remarks>
-        /// Called on whatever thread applied the value (input thread, sequence timer) while an internal per-device lock is held,
+        /// Called on whatever thread applied the value (input thread, sequence timer, UI thread) while an internal per-device lock is held,
         /// which keeps the order of the values of a channel. The implementation must be fast, thread-safe, must not throw
         /// and must not call back into the play logic.
         /// An observer may be called once more shortly after its registration was disposed: the notification list is copied
