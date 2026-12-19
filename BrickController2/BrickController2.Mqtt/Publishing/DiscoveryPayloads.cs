@@ -4,7 +4,10 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Security.Cryptography;
 using BrickController2.DeviceManagement;
+using BrickController2.Mqtt.Control;
+using BrickController2.Mqtt.Play;
 
 namespace BrickController2.Mqtt.Publishing;
 
@@ -16,14 +19,18 @@ namespace BrickController2.Mqtt.Publishing;
 /// <param name="InstanceId">Stable id of this installation, root of every node and unique id.</param>
 /// <param name="AppVersion">App version text.</param>
 /// <param name="PublishValues">True when channel value topics exist (adds the channel sensors).</param>
-/// <param name="AllowControl">True when control is allowed (adds the stop-all and refresh buttons).</param>
+/// <param name="AllowControl">True when control is allowed (adds the stop-all and refresh buttons and the "Active creation" sensor).</param>
+/// <param name="MaxHoldSeconds">Maximum hold time: the duration the number and hold button entities of the play node ask for.</param>
+/// <param name="Play">The played creation and profile; null when nothing is played or control is off (no play node).</param>
 public sealed record DiscoveryContext(
     string DiscoveryPrefix,
     string TopicPrefix,
     string InstanceId,
     string AppVersion,
     bool PublishValues,
-    bool AllowControl);
+    bool AllowControl,
+    int MaxHoldSeconds = MqttControlOptions.DefaultHoldSeconds,
+    MqttPlayInfo? Play = null);
 
 /// <summary>
 /// Creates the discovery config documents (HA "device discovery": topic <c>&lt;dp&gt;/device/&lt;node&gt;/config</c>, needs Home Assistant
@@ -60,6 +67,31 @@ public static class DiscoveryPayloads
     /// <param name="context">The context.</param>
     /// <param name="deviceId">The <c>Device.Id</c>.</param>
     public static string DeviceNode(DiscoveryContext context, string deviceId) => $"{context.InstanceId}_{MqttTopics.ToTopicId(deviceId)}";
+
+    /// <summary>
+    /// Node id of the play device: the entities of the profile that is played right now.
+    /// </summary>
+    /// <param name="context">The context.</param>
+    public static string PlayNode(DiscoveryContext context) => $"{context.InstanceId}_play";
+
+    /// <summary>
+    /// Whether the play node exists: control is on, a creation is played and its profile uses at least one MQTT-capable input.
+    /// </summary>
+    /// <param name="context">The context.</param>
+    public static bool HasPlayNode(DiscoveryContext context)
+        => context.AllowControl && context.Play is { } play && play.Axes.Count + play.Buttons.Count > 0;
+
+    /// <summary>
+    /// Signature of the play node: the component-set signature plus a hash of the duration and the codes, so a node whose
+    /// entities changed is cleared and published again (Home Assistant drops entities that vanished).
+    /// </summary>
+    /// <param name="context">The context.</param>
+    public static string PlaySignature(DiscoveryContext context)
+    {
+        var play = context.Play;
+        var text = $"{context.MaxHoldSeconds}|{string.Join(',', play?.Axes ?? [])}|{string.Join(',', play?.Buttons ?? [])}";
+        return $"{Signature(context)}p{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16]}";
+    }
 
     /// <summary>
     /// Component-set signature of the settings that add or remove components (<c>v1c0</c> = values on, control off).
@@ -122,10 +154,85 @@ public static class DiscoveryPayloads
             {
                 WriteButton(w, context, node, "stop_all", "Stop all", "stop");
                 WriteButton(w, context, node, "refresh", "Refresh", "refresh");
+                WriteActiveCreation(w, context, node);
             }
 
             w.WriteEndObject();
         });
+
+    /// <summary>
+    /// Config of the play device ("Active profile", linked to the app device): per axis a slider and per button a tap and a hold
+    /// button. They only publish to the hold input topics, so they add no inbound topic and no subscription.
+    /// </summary>
+    /// <param name="context">The context; <see cref="DiscoveryContext.Play"/> must not be null.</param>
+    public static string PlayDevice(DiscoveryContext context)
+        => Document(w =>
+        {
+            var node = PlayNode(context);
+            var play = context.Play!;
+            w.WriteStartObject("dev");
+            w.WriteStartArray("ids");
+            w.WriteStringValue(node);
+            w.WriteEndArray();
+            w.WriteString("name", "Active profile");
+            w.WriteString("mf", "BrickController2");
+            w.WriteString("mdl", AppModel);
+            w.WriteString("sw", context.AppVersion);
+            w.WriteString("via_device", AppNode(context));
+            w.WriteEndObject();
+            WriteOrigin(w, context);
+            w.WriteNumber("qos", 1);
+            w.WriteStartObject("cmps");
+
+            foreach (var code in play.Axes)
+            {
+                WriteAxisNumber(w, context, node, code);
+            }
+
+            foreach (var code in play.Buttons)
+            {
+                WriteHoldButton(w, context, node, $"tap_{code}", $"{code} tap", code, "0.2");
+                WriteHoldButton(w, context, node, $"hold_{code}", $"{code} hold {context.MaxHoldSeconds} s", code, context.MaxHoldSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            w.WriteEndObject();
+        });
+
+    // Sensor with the played creation; the profile, axes and buttons are its attributes (same topic).
+    private static void WriteActiveCreation(Utf8JsonWriter w, DiscoveryContext context, string node)
+    {
+        Begin(w, "creation", "sensor", node, "Active creation");
+        WriteAvailability(w, context);
+        w.WriteString("state_topic", $"{context.TopicPrefix}/play");
+        w.WriteString("value_template", "{{ value_json.creation if value_json.active else 'none' }}");
+        w.WriteString("json_attributes_topic", $"{context.TopicPrefix}/play");
+        w.WriteEndObject();
+    }
+
+    // Slider -1..1 that sends a hold of the maximum hold time; 0 ends the hold at once. Optimistic: no state topic exists.
+    private static void WriteAxisNumber(Utf8JsonWriter w, DiscoveryContext context, string node, string code)
+    {
+        Begin(w, $"axis_{code}", "number", node, $"{code} for {context.MaxHoldSeconds} s");
+        WriteAvailability(w, context);
+        w.WriteString("command_topic", $"{context.TopicPrefix}/input/{MqttControlOptions.ControllerNumber}/axis/{code}/hold");
+        w.WriteString("command_template", $"{{\"value\": {{{{ value }}}}, \"seconds\": {context.MaxHoldSeconds}}}");
+        w.WriteNumber("min", -1);
+        w.WriteNumber("max", 1);
+        w.WriteNumber("step", 0.05);
+        w.WriteString("mode", "slider");
+        w.WriteBoolean("optimistic", true);
+        w.WriteEndObject();
+    }
+
+    // Button that publishes a hold of the given duration (seconds as JSON number text) for a profile button.
+    private static void WriteHoldButton(Utf8JsonWriter w, DiscoveryContext context, string node, string key, string name, string code, string seconds)
+    {
+        Begin(w, key, "button", node, name);
+        WriteAvailability(w, context);
+        w.WriteString("command_topic", $"{context.TopicPrefix}/input/{MqttControlOptions.ControllerNumber}/button/{code}/hold");
+        w.WriteString("payload_press", $"{{\"value\":1,\"seconds\":{seconds}}}");
+        w.WriteEndObject();
+    }
 
     /// <summary>
     /// Config of one BC2 device: connected, state, battery (when the device type has one) and the channel sensors
