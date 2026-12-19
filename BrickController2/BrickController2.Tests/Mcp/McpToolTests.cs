@@ -8,6 +8,7 @@ using BrickController2.DeviceManagement;
 using BrickController2.McpServer.Ble;
 using BrickController2.McpServer.Protocol;
 using BrickController2.McpServer.Tools;
+using BrickController2.UI.Services.AppIdentifier;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -21,11 +22,13 @@ public class McpToolTests
     private readonly OutputTracker _outputs = new();
     private readonly Mock<IDeviceManager> _deviceManager = new();
     private readonly ObservableCollection<Device> _devices = [];
+    private readonly Mock<IAppIdentifierService> _appId = new();
 
     public McpToolTests()
     {
         _deviceManager.SetupGet(m => m.Devices).Returns(_devices);
         _deviceManager.Setup(m => m.IsBluetoothOnAsync()).ReturnsAsync(true);
+        _appId.Setup(a => a.GetAppId(It.IsAny<int>())).Returns(new byte[] { 0x3B, 0x60, 0xA1 });
     }
 
     private static ToolArguments Args(string json = "{}") => new(JsonNode.Parse(json)!.AsObject());
@@ -46,7 +49,7 @@ public class McpToolTests
         AddDevice("AA");
         _buffers.Trace.Add(LogLevel.Information, "x", "hello");
 
-        var json = await Run(new AppInfoTool(new FakeEnvironment(), _deviceManager.Object, _buffers.State, _buffers.Trace, _buffers.Ble));
+        var json = await Run(new AppInfoTool(new FakeEnvironment(), _deviceManager.Object, _buffers.State, _buffers.Trace, _buffers.Ble, new Lazy<IAppIdentifierService>(() => _appId.Object)));
 
         json["app"]!.GetValue<string>().Should().Be("BrickController2");
         json["version"]!.GetValue<string>().Should().Be("1.2.3");
@@ -61,11 +64,35 @@ public class McpToolTests
     }
 
     [Fact]
+    public async Task AppInfo_ReportsAppIdentifierPerVendorLength_AndRequestsOnlyThreeBytes()
+    {
+        var json = await Run(new AppInfoTool(new FakeEnvironment(), _deviceManager.Object, _buffers.State, _buffers.Trace, _buffers.Ble, new Lazy<IAppIdentifierService>(() => _appId.Object)));
+
+        var id = json["appIdentifier"]!;
+        id["hex"]!.GetValue<string>().Should().Be("3B60A1");
+        id["mouldKing"]!.GetValue<string>().Should().Be("3B60");
+        id["jieStar"]!.GetValue<string>().Should().Be("3B60");
+        id["powerBox"]!.GetValue<string>().Should().Be("3B60");
+        id["caDA"]!.GetValue<string>().Should().Be("3B60A1");
+        // A longer request would extend and persist the identifier as a side effect.
+        _appId.Verify(a => a.GetAppId(It.Is<int>(n => n != 3)), Times.Never);
+    }
+
+    [Fact]
+    public async Task AppInfo_AppIdentifierUnavailable_ReportsNull()
+    {
+        var json = await Run(new AppInfoTool(new FakeEnvironment(), _deviceManager.Object, _buffers.State, _buffers.Trace, _buffers.Ble, new Lazy<IAppIdentifierService>(() => throw new InvalidOperationException())));
+
+        json["appIdentifier"].Should().BeNull();
+        json["version"]!.GetValue<string>().Should().Be("1.2.3");
+    }
+
+    [Fact]
     public async Task AppInfo_BluetoothQueryFails_ReportsNull()
     {
         _deviceManager.Setup(m => m.IsBluetoothOnAsync()).ThrowsAsync(new InvalidOperationException());
 
-        var json = await Run(new AppInfoTool(new FakeEnvironment(), _deviceManager.Object, _buffers.State, _buffers.Trace, _buffers.Ble));
+        var json = await Run(new AppInfoTool(new FakeEnvironment(), _deviceManager.Object, _buffers.State, _buffers.Trace, _buffers.Ble, new Lazy<IAppIdentifierService>(() => _appId.Object)));
 
         json["bluetoothOn"].Should().BeNull();
     }
