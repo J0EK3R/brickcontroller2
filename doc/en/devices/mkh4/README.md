@@ -54,6 +54,7 @@ Notes:
 
 ## Notes
 
+- The six-port [MKH 6.0](../mkh6/README.md) shares this implementation.
 - Messages longer than 20 characters are split into several writes; the module reassembles them.
 
 ## See also
