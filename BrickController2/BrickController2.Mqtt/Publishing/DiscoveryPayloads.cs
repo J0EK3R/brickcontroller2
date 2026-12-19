@@ -216,15 +216,14 @@ public static class DiscoveryPayloads
         w.WriteEndObject();
     }
 
-    // One channel value sensor (topic channel/<n>, 0-based; the name counts from 1 like the app). Disabled by default so
-    // the recorder load (up to 10 values per second) is the user's choice.
+    // One channel value sensor (topic channel/<n>, 0-based; the name counts from 1 like the app). Enabled by default
+    // (no "enabled_by_default" key, the Home Assistant default is true).
     private static void WriteChannel(Utf8JsonWriter w, DiscoveryContext context, string node, string deviceTopic, int channel)
     {
         Begin(w, $"ch{channel}", "sensor", node, $"Channel {channel + 1}");
         WriteAvailability(w, context);
         w.WriteString("state_topic", $"{deviceTopic}/channel/{channel}");
         w.WriteString("state_class", "measurement");
-        w.WriteBoolean("enabled_by_default", false);
         w.WriteEndObject();
     }
 

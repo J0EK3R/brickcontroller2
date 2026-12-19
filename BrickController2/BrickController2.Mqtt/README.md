@@ -49,7 +49,7 @@ Discovery only adds retained config topics under `dp` and subscribes to `dp/stat
 | | buttons **Stop all**, **Refresh** | `P/cmd/stop_all`, `P/cmd/refresh`; only while **MQTT allow control** is on |
 | BC2 device (`<instance>_<tid>`, linked to the app device) | `connected` binary sensor, `state` enum sensor (diagnostic) | `P/device/<tid>/state` |
 | | `battery` sensor (`V` -> voltage, `%` -> battery) | `P/device/<tid>/battery`; only for device types with a battery |
-| | `Channel 1..n` sensors, **disabled by default** in HA (enable them in the entity settings; up to 10 values per second load the recorder) | `P/device/<tid>/channel/<n>`; only while **MQTT publish values** is on |
+| | `Channel 1..n` sensors, **enabled by default** in HA (up to 10 values per second load the recorder: disable unwanted ones in the entity settings; HA keeps the state of entities already in its registry, so channel entities created earlier as disabled must be enabled once by hand, or remove the device and let it be rediscovered) | `P/device/<tid>/channel/<n>`; only while **MQTT publish values** is on |
 
 * Availability of every entity except `online` follows `P/status` (the Last Will turns them *unavailable*).
 * When the HA integration (re)starts it publishes `<dp>/status` = `online` (not retained). The app then publishes all configs again (at most once per 2 s);
