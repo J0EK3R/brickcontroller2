@@ -1,6 +1,7 @@
 // Tests of the registry of running playbacks (ActivePlayLogics).
 using System;
 using BrickController2.BusinessLogic;
+using BrickController2.CreationManagement;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -72,5 +73,61 @@ public class ActivePlayLogicsTests
         var exception = Record.Exception(ActivePlayLogics.StopAllOutputs);
 
         exception.Should().BeNull();
+    }
+
+    [Fact]
+    public void Current_ListsCreationAndProfileOfRegisteredPlayLogics()
+    {
+        var creation = new Creation { Name = "Crane" };
+        var profile = new ControllerProfile { Name = "Slow" };
+        var playLogic = new Mock<IPlayLogic>();
+        playLogic.SetupGet(p => p.Creation).Returns(creation);
+        playLogic.SetupGet(p => p.ActiveProfile).Returns(profile);
+
+        using (ActivePlayLogics.Register(playLogic.Object))
+        {
+            ActivePlayLogics.Current.Should().ContainSingle()
+                .Which.Should().Be(new ActivePlay(creation, profile));
+        }
+
+        ActivePlayLogics.Current.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Changed_IsRaisedOnRegisterNotifyAndDispose()
+    {
+        var count = 0;
+        void Handler() => count++;
+        ActivePlayLogics.Changed += Handler;
+        try
+        {
+            var registration = ActivePlayLogics.Register(new Mock<IPlayLogic>().Object);
+            ActivePlayLogics.NotifyChanged();
+            registration.Dispose();
+            registration.Dispose(); // idempotent: no further event beyond the one of the first dispose
+
+            count.Should().Be(3);
+        }
+        finally
+        {
+            ActivePlayLogics.Changed -= Handler;
+        }
+    }
+
+    [Fact]
+    public void Changed_FaultyObserverDoesNotBreakRegistration()
+    {
+        static void Faulty() => throw new InvalidOperationException();
+        ActivePlayLogics.Changed += Faulty;
+        try
+        {
+            var exception = Record.Exception(() => ActivePlayLogics.Register(new Mock<IPlayLogic>().Object).Dispose());
+
+            exception.Should().BeNull();
+        }
+        finally
+        {
+            ActivePlayLogics.Changed -= Faulty;
+        }
     }
 }
