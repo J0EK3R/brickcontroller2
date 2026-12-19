@@ -61,6 +61,75 @@ public class ControlRawToolTests : IDisposable
         json["holdMs"].Should().BeNull("only drive telegrams get a hold");
     }
 
+    // A complete 53 character position message (command 3, 48 payload characters).
+    private static readonly string Long = "T303" + new string('0', 48) + "W";
+
+    [Fact]
+    public async Task SendRaw_DefaultPacketSizeIs20AndIsReported()
+    {
+        var (device, ble) = await ReadyAsync();
+
+        var json = await ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Long));
+
+        ble.Snapshot().Should().Equal(Long[..20], Long[20..40], Long[40..]);
+        json["packetSize"]!.GetValue<int>().Should().Be(20);
+        json["chunks"]!.GetValue<int>().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task SendRaw_PacketSize53WritesTheWholeMessageInOneWrite()
+    {
+        var (device, ble) = await ReadyAsync();
+
+        var json = await ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Long, ",\"packetSize\":53"));
+
+        Long.Length.Should().Be(53);
+        ble.Snapshot().Should().Equal(Long);
+        json["packetSize"]!.GetValue<int>().Should().Be(53);
+        json["chunks"]!.GetValue<int>().Should().Be(1);
+        json["sentBytes"]!.GetValue<int>().Should().Be(53);
+    }
+
+    [Fact]
+    public async Task SendRaw_SmallPacketSizeSplitsFurther()
+    {
+        var (device, ble) = await ReadyAsync();
+
+        var json = await ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", "T00EW", ",\"packetSize\":2"));
+
+        ble.Snapshot().Should().Equal("T0", "0E", "W");
+        json["chunks"]!.GetValue<int>().Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("129")]
+    [InlineData("-1")]
+    [InlineData("2.5")]
+    [InlineData("\"20\"")]
+    public async Task SendRaw_PacketSizeOutOfRangeIsRejectedAndNothingIsWritten(string value)
+    {
+        var (device, ble) = await ReadyAsync();
+
+        (await ControlHarness.Fail(_h.SendRaw, Raw(device, "ascii", "T00EW", $",\"packetSize\":{value}"))).Should().Contain("packetSize");
+
+        ble.Snapshot().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SendRaw_AWriteTheLinkRefusesGivesACleanWriteFailedError()
+    {
+        // A write larger than the negotiated ATT MTU is refused by the stack: the tool answers write_failed, no crash.
+        var (device, ble) = await ReadyAsync();
+        ble.OnWrite = (data, _) => Task.FromResult(data.Length <= 20);
+
+        var error = await ControlHarness.Fail(_h.SendRaw, Raw(device, "ascii", Long, ",\"packetSize\":53"));
+
+        error.Should().StartWith("write_failed");
+        ble.Snapshot().Should().BeEmpty();
+        await ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", "T00EW"));
+    }
+
     [Fact]
     public async Task SendRaw_HexAndAsciiAreEquivalent()
     {
