@@ -38,6 +38,16 @@ public sealed class MqttTopics
     public string Devices => $"{_prefix}/devices";
 
     /// <summary>
+    /// Topic of the list of creations with their profiles (JSON, only while control is allowed).
+    /// </summary>
+    public string Creations => $"{_prefix}/creations";
+
+    /// <summary>
+    /// Topic of the currently played creation and profile (JSON, only while control is allowed).
+    /// </summary>
+    public string Play => $"{_prefix}/play";
+
+    /// <summary>
     /// Sets the prefix (normalized: trailing slashes removed).
     /// </summary>
     /// <param name="prefix">A prefix that passed <see cref="IsValidPrefix"/>.</param>
