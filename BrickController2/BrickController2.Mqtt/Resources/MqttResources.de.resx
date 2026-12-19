@@ -29,4 +29,6 @@
   <data name="Reconnecting... ({0})" xml:space="preserve"><value>Verbinde erneut... ({0})</value></data>
   <data name="Error: {0}" xml:space="preserve"><value>Fehler: {0}</value></data>
   <data name="MQTT allow control ⚠" xml:space="preserve"><value>MQTT Steuerung erlauben ⚠</value></data>
+  <data name="MQTT max hold time" xml:space="preserve"><value>MQTT maximale Haltezeit</value></data>
+  <data name="{0} s" xml:space="preserve"><value>{0} s</value></data>
 </root>

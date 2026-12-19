@@ -48,7 +48,7 @@ public class MqttDiscoveryPayloadsTests
     }
 
     [Fact]
-    public void AppConfig_HasDeviceOriginAndTheFiveComponents()
+    public void AppConfig_HasDeviceOriginAndTheSixComponents()
     {
         var json = DiscoveryPayloads.App(Context());
         var root = JsonDocument.Parse(json).RootElement;
@@ -56,7 +56,7 @@ public class MqttDiscoveryPayloadsTests
         root.GetProperty("dev").GetProperty("ids")[0].GetString().Should().Be("bc2_abcd1234");
         root.GetProperty("dev").GetProperty("name").GetString().Should().Be("pc-1");
         root.GetProperty("o").GetProperty("name").GetString().Should().Be("BrickController2");
-        root.GetProperty("cmps").EnumerateObject().Select(p => p.Name).Should().Equal("online", "version", "devices", "stop_all", "refresh");
+        root.GetProperty("cmps").EnumerateObject().Select(p => p.Name).Should().Equal("online", "version", "devices", "stop_all", "refresh", "creation");
         var components = Components(json);
         components.GetProperty("online").TryGetProperty("availability_topic", out _).Should().BeFalse("the online sensor must work while the app is offline");
         components.GetProperty("online").GetProperty("state_topic").GetString().Should().Be("bc2/pc-1/status");
