@@ -286,47 +286,25 @@ internal class MKH4 : BluetoothDevice
     private Task? _keepAliveTask;
 
     /// <summary>
-    /// Creates the device with the system clock. Used by the device factory.
+    /// Creates the device. This is the only constructor, so that Autofac and the tests use the same path.
     /// </summary>
-    /// <param name="name">Display name of the device.</param>
-    /// <param name="address">Bluetooth address.</param>
-    /// <param name="settings">Stored device settings.</param>
-    /// <param name="deviceRepository">Repository that persists the settings.</param>
-    /// <param name="bleService">Platform BLE service.</param>
-    public MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService)
-        : this(name, address, settings, deviceRepository, bleService, TimeProvider.System, new MKH4LinkGuard())
-    {
-    }
-
-    /// <summary>
-    /// Constructor for tests with their own time source.
-    /// </summary>
-    /// <param name="name">Display name of the device.</param>
-    /// <param name="address">Bluetooth address.</param>
-    /// <param name="settings">Stored device settings.</param>
-    /// <param name="deviceRepository">Repository that persists the settings.</param>
-    /// <param name="bleService">Platform BLE service.</param>
-    /// <param name="time">Time source for all waiting.</param>
-    internal MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider time)
-        : this(name, address, settings, deviceRepository, bleService, time, new MKH4LinkGuard())
-    {
-    }
-
-    /// <summary>
-    /// The BLE service is wrapped, so that the platform callbacks pass the connection attempt first.
-    /// </summary>
+    /// <remarks>
+    /// The link guard has to be shared between this device and the guarded BLE service that is handed to the base class.
+    /// The base constructor call is the only place where the service can be created, therefore the guard comes out of
+    /// <see cref="MKH4GuardedBleService.Create"/> as an expression variable (<c>out var linkGuard</c>), which stays in
+    /// scope in the constructor body.
+    /// </remarks>
     /// <param name="name">Display name of the device.</param>
     /// <param name="address">Bluetooth address.</param>
     /// <param name="settings">Stored device settings.</param>
     /// <param name="deviceRepository">Repository that persists the settings.</param>
     /// <param name="bleService">Platform BLE service, wrapped by <see cref="MKH4GuardedBleService"/>.</param>
-    /// <param name="time">Time source for all waiting.</param>
-    /// <param name="linkGuard">Holder of the current connection attempt, shared with the guarded BLE service.</param>
-    private MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider time, MKH4LinkGuard linkGuard)
-        : base(name, address, deviceRepository, new MKH4GuardedBleService(bleService, linkGuard))
+    /// <param name="time">Time source for all waiting, null (not registered in the container) means the system clock.</param>
+    public MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider? time = null)
+        : base(name, address, deviceRepository, MKH4GuardedBleService.Create(bleService, out var linkGuard))
     {
         _linkGuard = linkGuard;
-        _time = time;
+        _time = time ?? TimeProvider.System;
 
         // register the device settings (stored values are taken over) and take the first settings snapshot
         RegisterSettings(settings);
