@@ -702,15 +702,15 @@ public class MKH4ConnectRetryTests
         public GuardRig()
         {
             Link = new FakeMkh4Link(new FakeLinkScript(), new FakeMkh4Hub(_ => new FakeLinkScript()), 0);
-            Guard = new MKH4LinkGuard();
+            Guard = new MKControlPlusLinkGuard();
             Attempt = Guard.BeginAttempt(TestToken, null, TimeProvider.System);
         }
 
         public FakeMkh4Link Link { get; }
 
-        public MKH4LinkGuard Guard { get; }
+        public MKControlPlusLinkGuard Guard { get; }
 
-        public MKH4ConnectAttempt Attempt { get; }
+        public MKControlPlusConnectAttempt Attempt { get; }
 
         public int Disconnects;
 
@@ -721,7 +721,7 @@ public class MKH4ConnectRetryTests
         /// </summary>
         public async Task ConnectAsync()
         {
-            var guarded = new MKH4GuardedBleDevice(Link, Guard);
+            var guarded = new MKControlPlusGuardedBleDevice(Link, Guard);
             await guarded.ConnectAndDiscoverServicesAsync(
                 false,
                 (_, _) => Interlocked.Increment(ref Notifications),
