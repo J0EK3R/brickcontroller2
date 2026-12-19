@@ -301,7 +301,7 @@ public class MqttDevicePublisherTests
 
         var old = take().Where(m => m.Topic.StartsWith("bc2/test/")).ToList();
         old.Where(m => m.Payload == string.Empty).Select(m => m.Topic).Should().BeEquivalentTo(
-            "bc2/test/devices", "bc2/test/info", OldDevicePrefix + "state", OldDevicePrefix + "battery", OldDevicePrefix + "info");
+            "bc2/test/devices", "bc2/test/info", "bc2/test/creations", "bc2/test/play", OldDevicePrefix + "state", OldDevicePrefix + "battery", OldDevicePrefix + "info");
         old.Single(m => m.Topic == "bc2/test/status").Payload.Should().Be("offline");
         old.Should().OnlyContain(m => m.Retain && m.QosLevel == 1);
 
@@ -328,7 +328,7 @@ public class MqttDevicePublisherTests
 
         restarted.PublishSnapshot();
 
-        take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Should().HaveCount(5);
+        take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Should().HaveCount(7);
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public class MqttDevicePublisherTests
 
         var cleared = take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Select(m => m.Topic).ToList();
         cleared.Should().Contain("bc2/test/device/sbrick_112233445566/state").And.Contain(OldDevicePrefix + "state");
-        cleared.Should().HaveCount(2 * 3 + 2).And.OnlyContain(t => t.StartsWith("bc2/test/"));
+        cleared.Should().HaveCount(2 * 3 + 4).And.OnlyContain(t => t.StartsWith("bc2/test/"));
         rig.Preferences.Get("PublishedPrefixes", string.Empty, "Mqtt").Should().Be("bc2/new");
         rig.Preferences.Get("PublishedDevices:bc2/test", string.Empty, "Mqtt").Should().BeEmpty();
     }
