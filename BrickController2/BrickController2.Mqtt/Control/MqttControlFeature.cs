@@ -365,6 +365,8 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
         }
 
         var key = new MqttControlKey(parsed.EventType, parsed.Code);
+        // a hold lasts at most the "max hold time" setting (longer requests are clamped, not rejected); read before the lock
+        var holdFor = parsed.IsHold ? TimeSpan.FromSeconds(Math.Min(parsed.HoldSeconds, _settings.MaxHoldSeconds)) : TimeSpan.Zero;
         var queueFull = false;
         lock (_sync)
         {
@@ -374,7 +376,9 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
             }
 
             // the lease is refreshed at receive time, so a slow UI thread cannot expire it
-            var decision = _leases.Offer(key, neutral: parsed.Value == 0f);
+            var decision = parsed.IsHold
+                ? _leases.OfferHold(key, neutral: parsed.Value == 0f, holdFor)
+                : _leases.Offer(key, neutral: parsed.Value == 0f);
             if (decision != MqttLeaseDecision.Accept)
             {
                 Count(decision == MqttLeaseDecision.Blocked ? MqttControlRejection.Blocked : MqttControlRejection.TooManyKeys);
@@ -390,6 +394,12 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
             // the UI thread cannot keep up (stalled for seconds): do not let the backlog replay later
             StopAll("control queue overflow", unconditional: true);
             return;
+        }
+
+        if (parsed.IsHold && parsed.Value != 0f)
+        {
+            // the new deadline may be earlier than the next regular tick (a short tap)
+            Rearm();
         }
 
         SchedulePump();
@@ -464,6 +474,7 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
         try
         {
             RunPendingStop();
+            ExpireHolds();
             CheckLeases();
             LogDropSummary();
         }
@@ -474,6 +485,41 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
         finally
         {
             Rearm();
+        }
+    }
+
+    // A hold whose deadline passed ends normally: the neutral value goes through the same queue as every input (no stop, the
+    // other inputs keep running; a toggle or sequence button is just released, like a physical release).
+    private void ExpireHolds()
+    {
+        var expiredAny = false;
+        var queueFull = false;
+        lock (_sync)
+        {
+            if (!_active)
+            {
+                return;
+            }
+
+            foreach (var key in _leases.TakeExpiredHolds())
+            {
+                expiredAny = true;
+                _logger.LogDebug("MQTT hold of input {Key} ended", key);
+                if (!_queue.Writer.TryWrite(new ControlSample(key.Type, key.Code, 0f)))
+                {
+                    queueFull = true;
+                    break;
+                }
+            }
+        }
+
+        if (queueFull)
+        {
+            StopAll("control queue overflow", unconditional: true);
+        }
+        else if (expiredAny)
+        {
+            SchedulePump();
         }
     }
 
@@ -503,7 +549,7 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
         }
     }
 
-    // The timer fires once per period; a new one is created after each run (also works with a fake clock).
+    // The timer fires once; a new one is created after each run (also works with a fake clock).
     private void Rearm()
     {
         lock (_sync)
@@ -513,8 +559,15 @@ public sealed class MqttControlFeature : IMqttFeature, IMqttSubscriber, IMqttFea
                 return;
             }
 
+            // normally the regular tick; earlier when a hold deadline is nearer (but never busier than the minimum delay)
+            var due = MqttControlOptions.WatchdogTick;
+            if (_leases.TryGetNextHoldDeadline(out var remaining))
+            {
+                due = TimeSpan.FromTicks(Math.Min(due.Ticks, Math.Max(remaining.Ticks, MqttControlOptions.MinTimerDelay.Ticks)));
+            }
+
             _watchdog?.Dispose();
-            _watchdog = _time.CreateTimer(OnWatchdogTick, null, MqttControlOptions.WatchdogTick, Timeout.InfiniteTimeSpan);
+            _watchdog = _time.CreateTimer(OnWatchdogTick, null, due, Timeout.InfiniteTimeSpan);
         }
     }
 
