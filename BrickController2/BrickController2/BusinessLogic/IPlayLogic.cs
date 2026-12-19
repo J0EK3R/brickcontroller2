@@ -8,6 +8,11 @@ namespace BrickController2.BusinessLogic
     {
         ControllerProfile? ActiveProfile { get; set; }
 
+        /// <summary>
+        /// The creation this playback plays (set by the Play page); only used to tell observers what is played.
+        /// </summary>
+        Creation? Creation { get; set; }
+
         CreationValidationResult ValidateCreation(Creation creation);
         bool ValidateControllerAction(ControllerAction controllerAction);
 
