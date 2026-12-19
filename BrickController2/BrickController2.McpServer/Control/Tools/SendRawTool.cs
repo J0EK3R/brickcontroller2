@@ -22,7 +22,7 @@ namespace BrickController2.McpServer.Control.Tools;
 /// </summary>
 public sealed class SendRawTool : ControlToolBase
 {
-    private static readonly string[] Properties = ["deviceId", "ascii", "hex", "holdMs", "awaitMs"];
+    private static readonly string[] Properties = ["deviceId", "ascii", "hex", "holdMs", "awaitMs", "packetSize"];
     private const int MaxResponses = 16;
 
     private readonly RawSender _raw;
@@ -67,6 +67,7 @@ public sealed class SendRawTool : ControlToolBase
         "Sends a free telegram to a connected device (needs 'allow control' AND 'allow raw send'). Only for protocol probes (reads, short drive checks); use set_output to drive. "
         + "Max 128 bytes and 4 messages per call, 10 calls/s and 2 KB/s per device. Every message must be complete and well-formed; dangerous commands (firmware update, "
         + "configuration/counter writes, session end) are blocked. A drive telegram is followed by an automatic stop telegram after holdMs; this is not an emergency stop. "
+        + "Optional packetSize (1..128, default 20) sets the bytes per BLE write: larger than 20 needs a negotiated ATT MTU, a write that is too large fails with write_failed. "
         + "Currently supported: MouldKing MKH4 (T..W telegrams).";
 
     /// <inheritdoc />
@@ -76,7 +77,8 @@ public sealed class SendRawTool : ControlToolBase
         ("ascii", ControlSchema.Text("Telegram as text, e.g. T00EW. Exactly one of ascii / hex.", 128)),
         ("hex", ControlSchema.Text("Telegram as hex bytes (spaces, colons and 0x allowed), e.g. 54 30 30 45 57.", 512)),
         ("holdMs", ControlSchema.Integer("Only for drive telegrams: the motor stop is sent automatically after this time.", 100, 10000, 1000)),
-        ("awaitMs", ControlSchema.Integer("Collect notifications of the device for this long after sending.", 0, 2000, 0)));
+        ("awaitMs", ControlSchema.Integer("Collect notifications of the device for this long after sending.", 0, 2000, 0)),
+        ("packetSize", ControlSchema.Integer("Bytes per BLE write (default: the device profile's size, 20). Larger than 20 needs a negotiated ATT MTU; a too large write fails with an error.", 1, 128, 20)));
 
     /// <inheritdoc />
     public override async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
@@ -86,6 +88,8 @@ public sealed class SendRawTool : ControlToolBase
         var device = FindDevice(args.GetRequiredString("deviceId"));
         var holdMs = args.GetInt("holdMs", 1000, 100, 10000);
         var awaitMs = args.GetInt("awaitMs", 0, 0, 2000);
+        // Optional: null keeps the packet size of the device profile (20), so the default behaviour is unchanged.
+        int? packetSizeArg = args.Has("packetSize") ? args.GetInt("packetSize", 0, 1, 128) : null;
         var ascii = args.GetString("ascii");
         var hex = args.GetString("hex");
         if ((ascii is null) == (hex is null))
@@ -110,12 +114,12 @@ public sealed class SendRawTool : ControlToolBase
         EnforceRateLimits(device, messages);
 
         var cursor = _traffic.Entries.NextSeq;
-        var (outcome, hold) = await SendExclusiveAsync(device, messages, holdMs, cancellationToken);
+        var (outcome, hold) = await SendExclusiveAsync(device, messages, holdMs, packetSizeArg, cancellationToken);
         _audit.Info($"raw send dev={device.Id} bytes={outcome.Bytes} msgs={string.Join(",", messages.Select(m => m.Command))} hold={(hold is null ? 0 : holdMs)} hex={ShortHex(messages)}");
         ThrowOnFailure(outcome, device);
 
         var responses = await CollectResponsesAsync(device, cursor, awaitMs, cancellationToken);
-        return Describe(device, messages, outcome, holdMs, hold, responses);
+        return Describe(device, messages, outcome, packetSizeArg ?? profile.PacketSize, holdMs, hold, responses);
     }
 
     // Decodes and validates; a rejected telegram is audited and nothing is written.
@@ -145,7 +149,7 @@ public sealed class SendRawTool : ControlToolBase
     // Check, hold and write run under the per-device raw lock, which the raw stop takes as well: a stop that finds the hold
     // is therefore always written after the drive it belongs to, and a drive is never written after a stop was ordered.
     // The hold is armed BEFORE the first byte is written, so a drive that reached the hub always has its hold.
-    private async Task<(RawWriteOutcome Outcome, RawHoldInfo? Hold)> SendExclusiveAsync(Device device, IReadOnlyList<RawMessage> messages, int holdMs, CancellationToken token)
+    private async Task<(RawWriteOutcome Outcome, RawHoldInfo? Hold)> SendExclusiveAsync(Device device, IReadOnlyList<RawMessage> messages, int holdMs, int? packetSize, CancellationToken token)
     {
         using var raw = await _raw.TryLockAsync(device, TimeSpan.FromSeconds(2), token)
             ?? throw ControlErrors.Make(ControlErrors.DeviceBusy, "Another raw operation on this device did not finish; nothing was written.");
@@ -158,7 +162,7 @@ public sealed class SendRawTool : ControlToolBase
 
         var hasDrive = messages.Any(m => m.Kind == RawKind.Drive);
         var hold = hasDrive ? _leases.ArmRawHold(device, holdMs, reason => _ = _raw.SendStopAsync(device, reason)) : _leases.GetRawHold(device.Id);
-        var outcome = await _raw.SendAsync(device, messages, token);
+        var outcome = await _raw.SendAsync(device, messages, token, packetSize);
         if (hasDrive && outcome.Chunks == 0)
         {
             // Nothing reached the hub: no hold needed.
@@ -212,13 +216,14 @@ public sealed class SendRawTool : ControlToolBase
         }).ToArray());
     }
 
-    private JsonObject Describe(Device device, IReadOnlyList<RawMessage> messages, RawWriteOutcome outcome, int holdMs, RawHoldInfo? hold, JsonArray? responses)
+    private JsonObject Describe(Device device, IReadOnlyList<RawMessage> messages, RawWriteOutcome outcome, int packetSize, int holdMs, RawHoldInfo? hold, JsonArray? responses)
     {
         var json = new JsonObject
         {
             ["deviceId"] = device.Id,
             ["sentBytes"] = outcome.Bytes,
             ["chunks"] = outcome.Chunks,
+            ["packetSize"] = packetSize,
             ["messages"] = new JsonArray(messages.Select(m => (JsonNode)new JsonObject
             {
                 ["command"] = m.Command.ToString(),
