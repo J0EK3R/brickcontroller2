@@ -20,6 +20,7 @@ public class BleScanner
     private static readonly IReadOnlySet<byte> AdvertismentDataTypes = new HashSet<byte>(
     [
         BluetoothLEAdvertisementDataTypes.ManufacturerSpecificData,
+        // 16-bit service UUIDs: needed to recognize modules that advertise a short UUID (e.g. MKH4.0)
         BluetoothLEAdvertisementDataTypes.CompleteService16BitUuids,
         BluetoothLEAdvertisementDataTypes.IncompleteService16BitUuids,
         BluetoothLEAdvertisementDataTypes.CompleteService128BitUuids,

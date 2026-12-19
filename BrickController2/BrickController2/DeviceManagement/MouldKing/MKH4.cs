@@ -137,9 +137,19 @@ internal class MKH4 : BluetoothDevice
     /// </summary>
     internal static readonly Guid MOULD_KING_HUB_SCAN_SERVICE_UUID = BluetoothLowEnergy.GetGuid(0xaf30);
 
-    // service AE3A: the actual control service
+    /// <summary>
+    /// GATT service AE3A: the actual control service of the module (contains the characteristics AE3B and AE3C).
+    /// </summary>
     private static readonly Guid MOULD_KING_HUB_SERVICE_AE3A_UUID = BluetoothLowEnergy.GetGuid(0xae3a);
+
+    /// <summary>
+    /// Characteristic AE3B of service AE3A: the commands are written here (write without response).
+    /// </summary>
     private static readonly Guid MOULD_KING_HUB_WRITE_NO_RESPONSE_AE3B_UUID = BluetoothLowEnergy.GetGuid(0xae3b);
+
+    /// <summary>
+    /// Characteristic AE3C of service AE3A: the module sends its answers and notifications here (notify).
+    /// </summary>
     private static readonly Guid MOULD_KING_HUB_NOTIFY_AE3C_UUID = BluetoothLowEnergy.GetGuid(0xae3c);
 
     /// <summary>
@@ -190,6 +200,11 @@ internal class MKH4 : BluetoothDevice
     /// Until then SetOutput is ignored for the channel, otherwise the motor could run to a wrong position.
     /// </summary>
     private readonly bool[] _servoReady;
+
+    /// <summary>
+    /// Guards <see cref="_servoReady"/>, which is read by the output loop and written by the calibration and
+    /// the connect setup. Only the flags are locked, the position arrays are written by one thread at a time.
+    /// </summary>
     private readonly object _servoLock = new object();
 
     /// <summary>
@@ -198,16 +213,46 @@ internal class MKH4 : BluetoothDevice
     /// </summary>
     private readonly SemaphoreSlim _writeLock = new SemaphoreSlim(1, 1);
 
-    // notifications can be split into several packets, so they are collected until the closing 'W'
+    /// <summary>
+    /// Collects the characters of received notifications. A message can be split into several BLE packets,
+    /// so the text is kept until the closing 'W' arrives. Guarded by <see cref="_notificationLock"/>.
+    /// </summary>
     private readonly StringBuilder _notificationBuffer = new StringBuilder();
+
+    /// <summary>
+    /// Guards <see cref="_notificationBuffer"/> (filled by the notification callback, cleared by the connect setup).
+    /// </summary>
     private readonly object _notificationLock = new object();
 
-    // pending requests and last received responses, both keyed by the response command (e.g. "7E")
+    /// <summary>
+    /// Requests that wait for an answer. Key: command of the expected response (two hex digits, e.g. "7E"),
+    /// value: completed with the payload of the response when it arrives. Guarded by <see cref="_responseLock"/>.
+    /// </summary>
     private readonly Dictionary<string, TaskCompletionSource<string>> _pendingRequests = new();
+
+    /// <summary>
+    /// Latest payload received for each response command (key: command, e.g. "7E"; value: payload text without
+    /// command and framing). Lets a caller read the last known value without sending a request.
+    /// Guarded by <see cref="_responseLock"/>.
+    /// </summary>
     private readonly Dictionary<string, string> _lastResponses = new();
+
+    /// <summary>
+    /// Guards <see cref="_pendingRequests"/> and <see cref="_lastResponses"/>: the notification thread completes
+    /// requests and stores responses while request callers register and remove their waiters.
+    /// </summary>
     private readonly object _responseLock = new object();
 
+    /// <summary>
+    /// Characteristic AE3B (write without response) of the module, null while not connected. All commands and the
+    /// ACK bytes are written to it.
+    /// </summary>
     private IGattCharacteristic? _characteristic_AE3B_Write_No_Response;
+
+    /// <summary>
+    /// Characteristic AE3C (notify) of the module, null while not connected. Answers and notifications of the module
+    /// arrive here.
+    /// </summary>
     private IGattCharacteristic? _characteristic_AE3C_Notify;
 
     /// <summary>
@@ -240,6 +285,14 @@ internal class MKH4 : BluetoothDevice
     /// </summary>
     private Task? _keepAliveTask;
 
+    /// <summary>
+    /// Creates the device with the system clock. Used by the device factory.
+    /// </summary>
+    /// <param name="name">Display name of the device.</param>
+    /// <param name="address">Bluetooth address.</param>
+    /// <param name="settings">Stored device settings.</param>
+    /// <param name="deviceRepository">Repository that persists the settings.</param>
+    /// <param name="bleService">Platform BLE service.</param>
     public MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService)
         : this(name, address, settings, deviceRepository, bleService, TimeProvider.System, new MKH4LinkGuard())
     {
@@ -248,6 +301,12 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Constructor for tests with their own time source.
     /// </summary>
+    /// <param name="name">Display name of the device.</param>
+    /// <param name="address">Bluetooth address.</param>
+    /// <param name="settings">Stored device settings.</param>
+    /// <param name="deviceRepository">Repository that persists the settings.</param>
+    /// <param name="bleService">Platform BLE service.</param>
+    /// <param name="time">Time source for all waiting.</param>
     internal MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider time)
         : this(name, address, settings, deviceRepository, bleService, time, new MKH4LinkGuard())
     {
@@ -256,6 +315,13 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// The BLE service is wrapped, so that the platform callbacks pass the connection attempt first.
     /// </summary>
+    /// <param name="name">Display name of the device.</param>
+    /// <param name="address">Bluetooth address.</param>
+    /// <param name="settings">Stored device settings.</param>
+    /// <param name="deviceRepository">Repository that persists the settings.</param>
+    /// <param name="bleService">Platform BLE service, wrapped by <see cref="MKH4GuardedBleService"/>.</param>
+    /// <param name="time">Time source for all waiting.</param>
+    /// <param name="linkGuard">Holder of the current connection attempt, shared with the guarded BLE service.</param>
     private MKH4(string name, string address, IEnumerable<NamedSetting> settings, IDeviceRepository deviceRepository, IBluetoothLEService bleService, TimeProvider time, MKH4LinkGuard linkGuard)
         : base(name, address, deviceRepository, new MKH4GuardedBleService(bleService, linkGuard))
     {
@@ -287,6 +353,7 @@ internal class MKH4 : BluetoothDevice
     /// the <see cref="MKH4MotorType"/> enum (the settings page lists the enum member names). The names are also the keys
     /// of the translations (the limits of channels beyond D need additional translations).
     /// </summary>
+    /// <param name="settings">Stored settings whose values are taken over.</param>
     private void RegisterSettings(IEnumerable<NamedSetting> settings)
     {
         SetSettingValue(MKH4Config.StallProtectionName, settings, MKH4Config.DefaultStallProtection);
@@ -306,10 +373,19 @@ internal class MKH4 : BluetoothDevice
         }
     }
 
+    /// <summary>
+    /// Device type of this class.
+    /// </summary>
     public override DeviceType DeviceType => DeviceType.MKH4;
 
+    /// <summary>
+    /// Number of motor ports of the module (A..D).
+    /// </summary>
     public override int NumberOfChannels => CHANNEL_COUNT;
 
+    /// <summary>
+    /// The first connect never uses the platform auto connect, the module is always connected actively.
+    /// </summary>
     protected override bool AutoConnectOnFirstConnect => false;
 
     // ------------------------------------------------------------------------------------------
@@ -382,6 +458,13 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// The connect loop, only called by <see cref="ConnectAsync"/> while it holds the connect gate.
     /// </summary>
+    /// <param name="reconnect">Passed to the base class.</param>
+    /// <param name="onDeviceDisconnected">Called when an established connection is lost.</param>
+    /// <param name="channelConfigurations">Channel setup of the creation.</param>
+    /// <param name="startOutputProcessing">True to start the output loop after connecting.</param>
+    /// <param name="requestDeviceInformation">True to read the firmware version.</param>
+    /// <param name="token">Cancellation token of the caller.</param>
+    /// <returns>The result of the last attempt.</returns>
     private async Task<DeviceConnectionResult> ConnectWithRetriesAsync(
         bool reconnect,
         Action<Device> onDeviceDisconnected,
@@ -464,6 +547,10 @@ internal class MKH4 : BluetoothDevice
     /// the link at once), attempts are left and there is still time. If the connect itself fails (hub not there,
     /// no services) or the hub does not answer on a working link, it is no use to try again at once.
     /// </summary>
+    /// <param name="attempt">The attempt that just failed.</param>
+    /// <param name="attemptNumber">Number of that attempt, starting at 1.</param>
+    /// <param name="elapsed">Time since the first attempt began.</param>
+    /// <returns>True if another attempt should be made.</returns>
     private static bool ShouldRetry(MKH4ConnectAttempt attempt, int attemptNumber, TimeSpan elapsed)
         => attempt.LinkLost && attemptNumber < CONNECT_MAX_ATTEMPTS && elapsed < CONNECT_RETRY_START_LIMIT;
 
@@ -558,6 +645,8 @@ internal class MKH4 : BluetoothDevice
     /// (e.g. 113 / 180 * 180 = 112.99999), which the truncation would turn into the wrong angle,
     /// so the value is moved to the next float away from zero until the round trip is exact.
     /// </summary>
+    /// <param name="baseAngle">Base angle in whole degrees (-180..180).</param>
+    /// <returns>The slider value -1..1.</returns>
     internal static float BaseAngleToValue(int baseAngle)
     {
         var value = baseAngle / (float)MAX_BASE_ANGLE;
@@ -596,6 +685,8 @@ internal class MKH4 : BluetoothDevice
     /// Calculates the target position of a servo channel from the value (-1..1).
     /// The range is limited by the max servo angle: center +/- max angle (software limit).
     /// </summary>
+    /// <param name="channel">Channel index 0..3.</param>
+    /// <param name="value">Requested value -1..1.</param>
     private void SetServoOutput(int channel, float value)
     {
         // ignore the value as long as the center position is not known
@@ -619,12 +710,15 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// True if the channel is configured as servo (position control with encoder).
     /// </summary>
+    /// <param name="channel">Channel index 0..3.</param>
     private bool IsServoChannel(int channel) => _channelConfigs.Get(channel).OutputType == ChannelOutputType.ServoMotor;
 
     /// <summary>
     /// Max servo angle of the channel in degrees, falls back to the default if none is configured
     /// (same logic as in WirelessProtocolBasedDevice).
     /// </summary>
+    /// <param name="channel">Channel index 0..3.</param>
+    /// <returns>Max servo angle in degrees.</returns>
     private int GetMaxServoAngle(int channel)
     {
         var maxServoAngle = _channelConfigs.Get(channel).MaxServoAngle;
@@ -652,6 +746,9 @@ internal class MKH4 : BluetoothDevice
     /// Known limitation: if the motor type is changed while a servo channel is already centred, its center
     /// position stays in the old units until the next calibration or base angle move.
     /// </summary>
+    /// <param name="channel">Channel index 0..3.</param>
+    /// <param name="angle">Angle in degrees.</param>
+    /// <returns>Position in module counter units.</returns>
     internal int AngleToPosition(int channel, double angle)
         => (int)Math.Round(angle * _config.UnitsPerDegree(channel));
 
@@ -660,6 +757,10 @@ internal class MKH4 : BluetoothDevice
     /// The base angle is relative to the current zero of the (volatile) module counter.
     /// Returns true if the module confirmed that the position was reached.
     /// </summary>
+    /// <param name="channel">Channel index 0..3.</param>
+    /// <param name="baseAngle">Base angle in degrees, relative to the zero of the module counter.</param>
+    /// <param name="timeout">Max time to wait for "position reached".</param>
+    /// <param name="token">Cancellation token.</param>
     private async Task<bool> MoveServoToBaseAngleAsync(int channel, int baseAngle, TimeSpan timeout, CancellationToken token)
     {
         // the center is the base angle relative to the zero of the module counter
@@ -687,6 +788,13 @@ internal class MKH4 : BluetoothDevice
     // BLE services and notifications
     // ------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Looks up service AE3A with its characteristics AE3B (write without response) and AE3C (notify) and subscribes
+    /// to the notifications of AE3C. A subscription that fails on a dead link ends the attempt at once.
+    /// </summary>
+    /// <param name="services">GATT services found on the module.</param>
+    /// <param name="token">Cancellation token of the connect attempt.</param>
+    /// <returns>True if both characteristics exist (and a failed subscription is not a link loss).</returns>
     protected override async Task<bool> ValidateServicesAsync(IEnumerable<IGattService>? services, CancellationToken token)
     {
         // ---- service AE3A: write characteristic (commands) and notify characteristic (responses) ----
@@ -712,6 +820,12 @@ internal class MKH4 : BluetoothDevice
         return _characteristic_AE3B_Write_No_Response != null && _characteristic_AE3C_Notify != null;
     }
 
+    /// <summary>
+    /// Receives the BLE notifications. Only characteristic AE3C is used: its packets are collected until the closing 'W',
+    /// every complete message is handled (see <see cref="HandleMessage"/>) and acknowledged.
+    /// </summary>
+    /// <param name="characteristicGuid">UUID of the characteristic that sent the notification.</param>
+    /// <param name="data">Raw ASCII bytes of one packet; a message can span several packets and a packet several messages.</param>
     protected override void OnCharacteristicChanged(Guid characteristicGuid, byte[] data)
     {
         // only the AE3C notifications use the T...W protocol
@@ -770,6 +884,7 @@ internal class MKH4 : BluetoothDevice
     /// T027300W (position reached), T0A7A1-00336153W (motor position), T027800W (position reset),
     /// T027408W (port is being driven, sent about every 90 ms while a motor runs)
     /// </summary>
+    /// <param name="message">One complete message, 'T' ... 'W'.</param>
     private void HandleMessage(string message)
     {
         // shortest possible message is "T" + 2 digits length + 2 digits command + "W"
@@ -829,6 +944,15 @@ internal class MKH4 : BluetoothDevice
     // connect setup and device info
     // ------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Init sequence after the BLE connect: clears everything left from an earlier connection, waits for the first
+    /// answer of the module, requests version/status, applies the device settings, optionally reads the device
+    /// information and moves servo channels to their base angle. Failures other than a cancel are swallowed on
+    /// purpose, the connection stays usable; a link loss is detected by the final check.
+    /// </summary>
+    /// <param name="requestDeviceInformation">True to read the firmware version into the device info.</param>
+    /// <param name="token">Cancellation token of the connect attempt.</param>
+    /// <returns>False if the module never answered or the link was lost during the setup.</returns>
     protected override async Task<bool> AfterConnectSetupAsync(bool requestDeviceInformation, CancellationToken token)
     {
         try
@@ -904,6 +1028,8 @@ internal class MKH4 : BluetoothDevice
     /// configured value), motor strength (only if enabled), limits of every channel with enabled limits.
     /// Missing answers never abort the setup.
     /// </summary>
+    /// <param name="config">Configuration snapshot to send.</param>
+    /// <param name="token">Cancellation token.</param>
     private async Task ApplyConfigOnConnectAsync(MKH4Config config, CancellationToken token)
     {
         // T01F1W -> T017F1W (stall protection on)
@@ -978,6 +1104,7 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// The device info is read via the T...W protocol.
     /// </summary>
+    /// <param name="token">Cancellation token.</param>
     private async Task ReadDeviceInfo(CancellationToken token)
     {
         // the version info was already requested during the init sequence
@@ -1001,6 +1128,7 @@ internal class MKH4 : BluetoothDevice
     /// The layout is inferred from this single sample: byte 0 = model major (high nibble) and version major (low nibble),
     /// byte 1 = model minor, byte 2 = version minor (high nibble) and version patch (low nibble).
     /// </summary>
+    /// <param name="payload">Six hex digits of the T00EW response.</param>
     private void ApplyVersionInfo(string payload)
     {
         // three bytes = six hex digits are expected
@@ -1024,12 +1152,18 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Message format: 'T' + payload length (2 hex digits) + command (1 hex digit) + payload + 'W'
     /// </summary>
+    /// <param name="command">Command digit.</param>
+    /// <param name="payload">Payload text, its length goes into the header.</param>
+    /// <returns>The complete message.</returns>
     internal static string BuildMessage(char command, string payload = "")
         => $"T{payload.Length:X2}{command}{payload}W";
 
     /// <summary>
     /// Formats the speed of one channel as one flag digit followed by 4 hex digits.
     /// </summary>
+    /// <param name="value">Speed -0x7FFF..0x7FFF, negative values run backwards.</param>
+    /// <param name="flag">Leading flag digit, see MKH4Config.LimitEnabledFlag.</param>
+    /// <returns>Flag digit plus 4 hex digits.</returns>
     internal static string FormatSpeed(int value, char flag)
     {
         // value: -0x7FFF..0x7FFF, the direction bit 0x8000 is set for negative values
@@ -1047,6 +1181,9 @@ internal class MKH4 : BluetoothDevice
     /// target position. The number of channels is the length of the targets array. Channels without a target are idle (speed 0, position 0).
     /// Returns null if no channel has a target.
     /// </summary>
+    /// <param name="targets">Target position per channel in counter units, null for an idle channel.</param>
+    /// <param name="speed">Move speed 0..1.</param>
+    /// <returns>The payload, or null if no channel has a target.</returns>
     internal static string? BuildPositionPayload(int?[] targets, float speed)
     {
         // speed 0..1 scaled to 0..0x7FFF
@@ -1082,6 +1219,9 @@ internal class MKH4 : BluetoothDevice
     /// for each channel one flag digit and 4 hex digits speed. The number of channels is the length of the values array,
     /// the flags array holds the flag digit of each channel (a missing entry means "limits not enabled").
     /// </summary>
+    /// <param name="values">Speed per channel, -0x7FFF..0x7FFF.</param>
+    /// <param name="flags">Flag digit per channel.</param>
+    /// <returns>The payload text.</returns>
     internal static string BuildSpeedPayload(ReadOnlySpan<int> values, ReadOnlySpan<char> flags)
     {
         var payload = new StringBuilder(values.Length * 5);
@@ -1097,18 +1237,22 @@ internal class MKH4 : BluetoothDevice
     /// Builds the speed message (T144) of all channels with the given flag digits.
     /// Takes a span, so it can be called directly with the values returned by the output group.
     /// </summary>
+    /// <param name="values">Speed per channel, -0x7FFF..0x7FFF.</param>
+    /// <param name="flags">Flag digit per channel.</param>
     private static string BuildSpeedMessage(ReadOnlySpan<int> values, ImmutableArray<char> flags)
         => BuildMessage('4', BuildSpeedPayload(values, flags.AsSpan()));
 
     /// <summary>
     /// Builds the stall protection message (T01F1W = on, T01F0W = off).
     /// </summary>
+    /// <param name="enabled">True to switch the stall protection on.</param>
     internal static string BuildStallProtectionMessage(bool enabled) => BuildMessage('F', enabled ? "1" : "0");
 
     /// <summary>
     /// Builds the motor strength message (T02bXXW), XX = strength 0..100 % as 2 hex digits (00..64).
     /// Values outside the range are clamped.
     /// </summary>
+    /// <param name="percent">Motor strength 0..100 percent.</param>
     internal static string BuildMotorStrengthMessage(int percent)
         => BuildMessage('b', Math.Clamp(percent, 0, 100).ToString("X2"));
 
@@ -1126,6 +1270,7 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Formats a limit value as sign and 8 hex digits, small values are sent as +00000000.
     /// </summary>
+    /// <param name="value">Limit in encoder units.</param>
     private static string FormatLimit(int value)
     {
         var magnitude = Math.Abs((long)value);
@@ -1140,6 +1285,7 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Command of the response to a request: 0x7X for request X (the digit is case-sensitive, e.g. 7b for b).
     /// </summary>
+    /// <param name="command">Command digit of the request.</param>
     internal static string GetResponseCommand(char command) => "7" + command;
 
     /// <summary>
@@ -1150,6 +1296,9 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Writes a complete message, split into packets of at most 20 characters.
     /// </summary>
+    /// <param name="message">Complete message text, 'T' ... 'W'.</param>
+    /// <param name="token">Cancels the write (also while waiting for the write lock).</param>
+    /// <returns>True if all packets were written.</returns>
     private async Task<bool> WriteMessageAsync(string message, CancellationToken token)
     {
         var bytes = Encoding.ASCII.GetBytes(message);
@@ -1191,6 +1340,10 @@ internal class MKH4 : BluetoothDevice
     /// Sends a position message and waits for the "position reached" notification (T027300W, command 73).
     /// Returns true if it arrived within the timeout.
     /// </summary>
+    /// <param name="message">Complete position message (T303).</param>
+    /// <param name="timeout">Max time to wait for the "position reached" notification.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>True if the notification arrived within the timeout.</returns>
     private async Task<bool> SendPositionAndWaitAsync(string message, TimeSpan timeout, CancellationToken token)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1228,6 +1381,10 @@ internal class MKH4 : BluetoothDevice
     /// Sends a request and repeats it until the matching response (0x7X for request X) arrives.
     /// Returns the payload of the response or null after too many attempts.
     /// </summary>
+    /// <param name="command">Request command digit.</param>
+    /// <param name="payload">Request payload, may be empty.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>The payload of the response, or null if it never arrived.</returns>
     private Task<string?> RequestAsync(char command, string payload, CancellationToken token)
         => RequestAsync(BuildMessage(command, payload), token);
 
@@ -1236,6 +1393,10 @@ internal class MKH4 : BluetoothDevice
     /// The command digit of the message is at index 3 ('T' + 2 length digits + command).
     /// A write that fails because the link is gone ends a connect setup at once.
     /// </summary>
+    /// <param name="message">Complete request message.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <param name="maxAttempts">How often the request is sent before it is given up.</param>
+    /// <returns>The payload of the response, or null if it never arrived.</returns>
     private async Task<string?> RequestAsync(string message, CancellationToken token, int maxAttempts = REQUEST_MAX_ATTEMPTS)
     {
         // a request X is answered with a message with the command 7X
@@ -1294,6 +1455,11 @@ internal class MKH4 : BluetoothDevice
     /// The position is relative to the current zero of the volatile module counter.
     /// Not used by the BrickController2 UI. Note that a T144 message (normal motors) may cancel a running move.
     /// </summary>
+    /// <param name="channelNo">Channel index 0..3.</param>
+    /// <param name="speed">Move speed 0..1.</param>
+    /// <param name="targetPosition">Target in module counter units.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>True if the message was written.</returns>
     internal Task<bool> MoveToPositionAsync(int channelNo, float speed, int targetPosition, CancellationToken token)
     {
         var channelIndex = CheckChannel(channelNo);
@@ -1308,6 +1474,9 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Reads the current position of one motor (T02AXXW -> T0A7AX+/-PPPPPPPPW).
     /// </summary>
+    /// <param name="channelNo">Channel index 0..3.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>Position in module counter units, or null if the answer was missing or malformed.</returns>
     internal async Task<int?> GetPositionAsync(int channelNo, CancellationToken token)
     {
         var channelIndex = CheckChannel(channelNo);
@@ -1346,6 +1515,10 @@ internal class MKH4 : BluetoothDevice
         await SendBestEffortAsync(BuildDisconnectMessage()).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Called by the base class after the connection was closed: fails all waiting requests, forgets the servo centers
+    /// (they have to be set again after the next connect) and drops the characteristics, which are invalid now.
+    /// </summary>
     protected override void BeforeDisconnectCleanup()
     {
         // no response can arrive any more
@@ -1421,9 +1594,10 @@ internal class MKH4 : BluetoothDevice
 
     /// <summary>
     /// Sends the keep-alive request (T00CW) about every second while the device is connected. Fire and forget:
-    /// the answer is not awaited here (the notification handler only updates the motor status), so it does not
+    /// the answer is not awaited here (the notification handler only stores it in the last responses), so it does not
     /// interfere with RequestAsync. The write lock keeps its packets apart from other messages.
     /// </summary>
+    /// <param name="token">Stops the loop.</param>
     private async Task RunKeepAliveAsync(CancellationToken token)
     {
         try
@@ -1453,6 +1627,7 @@ internal class MKH4 : BluetoothDevice
     /// Output loop: sends the buffered speed values (T144) and target positions (T303) whenever they changed.
     /// The keep-alive request (T00CW) is not sent here but by <see cref="RunKeepAliveAsync"/>.
     /// </summary>
+    /// <param name="token">Stops the loop.</param>
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
         try
@@ -1548,6 +1723,7 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// True if the center position of the servo channel is known.
     /// </summary>
+    /// <param name="channel">Channel index 0..3.</param>
     private bool IsServoReady(int channel)
     {
         lock (_servoLock)
@@ -1561,6 +1737,8 @@ internal class MKH4 : BluetoothDevice
     /// Returns false if there is nothing to send (no changed values and no failed previous attempt).
     /// This is a synchronous method, because the span returned by the group can not be used in an async method.
     /// </summary>
+    /// <param name="flags">Flag digit per channel.</param>
+    /// <param name="message">The finished message, empty if there is nothing to send.</param>
     private bool TryBuildSpeedMessage(ImmutableArray<char> flags, out string message)
     {
         if (!_outputValues.TryGetValues(out var values))
@@ -1582,6 +1760,7 @@ internal class MKH4 : BluetoothDevice
     /// because a T144 message could cancel a position move.
     /// Returns null if nothing is to be resent.
     /// </summary>
+    /// <param name="flags">Flag digit per channel.</param>
     private string? BuildResendMessage(ImmutableArray<char> flags)
     {
         // small fixed-size buffer on the stack, so no array is needed
@@ -1602,6 +1781,7 @@ internal class MKH4 : BluetoothDevice
     /// but no servo channel is ready, so there is nothing to move and the targets count as sent.
     /// This is a synchronous method, because the span returned by the group can not be used in an async method.
     /// </summary>
+    /// <param name="message">The finished message, or null (see above).</param>
     private bool TryBuildServoMessage(out string? message)
     {
         message = null;
@@ -1631,6 +1811,7 @@ internal class MKH4 : BluetoothDevice
     /// <summary>
     /// Writes a message with a short timeout and ignores any failure, used while the connection is closing.
     /// </summary>
+    /// <param name="message">Complete message to write.</param>
     private async Task SendBestEffortAsync(string message)
     {
         try
@@ -1649,6 +1830,10 @@ internal class MKH4 : BluetoothDevice
     /// Writes a finished speed message (T144, simple motor start) of all channels.
     /// Servo channels always have the value 0 in it. On success the flags are remembered as last sent.
     /// </summary>
+    /// <param name="message">Finished speed message.</param>
+    /// <param name="flags">Flag digit per channel that the message was built with.</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>True if the message was written.</returns>
     private async Task<bool> SendSpeedMessageAsync(string message, ImmutableArray<char> flags, CancellationToken token)
     {
         if (!await WriteMessageAsync(message, token).ConfigureAwait(false))
