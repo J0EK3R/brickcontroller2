@@ -26,6 +26,12 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         private TaskCompletionSource<IEnumerable<IGattService>?>? _connectCompletionSource = null;
         private TaskCompletionSource<byte[]?>? _readCompletionSource = null;
         private TaskCompletionSource<bool>? _writeCompletionSource = null;
+        private TaskCompletionSource<bool>? _writeNoResponseCompletionSource = null;
+
+        /// <summary>
+        /// Longest wait for OnCharacteristicWrite after a write without response.
+        /// </summary>
+        private static readonly TimeSpan WRITE_NO_RESPONSE_CALLBACK_TIMEOUT = TimeSpan.FromMilliseconds(500);
         private TaskCompletionSource<bool>? _descriptorWriteCompletionSource = null;
 
         private Action<Guid, byte[]>? _onCharacteristicChanged = null;
@@ -293,13 +299,21 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             }
         }
 
-        public Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+        /// <summary>
+        /// Writes without response. Android allows only ONE GATT operation at a time and refuses the next
+        /// WriteCharacteristic (returns false) until OnCharacteristicWrite reported the previous one, also for
+        /// writes without response. So the method waits for that callback (bounded), otherwise the second packet of
+        /// a message that is split into several writes was always refused.
+        /// </summary>
+        public async Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
         {
+            TaskCompletionSource<bool> sent;
+
             lock (_lock)
             {
                 if (_bluetoothGatt == null || State != BluetoothLEDeviceState.Connected)
                 {
-                    return Task.FromResult(false);
+                    return false;
                 }
 
                 var nativeCharacteristic = ((GattCharacteristic)characteristic).BluetoothGattCharacteristic;
@@ -308,15 +322,46 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 #pragma warning disable CA1422 // Validate platform compatibility
                 if (!(nativeCharacteristic?.SetValue(data) ?? false))
                 {
-                    return Task.FromResult(false);
+                    return false;
                 }
 #pragma warning restore CA1422 // Validate platform compatibility
 
+                // armed before the call: the callback may come before WriteCharacteristic returns
+                sent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _writeNoResponseCompletionSource = sent;
+
 #pragma warning disable CA1422 // Validate platform compatibility
-                var result = _bluetoothGatt?.WriteCharacteristic(nativeCharacteristic) ?? false;
+                if (!(_bluetoothGatt?.WriteCharacteristic(nativeCharacteristic) ?? false))
+                {
+                    _writeNoResponseCompletionSource = null;
+                    return false;
+                }
 #pragma warning restore CA1422 // Validate platform compatibility
-                return Task.FromResult(result);
             }
+
+            var result = true;
+            try
+            {
+                // The packet is accepted. Wait until the stack has sent it so that the next write is not refused as
+                // busy. A missing callback must not block the caller for long: the packet counts as written.
+                result = await sent.Task.WaitAsync(WRITE_NO_RESPONSE_CALLBACK_TIMEOUT, token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // no callback within the limit, carry on
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    if (ReferenceEquals(_writeNoResponseCompletionSource, sent))
+                    {
+                        _writeNoResponseCompletionSource = null;
+                    }
+                }
+            }
+
+            return result;
         }
 
         public override void OnConnectionStateChange(BluetoothGatt? gatt, [GeneratedEnum] GattStatus status, [GeneratedEnum] ProfileState newState)
@@ -441,6 +486,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 _writeCompletionSource?.TrySetResult(status == GattStatus.Success);
+                _writeNoResponseCompletionSource?.TrySetResult(status == GattStatus.Success);
             }
         }
 
