@@ -43,6 +43,7 @@ public sealed class ControlSession : IStartable, IDisposable
     private readonly ConnectionRegistry _registry;
     private readonly OutputLeaseManager _leases;
     private readonly RawSender _raw;
+    private readonly RawAdvertiser _advertiser;
     private readonly IUiDispatcher _dispatcher;
     private readonly ControlAudit _audit;
     private readonly TimeProvider _time;
@@ -66,6 +67,7 @@ public sealed class ControlSession : IStartable, IDisposable
         ConnectionRegistry registry,
         OutputLeaseManager leases,
         RawSender raw,
+        RawAdvertiser advertiser,
         IUiUsageProbe probe,
         IUiDispatcher dispatcher,
         ControlAudit audit,
@@ -77,6 +79,7 @@ public sealed class ControlSession : IStartable, IDisposable
         _registry = registry;
         _leases = leases;
         _raw = raw;
+        _advertiser = advertiser;
         Probe = probe;
         _dispatcher = dispatcher;
         _audit = audit;
@@ -204,6 +207,12 @@ public sealed class ControlSession : IStartable, IDisposable
         return CheckOwned(device);
     }
 
+    /// <summary>
+    /// Why a raw advertisement is not possible right now (control off, server not running or raw switch off), or null.
+    /// </summary>
+    public OutputRefusal? CheckAdvertiseAllowed()
+        => CheckActive() ?? (_settings.EffectiveRaw ? null : new OutputRefusal(ControlErrors.RawDisabled, "Raw sending was switched off."));
+
     // Guard of the lease manager: runs under the device lock before every non-zero output.
     private OutputRefusal? CheckOutputAllowed(Device device) => CheckActive() ?? CheckOwned(device);
 
@@ -296,6 +305,12 @@ public sealed class ControlSession : IStartable, IDisposable
             foreach (var entry in entries.Where(e => _raw.IsBusy(e.Device!)))
             {
                 needStop[entry.Device!.Id] = entry.Device!;
+            }
+
+            // A running raw advertisement is ended too (its stop data goes out first); it counts like a lease.
+            if (_advertiser.Terminate(reason))
+            {
+                dropped++;
             }
 
             var stops = needStop.Values.Select(d => _raw.SendStopAsync(d, reason)).ToArray();
@@ -454,7 +469,7 @@ public sealed class ControlSession : IStartable, IDisposable
     // Server stopped, restarting or failed: motors stop and the devices are released.
     private void OnServerStatusChanged(object? sender, EventArgs e)
     {
-        if (_server.Status.State == McpServerState.Running || (_registry.McpEntries().Count == 0 && _leases.LeaseCount == 0 && _leases.HoldCount == 0))
+        if (_server.Status.State == McpServerState.Running || (_registry.McpEntries().Count == 0 && _leases.LeaseCount == 0 && _leases.HoldCount == 0 && !_advertiser.IsActive))
         {
             return;
         }
@@ -463,7 +478,7 @@ public sealed class ControlSession : IStartable, IDisposable
         _ = ReleaseAllAsync("server-stop");
     }
 
-    // Switch changes: control off stops and releases everything, raw off only ends raw holds.
+    // Switch changes: control off stops and releases everything, raw off only ends raw holds and the raw advertisement.
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
         bool controlWasOn;
@@ -486,7 +501,8 @@ public sealed class ControlSession : IStartable, IDisposable
         }
         else if (rawWasOn && !raw)
         {
-            _audit.Warning("settings off: allow raw send, ending raw holds");
+            _audit.Warning("settings off: allow raw send, ending raw holds and the raw advertisement");
+            _advertiser.Terminate("raw-off");
             foreach (var entry in _registry.McpEntries())
             {
                 var device = entry.Device!;

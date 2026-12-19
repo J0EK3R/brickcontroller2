@@ -57,16 +57,18 @@ public sealed class ControlAppInfoToolDecorator : ToolDecoratorBase
     private readonly IMcpControlSettings _settings;
     private readonly ControlSession _session;
     private readonly OutputLeaseManager _leases;
+    private readonly RawAdvertiser _advertiser;
 
     /// <summary>
     /// Creates the decorator.
     /// </summary>
-    public ControlAppInfoToolDecorator(IMcpTool inner, IMcpControlSettings settings, ControlSession session, OutputLeaseManager leases)
+    public ControlAppInfoToolDecorator(IMcpTool inner, IMcpControlSettings settings, ControlSession session, OutputLeaseManager leases, RawAdvertiser advertiser)
         : base(inner)
     {
         _settings = settings;
         _session = session;
         _leases = leases;
+        _advertiser = advertiser;
     }
 
     /// <inheritdoc />
@@ -82,6 +84,7 @@ public sealed class ControlAppInfoToolDecorator : ToolDecoratorBase
                 ["ownedDevices"] = new JsonArray(_session.OwnedDeviceIds().Select(id => (JsonNode)id).ToArray()),
                 ["activeLeases"] = _leases.LeaseCount,
                 ["rawHolds"] = _leases.HoldCount,
+                ["advertising"] = _advertiser.IsActive,
                 ["probe"] = _session.Probe.IsAvailable ? "ui" : "none",
             };
         }

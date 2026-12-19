@@ -494,7 +494,7 @@ public class ControlRawToolTests : IDisposable
         await ControlHarness.Run(_h.Set, $$"""{"deviceId":"{{device.Id}}","channel":0,"value":0.3}""");
         _h.DeviceManager.Setup(m => m.IsBluetoothOnAsync()).Returns(Task.FromResult(true));
         var tool = new ControlAppInfoToolDecorator(
-            new AppInfoTool(new FakeEnvironment(), _h.DeviceManager.Object, _h.State, _h.Trace, _h.Traffic), _h.Settings, _h.Session, _h.Leases);
+            new AppInfoTool(new FakeEnvironment(), _h.DeviceManager.Object, _h.State, _h.Trace, _h.Traffic), _h.Settings, _h.Session, _h.Leases, _h.Advertiser);
 
         var json = await ControlHarness.Run(tool);
 
@@ -503,6 +503,7 @@ public class ControlRawToolTests : IDisposable
         mcp["allowRaw"]!.GetValue<bool>().Should().BeTrue();
         mcp["control"]!["ownedDevices"]!.AsArray().Select(d => d!.GetValue<string>()).Should().Equal(device.Id);
         mcp["control"]!["activeLeases"]!.GetValue<int>().Should().Be(1);
+        mcp["control"]!["advertising"]!.GetValue<bool>().Should().BeFalse();
         mcp["control"]!["probe"]!.GetValue<string>().Should().Be("ui");
         tool.Name.Should().Be("app_info");
 
