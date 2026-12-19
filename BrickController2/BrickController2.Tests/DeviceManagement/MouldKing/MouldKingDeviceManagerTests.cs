@@ -97,8 +97,6 @@ public class MouldKingDeviceManagerTests
     }
 
     [Theory]
-    [InlineData("YX-02-1234")]
-    [InlineData("YX-06-1234")]
     [InlineData("YX-0")]
     [InlineData("Other")]
     [InlineData("")]
@@ -110,6 +108,22 @@ public class MouldKingDeviceManagerTests
 
         result.Should().BeFalse();
         device.DeviceType.Should().Be(DeviceType.Unknown);
+    }
+
+    [Theory]
+    [InlineData("YX-02-1234")]
+    [InlineData("YX-06-1234")]
+    [InlineData("YX-0227X6")]
+    [InlineData("yx-0227x6")]
+    public void TryGetDevice_MKH6LocalName_ReturnsMKH6(string name)
+    {
+        var scanResult = CreateNameScanResult(name, name);
+
+        var result = _manager.TryGetDevice(scanResult, out var device);
+
+        result.Should().BeTrue();
+        device.DeviceType.Should().Be(DeviceType.MKH6);
+        device.DeviceName.Should().Be(name);
     }
 
     [Fact]
@@ -132,6 +146,31 @@ public class MouldKingDeviceManagerTests
 
         result.Should().BeTrue();
         device.DeviceType.Should().Be(DeviceType.MKH4);
+    }
+
+    [Theory]
+    [InlineData("YX-0227X6", DeviceType.MKH6)]
+    [InlineData("YX-06-1234", DeviceType.MKH6)]
+    [InlineData("YX-01-1234", DeviceType.MKH4)]
+    [InlineData("Module", DeviceType.MKH4)]
+    public void TryGetDevice_ServiceUuid_NameDecidesBetweenMKH4AndMKH6(string deviceName, DeviceType expected)
+    {
+        // an MKH6.0 that advertises the same service UUID as the MKH4.0 must not be taken for an MKH4.0
+        var scanResult = new ScanResult(deviceName, "address", new Dictionary<byte, byte[]>()
+        {
+            { 0x06, BluetoothLowEnergy.GetGuid(0xaf30).To128BitByteArray() }
+        });
+
+        var result = _manager.TryGetDevice(scanResult, out var device);
+
+        result.Should().BeTrue();
+        device.DeviceType.Should().Be(expected);
+    }
+
+    [Fact]
+    public void IsMKH6Name_EmptySpan_ReturnsFalse()
+    {
+        MouldKingDeviceManager.IsMKH6Name(ReadOnlySpan<byte>.Empty).Should().BeFalse();
     }
 
     [Fact]
