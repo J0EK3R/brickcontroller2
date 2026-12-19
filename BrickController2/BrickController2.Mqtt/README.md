@@ -2,7 +2,7 @@
 
 Bolt-on MQTT client: publishes status, log lines and device data to a broker. Off by default.
 Plain `net10.0` assembly (MQTTnet 5.2.0.1603, MQTT 3.1.1), registered by the single Autofac module `DI/MqttModule.cs`.
-Stage 1 of task 105 (status, log, devices). Stage 2: channel values. Stage 3 (task 108): MQTT as a controller, see [Control](#control).
+Stage 1 of task 105 (status, log, devices). Stage 2: channel values. Stage 3 (task 108): MQTT as a controller, see [Control](#control). Task 139: hold values, creation info and Home Assistant control entities.
 
 ## Enable
 Settings page, group **MQTT**: set **MQTT broker** (`host`, `host:1884`, `[::1]:1883`, `ws://host:9001/mqtt`, `wss://...`),
@@ -19,8 +19,10 @@ the default level is *Warning*, *Off* disables it. Mobile systems drop the conne
 | Topic | Payload | QoS | Retain |
 |---|---|---|---|
 | `P/status` | `online` / `offline` (Last Will = `offline`) | 1 | yes |
-| `P/info` | JSON: app, version, platform, clientId, started, features (`log`, `values`, `control`, `discovery`) | 1 | yes |
+| `P/info` | JSON: app, version, platform, clientId, started, features (`log`, `values`, `control`, `discovery`, and `holdMaxSeconds` while control is on) | 1 | yes |
 | `P/devices` | JSON: `{"devices":[{"tid","id","name","type"}]}` | 1 | yes |
+| `P/creations` | JSON: `{"payloadVersion":1,"creations":[{"name","profiles":[names]}]}` (max 200 creations, 50 profiles each); only while **MQTT allow control** is on, otherwise cleared | 1 | yes |
+| `P/play` | JSON: `{"payloadVersion":1,"active":true,"creation","profile","axes":[codes],"buttons":[codes]}` or `{"payloadVersion":1,"active":false}`; only while control is on, otherwise cleared | 1 | yes |
 | `P/device/<tid>/state` | `Disconnected` / `Connecting` / `Discovering` / `Connected` / `Disconnecting` | 1 | yes |
 | `P/device/<tid>/battery` | number as reported (V or %, unit in `info`); empty = unknown (clears) | 1 | yes |
 | `P/device/<tid>/info` | JSON: id, name, type, address, firmware, hardware, batteryUnit, channels, outputLevel, outputLevels, supportsMacros | 1 | yes |
@@ -30,7 +32,7 @@ Consumers must treat the retained device topics as valid only while `P/status` i
 
 ### Changing the topic prefix
 The app remembers the prefixes it published to. After the prefix was changed, the first successful connect under the new prefix clears the
-retained topics of the old one once: `devices`, `info` and `device/<tid>/{state,battery,info}` of the device ids this app stored itself;
+retained topics of the old one once: `devices`, `info`, `creations`, `play` and `device/<tid>/{state,battery,info}` of the device ids this app stored itself;
 `status` of the old prefix is set to `offline`. This also works after an app restart or when the broker was unreachable at the change;
 switching back to an old prefix never deletes the topics in use. A changed **broker address** cannot be cleaned up (the old broker is not
 contacted). Another instance that still uses the old prefix may lose its retained topics until its next snapshot.
@@ -47,6 +49,9 @@ Discovery only adds retained config topics under `dp` and subscribes to `dp/stat
 | App (`bc2_<8 hex>`, a stable instance id: a changed client id or topic prefix keeps the entities) | `online` binary sensor | `P/status`, no availability (stays usable while the app is offline) |
 | | `version`, `devices` sensors (diagnostic) | `P/info`, `P/devices` |
 | | buttons **Stop all**, **Refresh** | `P/cmd/stop_all`, `P/cmd/refresh`; only while **MQTT allow control** is on |
+| | `Active creation` sensor (attributes: profile, axes, buttons) | `P/play`; only while **MQTT allow control** is on |
+| Play device (`<instance>_play`, "Active profile", linked to the app device) | per axis of the played profile a slider `<code> for N s` (-1..1, step 0.05) | publishes `{"value":v,"seconds":N}` to `P/input/1/axis/<code>/hold`; N = **MQTT max hold time** |
+| | per button of the played profile two buttons `<code> tap` (0.2 s) and `<code> hold N s` | `P/input/1/button/<code>/hold`; use *tap* for toggle, sequence and macro buttons, *hold* for plain press-and-hold buttons |
 | BC2 device (`<instance>_<tid>`, linked to the app device) | `connected` binary sensor, `state` enum sensor (diagnostic) | `P/device/<tid>/state` |
 | | `battery` sensor (`V` -> voltage, `%` -> battery) | `P/device/<tid>/battery`; only for device types with a battery |
 | | `Channel 1..n` sensors, **enabled by default** in HA (up to 10 values per second load the recorder: disable unwanted ones in the entity settings; HA keeps the state of entities already in its registry, so channel entities created earlier as disabled must be enabled once by hand, or remove the device and let it be rediscovered) | `P/device/<tid>/channel/<n>`; only while **MQTT publish values** is on |
@@ -58,8 +63,12 @@ Discovery only adds retained config topics under `dp` and subscribes to `dp/stat
   prefix when the discovery prefix is changed, and nodes whose component set changed (control / values switched; cleared first, then published again, so HA drops
   the old entities). The nodes that were published are stored in the app preferences. Nothing can be cleared while MQTT is off or the broker is unreachable;
   the next connect does it. A changed **topic prefix** republishes the configs with the new topics under the same unique ids (HA updates the entities in place).
-* **No motor control from HA.** HA cannot send the heartbeat (`input/1/alive`) that held inputs need, so the only controls are the two buttons, which need no
-  heartbeat. A user script that publishes `input/1/...` is the user's responsibility (see [A held input must be repeated](#a-held-input-must-be-repeated-watchdog)).
+* **Motor control from HA only through hold entities** (see [Hold](#hold-values-no-heartbeat-needed) and [Creation info](#creation-info-pcreations-pplay)):
+  the play device exists only while **MQTT allow control** is on, a creation is open on the Play page and its profile maps at least one input of
+  `MQTT 1` (or of any controller). It is cleared and published again when the set of axes/buttons or the max hold time changes, and cleared when the play
+  ends, control or discovery is switched off, or the prefix changes (the nodes are stored in the preferences, so a crash leaves no orphans; the next connect
+  clears stale ones). The entities only publish to the existing input topics: they add no inbound topic and no subscription. Everything that applies to
+  control (security, blocked-until-neutral) applies to them: after a stop a slider that still shows 0.8 must first be set to 0.
 * ACL: the app user may additionally read `homeassistant/status` and write `homeassistant/#` (use your `dp`).
 * Manual test steps: enable discovery, connect, open HA -> Settings -> Devices & services -> MQTT: the app device and one device per BC2 device are listed;
   stop the app hard: entities turn unavailable, the app's *online* sensor turns off; remove a device in the app: it disappears from HA; press *Refresh*.
@@ -117,6 +126,7 @@ topic read   dp/status
 |---|---|---|
 | `P/input/1/button/<code>` | `1` `true` `on` `pressed` `down` = pressed, `0` `false` `off` `released` `up` = released (case-insensitive; other numbers: above 0.5 = pressed) | in, QoS 0 (QoS 1/2 is downgraded) |
 | `P/input/1/axis/<code>` | decimal number with `.` (`-1` .. `1`), clamped; below 0.05 counts as 0, above 0.95 as 1 (like a gamepad) | in, QoS 0 |
+| `P/input/1/axis/<code>/hold`, `P/input/1/button/<code>/hold` | JSON `{"value":v,"seconds":s}`, see [Hold](#hold-values-no-heartbeat-needed) | in, QoS 0 |
 | `P/input/1/alive` | optional heartbeat, see below: anything = alive, `0`/`off` = disarm | in, QoS 0 |
 | `P/cmd/stop_all` | any payload, also over 256 bytes (the payload is never read) | in, QoS 1 |
 | `P/cmd/refresh` | any payload: republishes info, devices, states, batteries, channel values (at most once per 2 s) | in, QoS 1 |
@@ -129,6 +139,24 @@ A pressed button or an axis away from zero is a **lease, not a latch**: the publ
 500 ms (2 Hz or more)**. Each input has its own lease. When a lease runs out (2 s of silence plus up to 250 ms timer tick) the app **stops everything**
 (see below). A neutral value (`0`) ends the lease. After such a stop the held inputs are **blocked until they send a neutral value once**, so a publisher that
 keeps streaming `axis/x = 1` cannot restart the motors; the log tells which input was stopped (`P/log/warn`, text `watchdog: input axis/x ...`).
+
+### Hold values (no heartbeat needed)
+For publishers that send a value only once (Home Assistant) there are two more input topics. BC2 keeps the value itself for a bounded time:
+```
+P/input/1/axis/<code>/hold     {"value":0.8,"seconds":5}
+P/input/1/button/<code>/hold   {"value":1,"seconds":0.2}      ("value" optional for buttons, default 1)
+```
+QoS 0, not retained (retained messages are ignored), JSON up to 256 bytes, same rate limit as the other input messages. `value` is clamped and snapped like the plain forms
+(button: above 0.5 = pressed); `seconds` must be a finite number above 0 and is clamped to the row **MQTT max hold time** (5 / 10 / 20 / 30 / 60 s, default 10; a change
+restarts the connection, `P/info` announces it as `features.holdMaxSeconds`). Missing or invalid JSON, a missing or non-positive `seconds` is dropped (counted as rejected). An axis called `hold`
+is `axis/hold`, the hold form of it `axis/hold/hold`.
+* A hold needs **no repetition and no heartbeat**; the 2 s lease rule does not apply to it. The plain topics keep the 2 s lease unchanged.
+* A new hold on the same input replaces the old one (new deadline, no stacking); a plain message replaces a hold by a lease; a hold replaces a lease (last writer wins).
+* A neutral value (`0`, on either form) ends the hold at once. A blocked input drops every non-neutral message, holds included.
+* The deadline is a **normal end, not a stop**: the neutral value is raised for that input only (a toggle or sequence button is simply released, like a physical release),
+  the other inputs keep running; the end is logged at debug level. A 0.2 s tap is released after about 0.2-0.25 s.
+* Every stop trigger (see below) ends all holds and blocks their inputs until a neutral value arrives. An armed heartbeat that goes silent stops holds too. Holds count against the 64 held inputs.
+* **A hold is control**: whoever can publish `P/input/#` can move the models, so the ACL above is enough (no new topic) and the security notes apply unchanged.
 
 ### Heartbeat (recommended for toggle, sequence and macro buttons)
 Buttons mapped as *toggle*, *sequence*, *macro*, *accelerator* etc. keep running after the release, so they have no lease. A publisher that uses them should send
@@ -156,6 +184,13 @@ clears the flag), so it acts once; after the next connect only the retained copy
 Payloads over 256 bytes (except on `cmd/stop_all`), other topics/controller numbers, invalid codes, unparsable or non-finite numbers (`abc`, `1,5`, `NaN`, `1e999`) and retained messages are dropped without effect and
 never refresh a lease. At most 200 control messages per second, 5 `stop_all` per second (a request over the limit is not lost: one stop follows within about 0.5 s of the last request, unless an accepted request or another stop already served it), 64 held inputs, 256 distinct codes. A summary of dropped messages (reasons only, never the payload) is logged at most once per second.
 
+### Creation info (`P/creations`, `P/play`)
+While **MQTT allow control** is on (creation names are private data, so they are not published otherwise; switching control off clears both topics) the app publishes retained QoS 1:
+* `P/creations`: all creations with their profile names (plain text, duplicates as they are); at connect, on `cmd/refresh`, when the creation list changes and on every play change (this covers renames).
+* `P/play`: the creation and profile that is open on the Play page, with the axis and button codes the profile maps from `MQTT 1` or from any controller (events bound to another specific controller,
+  for example a gamepad, are not listed; codes that fail the code rules are skipped; at most 32 each), or `{"active":false}`. Published at connect, on `cmd/refresh` and (debounced 300 ms, only when the JSON changed) on every change.
+Consumers treat both as valid only while `P/status` is `online`. Opening a creation over MQTT is not possible.
+
 ### Mapping a controller profile
 Open the creation -> controller profile -> add. While the dialog waits, publish from a shell (`P` = your prefix):
 * axis: `mosquitto_pub -t P/input/1/axis/x -m 1`, then `-m 0` (the dialog takes the first value above 0.5);
@@ -174,7 +209,12 @@ Use "add for specific controller" to store `MQTT 1`. The tester page shows the c
 8. Retained: `-t bc2/pc/input/1/axis/x -m 1 -r` acts once (live), restart the app: nothing happens. Clear with `-n -r`.
 9. Invalid: `-m abc`, `-m 1,5`, `-m NaN`, a 300 byte payload, `input/2/axis/x` -> nothing happens, no crash.
 10. Switch **allow control** off: publishing has no effect, `mosquitto_sub -t '$SYS/#'` / the broker log shows no subscription, `info` says `"control":false`. Minimise the app while holding -> motor stops.
-11. `cmd/refresh` (`-m 1`): `info`, `devices`, states, batteries and values reappear in the watcher.
+11. Hold: `mosquitto_pub.exe $p -t bc2/pc/input/1/axis/x/hold -m '{"value":0.8,"seconds":3}'` -> motor runs for about 3 s without any repetition and stops by itself (no warning);
+    the same with `"seconds":300` stops after the max hold time; `-m '{"value":0,"seconds":1}'` during a hold stops it at once; `cmd/stop_all` during a hold stops it and the next hold is dropped until `value` 0 was sent.
+    Tap: `-t bc2/pc/input/1/button/a/hold -m '{"seconds":0.2}'` presses and releases the button.
+12. Creation info: open a creation on the Play page, `mosquitto_sub.exe $p -t bc2/pc/play -t bc2/pc/creations -v` shows the retained creation list and the played profile; switch the profile and leave the page (`active:false`).
+    In Home Assistant the **Active profile** device appears while the page is open (sliders and tap/hold buttons); a slider change moves the motor for the max hold time.
+13. `cmd/refresh` (`-m 1`): `info`, `devices`, states, batteries and values reappear in the watcher.
 
 ## Broker setup for a real test
 **A. Mosquitto on Windows 11**

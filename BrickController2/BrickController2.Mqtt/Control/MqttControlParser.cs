@@ -1,6 +1,8 @@
 // Pure parser of the control topics: topic + payload in, a validated input (or the reason it was rejected) out.
 using System;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using BrickController2.PlatformServices.InputDevice;
 
 namespace BrickController2.Mqtt.Control;
@@ -105,13 +107,21 @@ public enum MqttControlRejection
 /// <param name="Code">Validated input code (only for button/axis).</param>
 /// <param name="Value">Button: exactly 1 or 0. Axis: -1..1 after clamping and snapping. Alive: 1 or 0.</param>
 /// <param name="Rejection">Reason when <paramref name="Kind"/> is <see cref="MqttControlKind.Invalid"/>.</param>
+/// <param name="HoldSeconds">Greater than zero for a hold message (<c>.../hold</c> topic): how long BC2 keeps the value (not yet clamped
+/// to the maximum hold time). Zero for the plain forms.</param>
 public readonly record struct MqttControlParse(
     MqttControlKind Kind,
     InputDeviceEventType EventType,
     string Code,
     float Value,
-    MqttControlRejection Rejection)
+    MqttControlRejection Rejection,
+    double HoldSeconds = 0)
 {
+    /// <summary>
+    /// Whether this is a hold message.
+    /// </summary>
+    public bool IsHold => HoldSeconds > 0;
+
     /// <summary>
     /// A rejected message.
     /// </summary>
@@ -128,6 +138,11 @@ public readonly record struct MqttControlParse(
 /// </summary>
 public static class MqttControlParser
 {
+    /// <summary>
+    /// Longest accepted payload of a hold message (bytes).
+    /// </summary>
+    public const int MaxHoldPayloadBytes = 256;
+
     /// <summary>
     /// Parses one message.
     /// </summary>
@@ -172,7 +187,9 @@ public static class MqttControlParser
             return ParseAlive(payload);
         }
 
-        if (parts.Length != 3 || parts[1] is not ("button" or "axis"))
+        // "<n>/button/<code>/hold" and "<n>/axis/<code>/hold": the code cannot contain '/', so the form is unambiguous
+        var isHold = parts.Length == 4 && parts[3] == "hold";
+        if ((parts.Length != 3 && !isHold) || parts[1] is not ("button" or "axis"))
         {
             return MqttControlParse.Reject(MqttControlRejection.UnknownTopic);
         }
@@ -182,11 +199,99 @@ public static class MqttControlParser
             return MqttControlParse.Reject(MqttControlRejection.InvalidCode);
         }
 
+        if (isHold)
+        {
+            return ParseHold(parts[1] == "button", parts[2], payload);
+        }
+
         return parts[1] == "button" ? ParseButton(parts[2], payload) : ParseAxis(parts[2], payload);
     }
 
-    // Code charset: letters, digits, '_', '.', '-' (the codes of the gamepads and Lego controllers fit, for example "A.Plus").
-    private static bool IsValidCode(string code)
+    // JSON {"value":0.8,"seconds":5}: "seconds" is required (finite, > 0), "value" is optional for buttons (default pressed).
+    private static MqttControlParse ParseHold(bool isButton, string code, string payload)
+    {
+        if (Encoding.UTF8.GetByteCount(payload) > MaxHoldPayloadBytes)
+        {
+            return MqttControlParse.Reject(MqttControlRejection.InvalidValue);
+        }
+
+        double? value = null;
+        double? seconds = null;
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return MqttControlParse.Reject(MqttControlRejection.InvalidValue);
+            }
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                switch (property.Name)
+                {
+                    case "value":
+                        value = ReadNumber(property.Value, allowBoolean: isButton);
+                        if (value is null)
+                        {
+                            return MqttControlParse.Reject(MqttControlRejection.InvalidValue);
+                        }
+
+                        break;
+                    case "seconds":
+                        seconds = ReadNumber(property.Value, allowBoolean: false);
+                        break;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return MqttControlParse.Reject(MqttControlRejection.InvalidValue);
+        }
+
+        if (seconds is not > 0)
+        {
+            return MqttControlParse.Reject(MqttControlRejection.InvalidValue);
+        }
+
+        if (isButton)
+        {
+            var pressed = (value ?? 1) > InputDevices.BUTTON_PRESSED_THRESHOLD;
+            return new MqttControlParse(MqttControlKind.Button, InputDeviceEventType.Button, code,
+                pressed ? InputDevices.BUTTON_PRESSED : InputDevices.BUTTON_RELEASED, MqttControlRejection.None, seconds.Value);
+        }
+
+        if (value is null)
+        {
+            return MqttControlParse.Reject(MqttControlRejection.InvalidValue);
+        }
+
+        var clamped = (float)Math.Clamp(value.Value, InputDevices.AXIS_MIN_VALUE, InputDevices.AXIS_MAX_VALUE);
+        return new MqttControlParse(MqttControlKind.Axis, InputDeviceEventType.Axis, code,
+            InputDevices.AdjustControllerValue(clamped), MqttControlRejection.None, seconds.Value);
+    }
+
+    // A finite JSON number (for buttons also true/false as 1/0); null for anything else.
+    private static double? ReadNumber(JsonElement element, bool allowBoolean)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Number when element.TryGetDouble(out var number) && double.IsFinite(number):
+                return number;
+            case JsonValueKind.True when allowBoolean:
+                return 1;
+            case JsonValueKind.False when allowBoolean:
+                return 0;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether a text is a usable input code: 1-32 characters out of letters, digits, <c>_</c>, <c>.</c> and <c>-</c>
+    /// (the codes of the gamepads and Lego controllers fit, for example "A.Plus").
+    /// </summary>
+    /// <param name="code">The code.</param>
+    public static bool IsValidCode(string code)
     {
         if (code.Length is 0 or > MqttControlOptions.MaxCodeLength)
         {
