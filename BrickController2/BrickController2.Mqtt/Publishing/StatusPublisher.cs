@@ -17,6 +17,7 @@ public sealed class StatusPublisher : IMqttFeature
     private readonly IMqttEnvironment _environment;
     private readonly TimeProvider _time;
     private readonly IReadOnlyList<IMqttFeatureFlag> _flags;
+    private readonly IMqttControlSettings? _control;
     private DateTimeOffset _started;
 
     /// <summary>
@@ -28,14 +29,17 @@ public sealed class StatusPublisher : IMqttFeature
     /// <param name="environment">Source of version and platform.</param>
     /// <param name="time">Clock.</param>
     /// <param name="flags">Optional features of other blocks that switch a flag of <c>features</c> in the info payload.</param>
+    /// <param name="control">Setting of the control source (announces the hold limit); null when that block is not part of the build.</param>
     public StatusPublisher(
         IMqttOutbox outbox,
         MqttTopics topics,
         IMqttSettings settings,
         IMqttEnvironment environment,
         TimeProvider time,
-        IEnumerable<IMqttFeatureFlag> flags)
+        IEnumerable<IMqttFeatureFlag> flags,
+        IMqttControlSettings? control = null)
     {
+        _control = control;
         _flags = [.. flags];
         _outbox = outbox;
         _topics = topics;
@@ -74,7 +78,8 @@ public sealed class StatusPublisher : IMqttFeature
             _settings.ClientId,
             _started,
             _settings.LogLevel != MqttLogLevelSetting.Off,
-            FlagValues());
+            FlagValues(),
+            _control is { AllowControl: true } ? _control.MaxHoldSeconds : null);
         _outbox.Enqueue(new MqttOutgoing(_topics.Info, payload, 1, true));
     }
 }

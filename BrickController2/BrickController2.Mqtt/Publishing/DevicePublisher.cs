@@ -17,7 +17,7 @@ namespace BrickController2.Mqtt.Publishing;
 /// The topic ids that were published for the current prefix are stored in the preferences: a device that was removed
 /// while the broker was unreachable (or MQTT was off) gets its retained topics cleared by the next snapshot.
 /// The prefixes that were published to (and connected successfully) are stored as well: after the prefix was changed, the
-/// first snapshot under the new prefix clears the retained topics of every old prefix once (devices, info, the device topics
+/// first snapshot under the new prefix clears the retained topics of every old prefix once (devices, info, creations, play, the device topics
 /// of the stored ids) and leaves its status as <c>offline</c>. A changed broker address cannot be cleaned up this way.
 /// </summary>
 public sealed class DevicePublisher : IMqttFeature
@@ -230,6 +230,8 @@ public sealed class DevicePublisher : IMqttFeature
 
             _outbox.Enqueue(new MqttOutgoing(topics.Devices, string.Empty, 1, true));
             _outbox.Enqueue(new MqttOutgoing(topics.Info, string.Empty, 1, true));
+            _outbox.Enqueue(new MqttOutgoing(topics.Creations, string.Empty, 1, true));
+            _outbox.Enqueue(new MqttOutgoing(topics.Play, string.Empty, 1, true));
             _outbox.Enqueue(new MqttOutgoing(topics.Status, MqttPayloads.Status(false), 1, true));
             _preferences.Set(PublishedKeyOf(old), string.Empty, PreferencesSection);
             known.Remove(old);
