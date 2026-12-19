@@ -13,7 +13,7 @@ using Xunit;
 namespace BrickController2.Tests.DeviceManagement.MouldKing;
 
 /// <summary>
-/// Reconnect scenario for <see cref="MKH4GuardedBleDevice"/>.
+/// Reconnect scenario for <see cref="MKControlPlusGuardedBleDevice"/>.
 /// </summary>
 public class MKH4LateNotificationTests
 {
@@ -27,8 +27,8 @@ public class MKH4LateNotificationTests
             .Callback<bool, Action<Guid, byte[]?>, Action<IBluetoothLEDevice>, CancellationToken>((_, changed, _, _) => callbacks.Add(changed))
             .ReturnsAsync((IEnumerable<IGattService>?)null);
 
-        var guard = new MKH4LinkGuard();
-        var device = new MKH4GuardedBleDevice(inner.Object, guard);
+        var guard = new MKControlPlusLinkGuard();
+        var device = new MKControlPlusGuardedBleDevice(inner.Object, guard);
         var forwarded = new List<(int Connection, byte[]? Data)>();
 
         // connection 1 is established

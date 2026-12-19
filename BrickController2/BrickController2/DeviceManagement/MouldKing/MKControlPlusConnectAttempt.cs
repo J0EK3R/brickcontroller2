@@ -1,8 +1,8 @@
-// State of ONE connection attempt of the MKH4.0 module.
+// State of ONE connection attempt of a Control Plus hub (MKH4.0, MKH6.0).
 //
 // BluetoothDevice reports a lost link only after the connect setup has finished (its disconnect handler waits for
-// the lock that ConnectAsync holds during the whole setup). To notice the loss at once, MKH4 watches the
-// disconnect callback of the platform itself (see MKH4GuardedBleService) and records it in the attempt object.
+// the lock that ConnectAsync holds during the whole setup). To notice the loss at once, the hub watches the
+// disconnect callback of the platform itself (see MKControlPlusGuardedBleService) and records it in the attempt object.
 // The attempt also decides which late callbacks may still reach BluetoothDevice: a callback of an attempt that was
 // given up must never tear down the next attempt.
 
@@ -16,7 +16,7 @@ namespace BrickController2.DeviceManagement.MouldKing;
 /// is complete, or is retired when the attempt failed. The cancellation token of the attempt is cancelled as soon
 /// as the link is lost during the setup.
 /// </summary>
-internal sealed class MKH4ConnectAttempt : IDisposable
+internal sealed class MKControlPlusConnectAttempt : IDisposable
 {
     /// <summary>
     /// Phases of an attempt. Transitions only go forward: Setup -> Established or Setup -> Retired,
@@ -72,7 +72,7 @@ internal sealed class MKH4ConnectAttempt : IDisposable
     /// <param name="callerToken">Token of the caller (user, page, MCP request).</param>
     /// <param name="deadline">Time limit of the attempt or null for none.</param>
     /// <param name="time">Time source of the deadline.</param>
-    public MKH4ConnectAttempt(CancellationToken callerToken, TimeSpan? deadline, TimeProvider time)
+    public MKControlPlusConnectAttempt(CancellationToken callerToken, TimeSpan? deadline, TimeProvider time)
     {
         if (deadline is { } limit)
         {
