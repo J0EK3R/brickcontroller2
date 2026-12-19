@@ -1,4 +1,4 @@
-// Publishes the actual output values of the device channels (P/device/<tid>/channel/<n>), throttled, not retained.
+// Publishes the actual output values of the device channels (P/device/<tid>/channel/<n>), throttled, retained.
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -11,10 +11,12 @@ using BrickController2.Mqtt.Settings;
 namespace BrickController2.Mqtt.Publishing;
 
 /// <summary>
-/// Listens to <see cref="DeviceOutputObservers"/> and queues the values of the channels as plain numbers (QoS 0, not
-/// retained, at most one message per 100 ms and channel, see <see cref="OutputThrottler"/>). When a device leaves the
-/// connected state its non-zero channels are reported as 0 and its stored values are forgotten, so a value that is applied
-/// again after a reconnect is reported again. The snapshot after a (re)connect replays the last known values.
+/// Listens to <see cref="DeviceOutputObservers"/> and queues the values of the channels as plain numbers (QoS 0, retained so
+/// a restarted subscriber gets the current value; at most one message per 100 ms and channel, see <see cref="OutputThrottler"/>).
+/// When a device becomes connected every channel without a known value is reported as 0. When it leaves the connected
+/// state its non-zero channels are reported as 0 and its stored values are forgotten, so a value that is applied again
+/// after a reconnect is reported again. When it is removed, the retained channel topics are cleared (empty payload).
+/// The snapshot after a (re)connect replays the last known values and the initial zeros.
 /// The observer callback runs on playback threads (partly under core locks): it never blocks and never throws.
 /// </summary>
 public sealed class OutputValuePublisher : IMqttFeature, IMqttFeatureFlag, IDeviceOutputObserver
@@ -111,6 +113,8 @@ public sealed class OutputValuePublisher : IMqttFeature, IMqttFeatureFlag, IDevi
                 Send(tid, channel, OutputThrottler.Round(value));
                 _throttler.RecordSent(tid, channel, value);
             }
+
+            PublishInitialZeros(device);
         }
     }
 
@@ -144,7 +148,7 @@ public sealed class OutputValuePublisher : IMqttFeature, IMqttFeatureFlag, IDevi
         try
         {
             var topic = $"{_topics.Prefix}/device/{tid}/channel/{channel}";
-            _outbox.Enqueue(new MqttOutgoing(topic, MqttPayloads.Number(value), 0, false));
+            _outbox.Enqueue(new MqttOutgoing(topic, MqttPayloads.Number(value), 0, true));
         }
         catch (Exception)
         {
@@ -192,14 +196,47 @@ public sealed class OutputValuePublisher : IMqttFeature, IMqttFeatureFlag, IDevi
             }
 
             DeviceOutputObservers.Forget(device);
+            if (device.DeviceState == DeviceState.Connected)
+            {
+                PublishInitialZeros(device);
+            }
         }
     }
 
-    // The device is gone: report zero and forget its values.
+    // A connected device reports 0 for every channel that has no value yet, so the entities never stay "unknown".
+    // A value that was applied first wins (SendIfNew does nothing for a channel that already sent).
+    private void PublishInitialZeros(Device device)
+    {
+        var tid = MqttTopics.ToTopicId(device.Id);
+        for (var channel = 0; channel < device.NumberOfChannels; channel++)
+        {
+            _throttler.SendIfNew(tid, channel, 0f);
+        }
+    }
+
+    // The device is gone: forget its values and clear the retained channel topics.
     private void Leave(Device device)
     {
-        _throttler.FlushZeros(MqttTopics.ToTopicId(device.Id));
+        var tid = MqttTopics.ToTopicId(device.Id);
+        _throttler.Remove(tid);
         DeviceOutputObservers.Forget(device);
+        for (var channel = 0; channel < device.NumberOfChannels; channel++)
+        {
+            Enqueue(new MqttOutgoing($"{_topics.Prefix}/device/{tid}/channel/{channel}", string.Empty, 1, true));
+        }
+    }
+
+    // Queues a message; a failing outbox must not break the device list handling.
+    private void Enqueue(MqttOutgoing message)
+    {
+        try
+        {
+            _outbox.Enqueue(message);
+        }
+        catch (Exception)
+        {
+            // the next snapshot repeats the state; nothing to do here
+        }
     }
 
     private void Attach(Device device)

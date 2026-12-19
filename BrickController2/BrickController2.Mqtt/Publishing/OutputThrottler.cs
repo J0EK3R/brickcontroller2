@@ -1,6 +1,7 @@
 // Limits the rate of the channel value messages: at most one message per interval and channel, newest value wins.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 
 namespace BrickController2.Mqtt.Publishing;
@@ -104,6 +105,46 @@ public sealed class OutputThrottler : IDisposable
                 {
                     SendNow(state, 0f);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends a value only when nothing was sent for the channel yet (used for the initial zero of a connected device, which
+    /// must never overwrite a real value that was applied first).
+    /// </summary>
+    /// <param name="group">Group of the channel (the device topic id).</param>
+    /// <param name="channel">Channel number.</param>
+    /// <param name="value">The value to send.</param>
+    public void SendIfNew(string group, int channel, float value)
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var state = GetState(group, channel);
+            if (!state.HasSent)
+            {
+                SendNow(state, Round(value));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Forgets the channels of a group without sending anything (the device was removed); held values are dropped.
+    /// </summary>
+    /// <param name="group">Group of the channels (the device topic id).</param>
+    public void Remove(string group)
+    {
+        lock (_lock)
+        {
+            foreach (var key in _states.Keys.Where(k => k.Group == group).ToList())
+            {
+                _states[key].CancelPending();
+                _states.Remove(key);
             }
         }
     }
