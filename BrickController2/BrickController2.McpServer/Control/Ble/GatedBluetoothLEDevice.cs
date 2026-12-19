@@ -214,7 +214,8 @@ public sealed class GatedBluetoothLEDevice : IBluetoothLEDevice
     /// <param name="messages">The validated messages.</param>
     /// <param name="busyTimeout">How long to wait for a message boundary and the gate.</param>
     /// <param name="token">Cancellation.</param>
-    public async Task<RawWriteOutcome> WriteRawAsync(IReadOnlyList<byte[]> messages, TimeSpan busyTimeout, CancellationToken token)
+    /// <param name="packetSize">Bytes per BLE write; null = the packet size of the profile.</param>
+    public async Task<RawWriteOutcome> WriteRawAsync(IReadOnlyList<byte[]> messages, TimeSpan busyTimeout, CancellationToken token, int? packetSize = null)
     {
         var characteristic = _writeCharacteristic;
         if (!_gated || characteristic is null || Framer is null)
@@ -245,7 +246,7 @@ public sealed class GatedBluetoothLEDevice : IBluetoothLEDevice
         {
             using var holdLimit = new CancellationTokenSource(RawHoldLimit, _time);
             using var holdToken = CancellationTokenSource.CreateLinkedTokenSource(holdLimit.Token, token);
-            return await WriteChunksAsync(messages, characteristic, holdToken.Token);
+            return await WriteChunksAsync(messages, characteristic, packetSize ?? _profile!.PacketSize, holdToken.Token);
         }
         finally
         {
@@ -271,11 +272,10 @@ public sealed class GatedBluetoothLEDevice : IBluetoothLEDevice
     }
 
     // Writes the chunks with one retry per chunk; the gate is held by the caller.
-    private async Task<RawWriteOutcome> WriteChunksAsync(IReadOnlyList<byte[]> messages, IGattCharacteristic characteristic, CancellationToken token)
+    private async Task<RawWriteOutcome> WriteChunksAsync(IReadOnlyList<byte[]> messages, IGattCharacteristic characteristic, int packetSize, CancellationToken token)
     {
         var chunks = 0;
         var bytes = 0;
-        var packetSize = _profile!.PacketSize;
         foreach (var message in messages)
         {
             for (var offset = 0; offset < message.Length; offset += packetSize)
