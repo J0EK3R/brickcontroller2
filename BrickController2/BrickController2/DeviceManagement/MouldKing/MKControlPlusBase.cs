@@ -66,6 +66,23 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     private static readonly TimeSpan RESEND_DELAY = TimeSpan.FromMilliseconds(1000);
 
     /// <summary>
+    /// How often one packet of a message is tried before the whole message counts as failed. A platform may
+    /// refuse a write for a moment (Android: the previous GATT operation is still in progress), the retry
+    /// completes the message instead of leaving a torn one (first packet without the closing 'W').
+    /// </summary>
+    private const int PACKET_MAX_ATTEMPTS = 4;
+
+    /// <summary>
+    /// Wait time between two attempts of one packet.
+    /// </summary>
+    private static readonly TimeSpan PACKET_RETRY_DELAY = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>
+    /// Pause of the output loop after a failed speed write, so that a broken link is not hammered at the loop rate.
+    /// </summary>
+    private static readonly TimeSpan WRITE_FAILURE_PAUSE = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
     /// max number of characters per BLE write (default ATT MTU of 23 minus 3 bytes header).
     /// Longer messages are split into several packets, the module reassembles them up to the closing 'W'.
     /// A larger MTU would allow a single write, but there is no MTU API in the BLE abstraction.
@@ -164,6 +181,20 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// of the last speed values. Only used by the output loop.
     /// </summary>
     private ImmutableArray<char> _lastSentFlags;
+
+    /// <summary>
+    /// Speed message (with the flags it was built with) whose write failed. The output group hands out a changed
+    /// value only a few times (<c>MAX_SEND_ATTEMPTS</c>), so without this the requested value would be lost after
+    /// a few failed writes and only the old committed values would be resent. Null if nothing is pending.
+    /// Only used by the output loop.
+    /// </summary>
+    private (string Message, ImmutableArray<char> Flags)? _unsentSpeed;
+
+    /// <summary>
+    /// Number of failed message writes in a row, for the Release trace (only the first failure and the
+    /// recovery are traced, not every one of the 50 attempts per second).
+    /// </summary>
+    private int _writeFailuresInRow;
 
     /// <summary>
     /// Configuration (output type, base angle, max angle, ...) of each channel.
@@ -1295,12 +1326,14 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             for (int offset = 0; offset < bytes.Length; offset += MAX_PACKET_LENGTH)
             {
                 var chunk = bytes.AsSpan(offset, Math.Min(MAX_PACKET_LENGTH, bytes.Length - offset)).ToArray();
-                if (!await bleDevice.WriteNoResponseAsync(characteristic, chunk, token).ConfigureAwait(false))
+                if (!await WritePacketAsync(bleDevice, characteristic, chunk, token).ConfigureAwait(false))
                 {
+                    TraceWriteFailure(message, offset, bytes.Length);
                     return false;
                 }
             }
 
+            TraceWriteRecovered();
             return true;
         }
         catch (Exception)
@@ -1310,6 +1343,67 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         finally
         {
             _writeLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Writes one packet. A refused write is repeated a few times, because a message whose later packet is
+    /// missing is a torn message that the module has to resynchronise on.
+    /// </summary>
+    /// <param name="bleDevice">Connection to write to.</param>
+    /// <param name="characteristic">Write characteristic.</param>
+    /// <param name="packet">At most <see cref="MAX_PACKET_LENGTH"/> bytes.</param>
+    /// <param name="token">Cancels the write.</param>
+    /// <returns>True if one of the attempts was accepted.</returns>
+    private static async Task<bool> WritePacketAsync(IBluetoothLEDevice bleDevice, IGattCharacteristic characteristic, byte[] packet, CancellationToken token)
+    {
+        for (int attempt = 1; attempt <= PACKET_MAX_ATTEMPTS; attempt++)
+        {
+            if (await bleDevice.WriteNoResponseAsync(characteristic, packet, token).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            // a lost link is not retried, the caller reports the failure
+            if (bleDevice.State != BluetoothLEDeviceState.Connected)
+            {
+                return false;
+            }
+
+            // no pause after the last attempt
+            if (attempt < PACKET_MAX_ATTEMPTS)
+            {
+                await Task.Delay(PACKET_RETRY_DELAY, token).ConfigureAwait(false);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Release trace of a failed message write. Only the first failure of a streak is traced.
+    /// </summary>
+    /// <param name="message">The message that could not be written completely.</param>
+    /// <param name="offset">Offset of the packet that failed (0 = first packet, the message is not torn).</param>
+    /// <param name="length">Length of the message.</param>
+    private void TraceWriteFailure(string message, int offset, int length)
+    {
+        if (Interlocked.Increment(ref _writeFailuresInRow) == 1)
+        {
+            Trace.TraceWarning($"{GetType().Name} {Address}: write failed at offset {offset} of {length} ({PACKET_MAX_ATTEMPTS} attempts), message {message}"
+                + (offset > 0 ? " (torn message)" : string.Empty));
+        }
+    }
+
+    /// <summary>
+    /// Release trace of the first successful message write after a streak of failures.
+    /// </summary>
+    private void TraceWriteRecovered()
+    {
+        var failures = Interlocked.Exchange(ref _writeFailuresInRow, 0);
+        if (failures > 0)
+        {
+            Trace.TraceInformation($"{GetType().Name} {Address}: writes work again after {failures} failed messages");
         }
     }
 
@@ -1613,6 +1707,7 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             // start with an all-zero message
             _outputValues.Initialize();
             _lastSentFlags = _config.ChannelFlags;
+            _unsentSpeed = null;
 
             // servo channels: hold the center position, the targets set during the connect setup were cleared above
             _servoTargets.Initialize();
@@ -1641,12 +1736,25 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                 // ---- normal motors: speed values ----
                 if (TryBuildSpeedMessage(flags, out var speedMessage))
                 {
-                    // the values changed (or a previous attempt failed), so send them
-                    if (await SendSpeedMessageAsync(speedMessage, flags, token).ConfigureAwait(false))
+                    // new values supersede a message that is still waiting for a retry
+                    _unsentSpeed = (speedMessage, flags);
+                }
+
+                if (_unsentSpeed is { } unsent)
+                {
+                    // the values changed or the previous write failed, so send them
+                    if (await SendSpeedMessageAsync(unsent.Message, unsent.Flags, token).ConfigureAwait(false))
                     {
                         // tell the group that these values were applied, so they are not sent again
+                        _unsentSpeed = null;
                         _outputValues.Commit();
                         lastSent.Restart();
+                    }
+                    else
+                    {
+                        // keep the message for the next iteration (the group would stop handing it out after a few
+                        // attempts and the old values would be resent instead) and do not hammer a broken link
+                        await Task.Delay(WRITE_FAILURE_PAUSE, token).ConfigureAwait(false);
                     }
                 }
                 else if (!flags.AsSpan().SequenceEqual(_lastSentFlags.AsSpan()))
@@ -1659,6 +1767,11 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                         _lastSentFlags = flags;
                         lastSent.Restart();
                     }
+                    else
+                    {
+                        // retried in the next iteration, but not at the loop rate
+                        await Task.Delay(WRITE_FAILURE_PAUSE, token).ConfigureAwait(false);
+                    }
                 }
                 else if (lastSent.Elapsed > RESEND_DELAY)
                 {
@@ -1670,8 +1783,10 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                         // nothing to resend, check again after the delay
                         lastSent.Restart();
                     }
-                    else if (await SendSpeedMessageAsync(resendMessage, flags, token).ConfigureAwait(false))
+                    else
                     {
+                        // a failed safety-net resend is tried again after the next interval, not every iteration
+                        await SendSpeedMessageAsync(resendMessage, flags, token).ConfigureAwait(false);
                         lastSent.Restart();
                     }
                 }
