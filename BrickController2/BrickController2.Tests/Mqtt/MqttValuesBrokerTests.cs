@@ -24,15 +24,16 @@ public sealed class MqttValuesBrokerTests : IAsyncLifetime
     private OutputValuePublisher _publisher = null!;
     private MqttNetTransport _transport = null!;
     private TestDevice _device = null!;
+    private System.Collections.ObjectModel.ObservableCollection<Device> _devices = null!;
 
     public async ValueTask InitializeAsync()
     {
         _broker = await MqttBrokerIntegrationTests.TestBroker.StartAsync(0, _seen);
         _device = new TestDevice("AA:BB:CC:DD:EE:FF", name: "Crane", type: DeviceType.MK6);
         _device.SetState(DeviceState.Connected);
-        var devices = new System.Collections.ObjectModel.ObservableCollection<Device> { _device };
+        _devices = new System.Collections.ObjectModel.ObservableCollection<Device> { _device };
         var manager = new Mock<IDeviceManager>();
-        manager.SetupGet(m => m.Devices).Returns(devices);
+        manager.SetupGet(m => m.Devices).Returns(_devices);
 
         var preferences = new MemoryPreferences();
         var settings = new MqttSettings(preferences, new FakeMqttEnvironment())
@@ -76,27 +77,30 @@ public sealed class MqttValuesBrokerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Values_ReachTheSubscriber_WithQosZero_NotRetained()
+    public async Task Values_ReachTheSubscriber_WithQosZero_Retained()
     {
         var (watcher, received) = await SubscribeAsync("bc2/test/device/+/channel/+");
         using var _ = watcher;
+        await WaitForInitialZerosAsync(received);
+        received.Clear();
 
         _device.ApplyOutput(0, 0.5f);
         await Wait.UntilAsync(() => received.Any(m => m.Payload == "0.5"), "first value");
         _device.ApplyOutput(0, 0f);
         await Wait.UntilAsync(() => received.Any(m => m.Payload == "0"), "zero");
 
-        received.Select(m => (m.Topic, m.Payload, m.Retain)).Should().Equal(
-            ("bc2/test/device/mk6_aabbccddeeff/channel/0", "0.5", false),
-            ("bc2/test/device/mk6_aabbccddeeff/channel/0", "0", false));
-        _seen.Where(m => m.Topic.Contains("/channel/")).Should().OnlyContain(m => m.Qos == 0 && !m.Retain);
+        // messages that reach a live subscriber are delivered without the retain flag (MQTT 3.1.1), so check what the broker stored
+        received.Select(m => (m.Topic, m.Payload)).Should().Equal(
+            ("bc2/test/device/mk6_aabbccddeeff/channel/0", "0.5"),
+            ("bc2/test/device/mk6_aabbccddeeff/channel/0", "0"));
+        _seen.Where(m => m.Topic.Contains("/channel/")).Should().OnlyContain(m => m.Qos == 0 && m.Retain);
     }
 
     [Fact]
-    public async Task ALateSubscriber_SeesNoRetainedChannelMessage()
+    public async Task ALateSubscriber_GetsTheCurrentValueOfEveryChannel_AsRetainedMessage()
     {
         _device.ApplyOutput(0, 0.5f);
-        await Wait.UntilAsync(() => _seen.Any(m => m.Topic.Contains("/channel/")), "value published");
+        await Wait.UntilAsync(() => _seen.Any(m => m.Payload == "0.5"), "value published");
 
         var (watcher, received) = await SubscribeAsync("bc2/test/device/+/channel/+");
         using var _ = watcher;
@@ -105,8 +109,47 @@ public sealed class MqttValuesBrokerTests : IAsyncLifetime
         await watcher.PublishAsync(new MqttOutgoing("bc2/test/device/marker/channel/0", "m", 0, false), CancellationToken.None);
         await Wait.UntilAsync(() => received.Any(m => m.Topic == "bc2/test/device/marker/channel/0"), "marker delivered");
 
+        var retained = received.Where(m => m.Topic != "bc2/test/device/marker/channel/0").ToList();
+        retained.Should().OnlyContain(m => m.Retain);
+        retained.Single(m => m.Topic.EndsWith("/channel/0")).Payload.Should().Be("0.5");
+        retained.Single(m => m.Topic.EndsWith("/channel/1")).Payload.Should().Be("0");
+    }
+
+    [Fact]
+    public async Task ADeviceThatConnectsLater_PublishesZeroForEveryChannel()
+    {
+        var late = new TestDevice("11:22:33:44:55:66", name: "Late", type: DeviceType.MK6);
+        _devices.Add(late);
+        var (watcher, received) = await SubscribeAsync("bc2/test/device/mk6_112233445566/channel/+");
+        using var _ = watcher;
+
+        late.SetState(DeviceState.Connected);
+
+        await Wait.UntilAsync(() => received.Count(m => m.Payload == "0") >= 2, "initial zeros");
+        received.Select(m => m.Topic).Distinct().Should().BeEquivalentTo(
+            ["bc2/test/device/mk6_112233445566/channel/0", "bc2/test/device/mk6_112233445566/channel/1"]);
+    }
+
+    [Fact]
+    public async Task ARemovedDevice_LeavesNoRetainedChannelTopic()
+    {
+        _device.ApplyOutput(0, 0.5f);
+        await Wait.UntilAsync(() => _seen.Any(m => m.Payload == "0.5"), "value published");
+
+        _devices.Remove(_device);
+        await Wait.UntilAsync(() => _seen.Any(m => m.Topic.EndsWith("/channel/0") && m.Payload.Length == 0), "cleared");
+
+        var (watcher, received) = await SubscribeAsync("bc2/test/device/+/channel/+");
+        using var _ = watcher;
+        await watcher.PublishAsync(new MqttOutgoing("bc2/test/device/marker/channel/0", "m", 0, false), CancellationToken.None);
+        await Wait.UntilAsync(() => received.Any(m => m.Topic == "bc2/test/device/marker/channel/0"), "marker delivered");
+
         received.Where(m => m.Topic != "bc2/test/device/marker/channel/0").Should().BeEmpty();
     }
+
+    // The snapshot after the connect publishes a retained 0 for both channels of the connected device.
+    private static Task WaitForInitialZerosAsync(ConcurrentQueue<MqttReceived> received)
+        => Wait.UntilAsync(() => received.Count >= 2, "initial zeros");
 
     [Fact]
     public async Task ABurst_IsThrottled_AndTheLastValueArrives()
