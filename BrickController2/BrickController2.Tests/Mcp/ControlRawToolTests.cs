@@ -494,7 +494,7 @@ public class ControlRawToolTests : IDisposable
         await ControlHarness.Run(_h.Set, $$"""{"deviceId":"{{device.Id}}","channel":0,"value":0.3}""");
         _h.DeviceManager.Setup(m => m.IsBluetoothOnAsync()).Returns(Task.FromResult(true));
         var tool = new ControlAppInfoToolDecorator(
-            new AppInfoTool(new FakeEnvironment(), _h.DeviceManager.Object, _h.State, _h.Trace, _h.Traffic), _h.Settings, _h.Session, _h.Leases, _h.Advertiser);
+            new AppInfoTool(new FakeEnvironment(), _h.DeviceManager.Object, _h.State, _h.Trace, _h.Traffic, new Lazy<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>(() => throw new InvalidOperationException())), _h.Settings, _h.Session, _h.Leases, _h.Advertiser);
 
         var json = await ControlHarness.Run(tool);
 
