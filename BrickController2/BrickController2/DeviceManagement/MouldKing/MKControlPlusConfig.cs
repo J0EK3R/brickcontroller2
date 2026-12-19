@@ -12,7 +12,7 @@ namespace BrickController2.DeviceManagement.MouldKing;
 /// <param name="Enabled">True if the limits are used for the channel.</param>
 /// <param name="MinUnits">Negative limit (zero or negative).</param>
 /// <param name="MaxUnits">Positive limit (zero or positive).</param>
-internal readonly record struct MKH4ChannelLimit(bool Enabled, int MinUnits, int MaxUnits);
+internal readonly record struct MKControlPlusChannelLimit(bool Enabled, int MinUnits, int MaxUnits);
 
 /// <summary>
 /// Which parts of the configuration have to be sent to the module after a settings change.
@@ -20,7 +20,7 @@ internal readonly record struct MKH4ChannelLimit(bool Enabled, int MinUnits, int
 /// <param name="StallProtection">The stall protection (F) has to be sent.</param>
 /// <param name="MotorStrength">The motor strength (b) has to be sent.</param>
 /// <param name="LimitChannels">Channels whose limits (9) have to be sent.</param>
-internal readonly record struct MKH4ConfigChanges(bool StallProtection, bool MotorStrength, IReadOnlyList<int> LimitChannels)
+internal readonly record struct MKControlPlusConfigChanges(bool StallProtection, bool MotorStrength, IReadOnlyList<int> LimitChannels)
 {
     /// <summary>
     /// True if nothing has to be sent.
@@ -29,21 +29,21 @@ internal readonly record struct MKH4ConfigChanges(bool StallProtection, bool Mot
 }
 
 /// <summary>
-/// Immutable snapshot of the device settings of the MKH4.0 module. It is built from the stored settings and
+/// Immutable snapshot of the device settings of a Control Plus style hub (MKH4.0, MKH6.0). It is built from the stored settings and
 /// replaced as a whole when a setting changes, so the output loop and the notification thread never see
 /// half-updated values. The defaults reproduce the behaviour of the module without any settings.
 /// </summary>
-internal sealed class MKH4Config
+internal sealed class MKControlPlusConfig
 {
     /// <summary>
-    /// Leading digit of a channel in the speed message (T144) if the limits of the channel are enabled.
+    /// Leading digit of a channel in the speed message (T1n4) if the limits of the channel are enabled.
     /// The meaning of the digit in the module is unverified. If the opposite assignment turns out to be
     /// right, swap this and <see cref="LimitDisabledFlag"/> (one line each).
     /// </summary>
     internal const char LimitEnabledFlag = '1';
 
     /// <summary>
-    /// Leading digit of a channel in the speed message (T144) if the limits of the channel are not enabled
+    /// Leading digit of a channel in the speed message (T1n4) if the limits of the channel are not enabled
     /// (normal operation).
     /// </summary>
     internal const char LimitDisabledFlag = '0';
@@ -58,27 +58,27 @@ internal sealed class MKH4Config
     /// <summary>
     /// Setting name of the stall protection switch.
     /// </summary>
-    internal const string StallProtectionName = "MKH4StallProtection";
+    internal const string StallProtectionName = "MKControlPlusStallProtection";
 
     /// <summary>
     /// Setting name of the speed of position moves (percent).
     /// </summary>
-    internal const string MoveSpeedName = "MKH4MoveSpeed";
+    internal const string MoveSpeedName = "MKControlPlusMoveSpeed";
 
     /// <summary>
     /// Setting name of the switch that enables sending the motor strength.
     /// </summary>
-    internal const string MotorStrengthEnabledName = "MKH4MotorStrengthEnabled";
+    internal const string MotorStrengthEnabledName = "MKControlPlusMotorStrengthEnabled";
 
     /// <summary>
     /// Setting name of the motor strength (percent).
     /// </summary>
-    internal const string MotorStrengthName = "MKH4MotorStrength";
+    internal const string MotorStrengthName = "MKControlPlusMotorStrength";
 
     /// <summary>
     /// Setting name of the settings group that holds the motor strength settings.
     /// </summary>
-    internal const string MotorStrengthGroupName = "MKH4GroupMotorStrength";
+    internal const string MotorStrengthGroupName = "MKControlPlusGroupMotorStrength";
 
     // ---- defaults, identical to the behaviour without settings ----
 
@@ -115,42 +115,42 @@ internal sealed class MKH4Config
     /// <summary>
     /// Default motor type of every channel.
     /// </summary>
-    internal const MKH4MotorType DefaultMotorType = MKH4MotorType.XL;
+    internal const MKControlPlusMotorType DefaultMotorType = MKControlPlusMotorType.XL;
 
     /// <summary>
-    /// Name of the "limits enabled" setting of a channel (e.g. MKH4LimitEnabledA).
+    /// Name of the "limits enabled" setting of a channel (e.g. MKControlPlusLimitEnabledA).
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
-    internal static string LimitEnabledName(int channel) => $"MKH4LimitEnabled{ChannelLetter(channel)}";
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
+    internal static string LimitEnabledName(int channel) => $"MKControlPlusLimitEnabled{ChannelLetter(channel)}";
 
     /// <summary>
-    /// Name of the positive limit setting of a channel (e.g. MKH4LimitMaxA).
+    /// Name of the positive limit setting of a channel (e.g. MKControlPlusLimitMaxA).
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
-    internal static string LimitMaxName(int channel) => $"MKH4LimitMax{ChannelLetter(channel)}";
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
+    internal static string LimitMaxName(int channel) => $"MKControlPlusLimitMax{ChannelLetter(channel)}";
 
     /// <summary>
-    /// Name of the negative limit setting of a channel (e.g. MKH4LimitMinA).
+    /// Name of the negative limit setting of a channel (e.g. MKControlPlusLimitMinA).
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
-    internal static string LimitMinName(int channel) => $"MKH4LimitMin{ChannelLetter(channel)}";
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
+    internal static string LimitMinName(int channel) => $"MKControlPlusLimitMin{ChannelLetter(channel)}";
 
     /// <summary>
-    /// Name of the motor type setting of a channel (e.g. MKH4MotorTypeA).
+    /// Name of the motor type setting of a channel (e.g. MKControlPlusMotorTypeA).
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
-    internal static string MotorTypeName(int channel) => $"MKH4MotorType{ChannelLetter(channel)}";
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
+    internal static string MotorTypeName(int channel) => $"MKControlPlusMotorType{ChannelLetter(channel)}";
 
     /// <summary>
-    /// Name of the settings group of a channel (e.g. MKH4GroupLimitA).
+    /// Name of the settings group of a channel (e.g. MKControlPlusGroupLimitA).
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
-    internal static string LimitGroupName(int channel) => $"MKH4GroupLimit{ChannelLetter(channel)}";
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
+    internal static string LimitGroupName(int channel) => $"MKControlPlusGroupLimit{ChannelLetter(channel)}";
 
     /// <summary>
     /// Port letter of a channel index (0 = A, 1 = B, ...).
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
     private static char ChannelLetter(int channel) => (char)('A' + channel);
 
     /// <summary>
@@ -162,13 +162,13 @@ internal sealed class MKH4Config
     /// <param name="motorStrength">Motor strength in percent.</param>
     /// <param name="limits">Limits of each channel.</param>
     /// <param name="motorTypes">Motor type of each channel.</param>
-    private MKH4Config(
+    private MKControlPlusConfig(
         bool stallProtection,
         float moveSpeed,
         bool motorStrengthEnabled,
         int motorStrength,
-        ImmutableArray<MKH4ChannelLimit> limits,
-        ImmutableArray<MKH4MotorType> motorTypes)
+        ImmutableArray<MKControlPlusChannelLimit> limits,
+        ImmutableArray<MKControlPlusMotorType> motorTypes)
     {
         StallProtection = stallProtection;
         MoveSpeed = moveSpeed;
@@ -202,21 +202,21 @@ internal sealed class MKH4Config
     /// <summary>
     /// Limit settings of each channel.
     /// </summary>
-    public ImmutableArray<MKH4ChannelLimit> Limits { get; }
+    public ImmutableArray<MKControlPlusChannelLimit> Limits { get; }
 
     /// <summary>
     /// Motor type of each channel.
     /// </summary>
-    public ImmutableArray<MKH4MotorType> MotorTypes { get; }
+    public ImmutableArray<MKControlPlusMotorType> MotorTypes { get; }
 
     /// <summary>
     /// Encoder units per degree of the motor connected to a channel.
     /// </summary>
-    /// <param name="channel">Channel index (0 = A ... 3 = D).</param>
+    /// <param name="channel">Channel index (0 = A ... 5 = F).</param>
     public double UnitsPerDegree(int channel) => UnitsPerDegree(MotorTypes[channel]);
 
     /// <summary>
-    /// Leading digit of each channel in the speed message (T144), derived from the limit settings.
+    /// Leading digit of each channel in the speed message (T1n4), derived from the limit settings.
     /// </summary>
     public ImmutableArray<char> ChannelFlags { get; }
 
@@ -225,8 +225,9 @@ internal sealed class MKH4Config
     /// stored values of another representation (e.g. double or long from JSON) are converted.
     /// </summary>
     /// <param name="settings">Stored settings of the device, may be null.</param>
+    /// <param name="channelCount">Number of motor ports of the hub (4 for the MKH4.0, 6 for the MKH6.0).</param>
     /// <returns>The configuration snapshot.</returns>
-    internal static MKH4Config FromSettings(IEnumerable<NamedSetting> settings)
+    internal static MKControlPlusConfig FromSettings(IEnumerable<NamedSetting> settings, int channelCount = 4)
     {
         // evaluate once, the lookups below walk the collection several times
         var list = settings?.ToList() ?? [];
@@ -234,18 +235,18 @@ internal sealed class MKH4Config
         T Read<T>(string name, T defaultValue) => list.FirstOrDefault(s => s.Name == name).GetValue(defaultValue);
 
         // the motor type is read first, because the limit units depend on it
-        var motorTypes = Enumerable.Range(0, MKH4.CHANNEL_COUNT)
+        var motorTypes = Enumerable.Range(0, channelCount)
             .Select(channel => Read(MotorTypeName(channel), DefaultMotorType))
             .ToImmutableArray();
 
-        var limits = Enumerable.Range(0, MKH4.CHANNEL_COUNT)
-            .Select(channel => new MKH4ChannelLimit(
+        var limits = Enumerable.Range(0, channelCount)
+            .Select(channel => new MKControlPlusChannelLimit(
                 Read(LimitEnabledName(channel), DefaultLimitEnabled),
                 -PercentToUnits(Read<Percent>(LimitMinName(channel), DefaultLimitPercent), motorTypes[channel]),
                 PercentToUnits(Read<Percent>(LimitMaxName(channel), DefaultLimitPercent), motorTypes[channel])))
             .ToImmutableArray();
 
-        return new MKH4Config(
+        return new MKControlPlusConfig(
             Read(StallProtectionName, DefaultStallProtection),
             PercentToMoveSpeed(Read<Percent>(MoveSpeedName, DefaultMoveSpeedPercent)),
             Read(MotorStrengthEnabledName, DefaultMotorStrengthEnabled),
@@ -255,16 +256,16 @@ internal sealed class MKH4Config
     }
 
     /// <summary>
-    /// Encoder units per degree of a motor type (see <see cref="MKH4MotorParameters"/>).
+    /// Encoder units per degree of a motor type (see <see cref="MKControlPlusMotorParameters"/>).
     /// </summary>
     /// <param name="type">Motor type.</param>
-    internal static double UnitsPerDegree(MKH4MotorType type) => MKH4MotorParameters.For(type).UnitsPerDegree;
+    internal static double UnitsPerDegree(MKControlPlusMotorType type) => MKControlPlusMotorParameters.For(type).UnitsPerDegree;
 
     /// <summary>
     /// Encoder units of one percent of a revolution of a motor type (XL: 5940, L/M: 3950, both exact).
     /// </summary>
     /// <param name="type">Motor type.</param>
-    internal static double UnitsPerPercent(MKH4MotorType type) => MKH4MotorParameters.For(type).UnitsPerPercent;
+    internal static double UnitsPerPercent(MKControlPlusMotorType type) => MKControlPlusMotorParameters.For(type).UnitsPerPercent;
 
     /// <summary>
     /// Converts a percentage of a revolution to encoder units (XL: 0..594000, L/M: 0..395000),
@@ -272,7 +273,7 @@ internal sealed class MKH4Config
     /// </summary>
     /// <param name="percent">Percentage of a revolution.</param>
     /// <param name="type">Motor type that defines the units per percent.</param>
-    internal static int PercentToUnits(float percent, MKH4MotorType type)
+    internal static int PercentToUnits(float percent, MKControlPlusMotorType type)
         => (int)Math.Round(Math.Clamp(percent, 0f, 100f) * UnitsPerPercent(type));
 
     /// <summary>
@@ -288,7 +289,7 @@ internal sealed class MKH4Config
     /// </summary>
     /// <param name="oldConfig">Configuration the module currently has.</param>
     /// <param name="newConfig">Configuration to be applied.</param>
-    internal static MKH4ConfigChanges GetChanges(MKH4Config oldConfig, MKH4Config newConfig)
+    internal static MKControlPlusConfigChanges GetChanges(MKControlPlusConfig oldConfig, MKControlPlusConfig newConfig)
     {
         var stallProtection = oldConfig.StallProtection != newConfig.StallProtection;
 
@@ -308,6 +309,6 @@ internal sealed class MKH4Config
             }
         }
 
-        return new MKH4ConfigChanges(stallProtection, motorStrength, limitChannels);
+        return new MKControlPlusConfigChanges(stallProtection, motorStrength, limitChannels);
     }
 }

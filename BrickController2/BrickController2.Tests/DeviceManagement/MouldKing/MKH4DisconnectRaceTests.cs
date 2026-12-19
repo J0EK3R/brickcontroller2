@@ -40,7 +40,7 @@ public class MKH4DisconnectRaceTests
             .ReturnsAsync(true);
 
         SetField(device, typeof(BluetoothDevice), "_bleDevice", ble.Object);
-        SetField(device, typeof(MKH4), "_characteristic_AE3B_Write_No_Response", Mock.Of<IGattCharacteristic>());
+        SetField(device, typeof(MKControlPlusBase), "_characteristic_AE3B_Write_No_Response", Mock.Of<IGattCharacteristic>());
         return (device, ble);
     }
 
@@ -48,7 +48,7 @@ public class MKH4DisconnectRaceTests
         => owner.GetField(name, AnyInstance)!.SetValue(target, value);
 
     private static SemaphoreSlim GetWriteLock(MKH4 device)
-        => (SemaphoreSlim)typeof(MKH4).GetField("_writeLock", AnyInstance)!.GetValue(device)!;
+        => (SemaphoreSlim)typeof(MKControlPlusBase).GetField("_writeLock", AnyInstance)!.GetValue(device)!;
 
     /// <summary>
     /// Simulates the disconnect: cleanup clears the characteristics, DisconnectInternalAsync clears the BLE device
@@ -57,7 +57,7 @@ public class MKH4DisconnectRaceTests
     /// </summary>
     private static void SimulateDisconnect(MKH4 device, bool clearBleDevice)
     {
-        typeof(MKH4).GetMethod("BeforeDisconnectCleanup", AnyInstance)!.Invoke(device, null);
+        typeof(MKControlPlusBase).GetMethod("BeforeDisconnectCleanup", AnyInstance)!.Invoke(device, null);
         if (clearBleDevice)
         {
             SetField(device, typeof(BluetoothDevice), "_bleDevice", null);
@@ -68,7 +68,7 @@ public class MKH4DisconnectRaceTests
     /// Delivers a complete "ready" message (T01711W) as AE3C notification.
     /// </summary>
     private static void Notify(MKH4 device)
-        => typeof(MKH4).GetMethod("OnCharacteristicChanged", AnyInstance)!.Invoke(device, [NotifyUuid, "T01711W"u8.ToArray()]);
+        => typeof(MKControlPlusBase).GetMethod("OnCharacteristicChanged", AnyInstance)!.Invoke(device, [NotifyUuid, "T01711W"u8.ToArray()]);
 
     [Theory]
     [InlineData(false)]
@@ -113,7 +113,7 @@ public class MKH4DisconnectRaceTests
         var (device, ble) = CreateConnectedDevice();
         SimulateDisconnect(device, clearBleDevice);
 
-        var method = typeof(MKH4).GetMethod("WriteMessageAsync", AnyInstance)!;
+        var method = typeof(MKControlPlusBase).GetMethod("WriteMessageAsync", AnyInstance)!;
         var result = await (Task<bool>)method.Invoke(device, ["T002W", TestContext.Current.CancellationToken])!;
 
         result.Should().BeFalse();

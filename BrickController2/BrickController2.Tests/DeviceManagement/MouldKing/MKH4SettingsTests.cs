@@ -31,16 +31,16 @@ public class MKH4SettingsTests
         var byName = device.CurrentSettings.ToDictionary(s => s.Name);
         byName.Should().HaveCount(4 + 4 * 4);
 
-        byName[MKH4Config.StallProtectionName].Value.Should().Be(true);
-        byName[MKH4Config.MoveSpeedName].Value.Should().Be(new Percent(62.5f));
-        byName[MKH4Config.MotorStrengthEnabledName].Value.Should().Be(false);
-        byName[MKH4Config.MotorStrengthName].Value.Should().Be(new Percent(100f));
-        byName[MKH4Config.MotorStrengthName].Group.Should().Be(MKH4Config.MotorStrengthGroupName);
+        byName[MKControlPlusConfig.StallProtectionName].Value.Should().Be(true);
+        byName[MKControlPlusConfig.MoveSpeedName].Value.Should().Be(new Percent(62.5f));
+        byName[MKControlPlusConfig.MotorStrengthEnabledName].Value.Should().Be(false);
+        byName[MKControlPlusConfig.MotorStrengthName].Value.Should().Be(new Percent(100f));
+        byName[MKControlPlusConfig.MotorStrengthName].Group.Should().Be(MKControlPlusConfig.MotorStrengthGroupName);
 
-        byName["MKH4LimitEnabledA"].Group.Should().Be("MKH4GroupLimitA");
-        byName["MKH4LimitEnabledA"].Value.Should().Be(false);
-        byName["MKH4LimitMaxD"].Value.Should().Be(new Percent(17f));
-        byName["MKH4LimitMinD"].Group.Should().Be("MKH4GroupLimitD");
+        byName["MKControlPlusLimitEnabledA"].Group.Should().Be("MKControlPlusGroupLimitA");
+        byName["MKControlPlusLimitEnabledA"].Value.Should().Be(false);
+        byName["MKControlPlusLimitMaxD"].Value.Should().Be(new Percent(17f));
+        byName["MKControlPlusLimitMinD"].Group.Should().Be("MKControlPlusGroupLimitD");
     }
 
     [Fact]
@@ -58,10 +58,10 @@ public class MKH4SettingsTests
 
         foreach (var channel in Enumerable.Range(0, 4))
         {
-            var setting = byName[MKH4Config.MotorTypeName(channel)];
-            setting.Type.Should().Be(typeof(MKH4MotorType));
-            setting.Value.Should().Be(MKH4MotorType.XL);
-            setting.Group.Should().Be(MKH4Config.LimitGroupName(channel));
+            var setting = byName[MKControlPlusConfig.MotorTypeName(channel)];
+            setting.Type.Should().Be(typeof(MKControlPlusMotorType));
+            setting.Value.Should().Be(MKControlPlusMotorType.XL);
+            setting.Group.Should().Be(MKControlPlusConfig.LimitGroupName(channel));
         }
     }
 
@@ -74,7 +74,7 @@ public class MKH4SettingsTests
 
         // port A becomes an L motor, port B stays XL
         await device.UpdateDeviceSettingsAsync(
-            [new NamedSetting { Name = MKH4Config.MotorTypeName(0), Value = MKH4MotorType.L }]);
+            [new NamedSetting { Name = MKControlPlusConfig.MotorTypeName(0), Value = MKControlPlusMotorType.L }]);
 
         device.AngleToPosition(0, 180).Should().Be(197500);
         device.AngleToPosition(1, 180).Should().Be(297000);
@@ -83,9 +83,9 @@ public class MKH4SettingsTests
     [Fact]
     public void Settings_StoredValuesAreTakenOver()
     {
-        var device = CreateDevice(new NamedSetting { Name = MKH4Config.StallProtectionName, Value = false });
+        var device = CreateDevice(new NamedSetting { Name = MKControlPlusConfig.StallProtectionName, Value = false });
 
-        device.CurrentSettings.Single(s => s.Name == MKH4Config.StallProtectionName).Value.Should().Be(false);
+        device.CurrentSettings.Single(s => s.Name == MKControlPlusConfig.StallProtectionName).Value.Should().Be(false);
     }
 
     [Theory]
