@@ -1548,225 +1548,225 @@ namespace BrickController2.Resources {
         /// <summary>
         ///   Looks up a localized string similar to Port A.
         /// </summary>
-        internal static string MKH4GroupLimitA {
+        internal static string MKControlPlusGroupLimitA {
             get {
-                return ResourceManager.GetString("MKH4GroupLimitA", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusGroupLimitA", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Port B.
         /// </summary>
-        internal static string MKH4GroupLimitB {
+        internal static string MKControlPlusGroupLimitB {
             get {
-                return ResourceManager.GetString("MKH4GroupLimitB", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusGroupLimitB", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Port C.
         /// </summary>
-        internal static string MKH4GroupLimitC {
+        internal static string MKControlPlusGroupLimitC {
             get {
-                return ResourceManager.GetString("MKH4GroupLimitC", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusGroupLimitC", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Port D.
         /// </summary>
-        internal static string MKH4GroupLimitD {
+        internal static string MKControlPlusGroupLimitD {
             get {
-                return ResourceManager.GetString("MKH4GroupLimitD", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusGroupLimitD", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor strength.
         /// </summary>
-        internal static string MKH4GroupMotorStrength {
+        internal static string MKControlPlusGroupMotorStrength {
             get {
-                return ResourceManager.GetString("MKH4GroupMotorStrength", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusGroupMotorStrength", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor type.
         /// </summary>
-        internal static string MKH4MotorTypeA {
+        internal static string MKControlPlusMotorTypeA {
             get {
-                return ResourceManager.GetString("MKH4MotorTypeA", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMotorTypeA", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Limit positions.
         /// </summary>
-        internal static string MKH4LimitEnabledA {
+        internal static string MKControlPlusLimitEnabledA {
             get {
-                return ResourceManager.GetString("MKH4LimitEnabledA", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitEnabledA", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor type.
         /// </summary>
-        internal static string MKH4MotorTypeB {
+        internal static string MKControlPlusMotorTypeB {
             get {
-                return ResourceManager.GetString("MKH4MotorTypeB", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMotorTypeB", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Limit positions.
         /// </summary>
-        internal static string MKH4LimitEnabledB {
+        internal static string MKControlPlusLimitEnabledB {
             get {
-                return ResourceManager.GetString("MKH4LimitEnabledB", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitEnabledB", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor type.
         /// </summary>
-        internal static string MKH4MotorTypeC {
+        internal static string MKControlPlusMotorTypeC {
             get {
-                return ResourceManager.GetString("MKH4MotorTypeC", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMotorTypeC", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Limit positions.
         /// </summary>
-        internal static string MKH4LimitEnabledC {
+        internal static string MKControlPlusLimitEnabledC {
             get {
-                return ResourceManager.GetString("MKH4LimitEnabledC", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitEnabledC", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor type.
         /// </summary>
-        internal static string MKH4MotorTypeD {
+        internal static string MKControlPlusMotorTypeD {
             get {
-                return ResourceManager.GetString("MKH4MotorTypeD", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMotorTypeD", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Limit positions.
         /// </summary>
-        internal static string MKH4LimitEnabledD {
+        internal static string MKControlPlusLimitEnabledD {
             get {
-                return ResourceManager.GetString("MKH4LimitEnabledD", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitEnabledD", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Positive limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMaxA {
+        internal static string MKControlPlusLimitMaxA {
             get {
-                return ResourceManager.GetString("MKH4LimitMaxA", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMaxA", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Positive limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMaxB {
+        internal static string MKControlPlusLimitMaxB {
             get {
-                return ResourceManager.GetString("MKH4LimitMaxB", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMaxB", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Positive limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMaxC {
+        internal static string MKControlPlusLimitMaxC {
             get {
-                return ResourceManager.GetString("MKH4LimitMaxC", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMaxC", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Positive limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMaxD {
+        internal static string MKControlPlusLimitMaxD {
             get {
-                return ResourceManager.GetString("MKH4LimitMaxD", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMaxD", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Negative limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMinA {
+        internal static string MKControlPlusLimitMinA {
             get {
-                return ResourceManager.GetString("MKH4LimitMinA", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMinA", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Negative limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMinB {
+        internal static string MKControlPlusLimitMinB {
             get {
-                return ResourceManager.GetString("MKH4LimitMinB", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMinB", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Negative limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMinC {
+        internal static string MKControlPlusLimitMinC {
             get {
-                return ResourceManager.GetString("MKH4LimitMinC", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMinC", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Negative limit (% of one turn).
         /// </summary>
-        internal static string MKH4LimitMinD {
+        internal static string MKControlPlusLimitMinD {
             get {
-                return ResourceManager.GetString("MKH4LimitMinD", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusLimitMinD", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Motor strength (%).
         /// </summary>
-        internal static string MKH4MotorStrength {
+        internal static string MKControlPlusMotorStrength {
             get {
-                return ResourceManager.GetString("MKH4MotorStrength", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMotorStrength", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Set motor strength.
         /// </summary>
-        internal static string MKH4MotorStrengthEnabled {
+        internal static string MKControlPlusMotorStrengthEnabled {
             get {
-                return ResourceManager.GetString("MKH4MotorStrengthEnabled", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMotorStrengthEnabled", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Position move speed (%).
         /// </summary>
-        internal static string MKH4MoveSpeed {
+        internal static string MKControlPlusMoveSpeed {
             get {
-                return ResourceManager.GetString("MKH4MoveSpeed", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusMoveSpeed", resourceCulture);
             }
         }
         
         /// <summary>
         ///   Looks up a localized string similar to Stall protection.
         /// </summary>
-        internal static string MKH4StallProtection {
+        internal static string MKControlPlusStallProtection {
             get {
-                return ResourceManager.GetString("MKH4StallProtection", resourceCulture);
+                return ResourceManager.GetString("MKControlPlusStallProtection", resourceCulture);
             }
         }
         

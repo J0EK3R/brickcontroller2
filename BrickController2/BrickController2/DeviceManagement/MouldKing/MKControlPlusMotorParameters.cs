@@ -1,4 +1,4 @@
-// Per motor type parameters of the MKH4.0 module.
+// Per motor type parameters of a Control Plus hub (MKH4.0, MKH6.0).
 namespace BrickController2.DeviceManagement.MouldKing;
 
 /// <summary>
@@ -6,22 +6,22 @@ namespace BrickController2.DeviceManagement.MouldKing;
 /// changed without touching the others, even if some of them are equal today.
 /// </summary>
 /// <param name="UnitsPerTurn">Encoder position units of one revolution of the motor shaft.</param>
-internal readonly record struct MKH4MotorParameters(int UnitsPerTurn)
+internal readonly record struct MKControlPlusMotorParameters(int UnitsPerTurn)
 {
     /// <summary>
     /// Parameters of the XL motor (594000 units per turn, 1650 units per degree, measured).
     /// </summary>
-    internal static readonly MKH4MotorParameters XL = new(594000);
+    internal static readonly MKControlPlusMotorParameters XL = new(594000);
 
     /// <summary>
     /// Parameters of the L motor.
     /// </summary>
-    internal static readonly MKH4MotorParameters L = new(395000);
+    internal static readonly MKControlPlusMotorParameters L = new(395000);
 
     /// <summary>
     /// Parameters of the M motor.
     /// </summary>
-    internal static readonly MKH4MotorParameters M = new(395000);
+    internal static readonly MKControlPlusMotorParameters M = new(395000);
 
     /// <summary>
     /// Encoder units per degree (XL: 1650).
@@ -36,10 +36,10 @@ internal readonly record struct MKH4MotorParameters(int UnitsPerTurn)
     /// <summary>
     /// Returns the parameters of a motor type. Undefined values fall back to the XL motor.
     /// </summary>
-    internal static MKH4MotorParameters For(MKH4MotorType type) => type switch
+    internal static MKControlPlusMotorParameters For(MKControlPlusMotorType type) => type switch
     {
-        MKH4MotorType.L => L,
-        MKH4MotorType.M => M,
+        MKControlPlusMotorType.L => L,
+        MKControlPlusMotorType.M => M,
         _ => XL,
     };
 }
