@@ -64,6 +64,13 @@ internal sealed record FakeLinkScript
     public int FailFirstWrites { get; init; }
 
     /// <summary>
+    /// Decides per packet whether the platform refuses the write although the link is up (true = refuse), like
+    /// Android does while the previous GATT operation is still in progress. Called for every write attempt
+    /// with the packet bytes. Null = nothing is refused.
+    /// </summary>
+    public Func<byte[], bool>? RefusePacket { get; init; }
+
+    /// <summary>
     /// The platform disconnect does not return until the test calls <see cref="FakeMkh4Link.ReleaseDisconnect"/>.
     /// </summary>
     public bool HoldDisconnect { get; init; }
@@ -182,6 +189,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
     private readonly FakeLinkScript _script;
     private readonly object _lock = new();
     private readonly List<string> _writes = new();
+    private readonly List<string> _packets = new();
     private readonly TaskCompletionSource<string> _firstSpeedMessage = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private Action<Guid, byte[]?>? _onCharacteristicChanged;
@@ -220,6 +228,20 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
     /// Completes with the first speed message (T144... or T1E4...) written on this link.
     /// </summary>
     public Task<string> FirstSpeedMessage => _firstSpeedMessage.Task;
+
+    /// <summary>
+    /// Every accepted packet in the order it arrived (single ack bytes included).
+    /// </summary>
+    public IReadOnlyList<string> Packets
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _packets.ToArray();
+            }
+        }
+    }
 
     /// <summary>
     /// All complete messages successfully written (ack bytes are not listed).
@@ -361,10 +383,22 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
             return Task.FromResult(false);
         }
 
+        // a refused packet never reaches the module
+        if (_script.RefusePacket?.Invoke(data) == true)
+        {
+            return Task.FromResult(false);
+        }
+
         // like the platforms: nothing is written while the link is not connected
         if (State != BluetoothLEDeviceState.Connected)
         {
             return Task.FromResult(false);
+        }
+
+        // every accepted packet in order, to detect torn messages
+        lock (_lock)
+        {
+            _packets.Add(System.Text.Encoding.ASCII.GetString(data));
         }
 
         // single ack bytes are not interesting
