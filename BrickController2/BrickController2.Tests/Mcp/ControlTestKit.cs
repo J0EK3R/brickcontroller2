@@ -230,9 +230,34 @@ public sealed class FakeBleService : IBluetoothLEService
 
     public Task<bool> IsBluetoothLESupportedAsync() => Task.FromResult(true);
 
-    public Task<bool> IsBluetoothLEAdvertisingSupportedAsync() => Task.FromResult(true);
+    /// <summary>
+    /// Answer of the advertising support check.
+    /// </summary>
+    public bool AdvertisingSupported { get; set; } = true;
 
-    public Task<bool> IsBluetoothOnAsync() => Task.FromResult(true);
+    /// <summary>
+    /// Answer of the Bluetooth power check.
+    /// </summary>
+    public bool BluetoothOn { get; set; } = true;
+
+    /// <summary>
+    /// When true, CreateBluetoothLEAdvertiserDevice returns null (platform without an advertiser).
+    /// </summary>
+    public bool NoAdvertiser { get; set; }
+
+    /// <summary>
+    /// When set, StartAdvertiseAsync of the next advertiser device throws it.
+    /// </summary>
+    public Exception? FailNextStart { get; set; }
+
+    /// <summary>
+    /// Every advertiser device the service handed out, in creation order.
+    /// </summary>
+    public List<FakeAdvertiser> Advertisers { get; } = [];
+
+    public Task<bool> IsBluetoothLEAdvertisingSupportedAsync() => Task.FromResult(AdvertisingSupported);
+
+    public Task<bool> IsBluetoothOnAsync() => Task.FromResult(BluetoothOn);
 
     public Task<bool> ScanDevicesAsync(Action<ScanResult> scanCallback, CancellationToken token) => Task.FromResult(true);
 
@@ -242,7 +267,71 @@ public sealed class FakeBleService : IBluetoothLEService
         return Task.FromResult<IBluetoothLEDevice?>(For(address));
     }
 
-    public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice() => null;
+    public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice()
+    {
+        if (NoAdvertiser)
+        {
+            return null;
+        }
+
+        var advertiser = new FakeAdvertiser { StartFails = FailNextStart };
+        FailNextStart = null;
+        lock (Advertisers)
+        {
+            Advertisers.Add(advertiser);
+        }
+
+        return advertiser;
+    }
+}
+
+/// <summary>
+/// Advertiser device that records its calls as text ("start ...", "update ...", "stop", "dispose") and can fail on start.
+/// </summary>
+public sealed class FakeAdvertiser : IBluetoothLEAdvertiserDevice
+{
+    private readonly List<string> _calls = [];
+
+    /// <summary>
+    /// When set, StartAdvertiseAsync throws it.
+    /// </summary>
+    public Exception? StartFails { get; set; }
+
+    /// <summary>
+    /// The recorded calls.
+    /// </summary>
+    public IReadOnlyList<string> Calls
+    {
+        get { lock (_calls) { return [.. _calls]; } }
+    }
+
+    public Task StartAdvertiseAsync(AdvertisingInterval advertisingIterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
+    {
+        Add($"start {advertisingIterval} {txPowerLevel} {manufacturerId:X4} {Convert.ToHexString(rawData)}");
+        return StartFails is null ? Task.CompletedTask : Task.FromException(StartFails);
+    }
+
+    public Task StopAdvertiseAsync()
+    {
+        Add("stop");
+        return Task.CompletedTask;
+    }
+
+    public Task UpdateAdvertisedDataAsync(ushort manufacturerId, byte[] rawData)
+    {
+        Add($"update {manufacturerId:X4} {Convert.ToHexString(rawData)}");
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() => Add("dispose");
+
+    private void Add(string call)
+    {
+        lock (_calls)
+        {
+            _calls.Add(call);
+        }
+    }
 }
 
 public sealed class FixedProfileLookup(IRawProfile? profile) : IRawProfileLookup
@@ -667,7 +756,8 @@ public sealed class ControlHarness : IDisposable
         Server.SetupGet(s => s.Status).Returns(new McpServerStatus(McpServerState.Running, "http://x", null));
         Leases = new OutputLeaseManager(Clock, Outputs, Audit);
         Raw = new RawSender(Registry, Audit, Clock);
-        Session = new ControlSession(Server.Object, Settings, new Lazy<IBackgroundService>(() => Background), Registry, Leases, Raw, Probe, Dispatcher, Audit, Clock);
+        Advertiser = new RawAdvertiser(new Lazy<IBluetoothLEService>(() => Gated), Clock, Audit);
+        Session = new ControlSession(Server.Object, Settings, new Lazy<IBackgroundService>(() => Background), Registry, Leases, Raw, Advertiser, Probe, Dispatcher, Audit, Clock);
         Session.Start();
         Gate = new ControlGate(Settings, Audit);
         Gated = new GatedBluetoothLEService(Ble, Registry, new FixedProfileLookup(new TwProfile()), Clock);
@@ -676,6 +766,7 @@ public sealed class ControlHarness : IDisposable
         Guard = new CalibrationGuard();
         Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock, Guard);
         SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock, Guard);
+        AdvertiseRaw = new AdvertiseRawTool(Gate, DeviceManager.Object, Session, Advertiser, Traffic, Audit, Clock);
         SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Leases, Raw, Audit, Guard);
         Calibrate = new CalibrateOutputTool(Gate, DeviceManager.Object, Session, Leases, Raw, Guard, Audit, Clock);
         Creations.SetupGet(c => c.Creations).Returns(CreationList);
@@ -701,12 +792,14 @@ public sealed class ControlHarness : IDisposable
     public ObservableCollection<Device> Devices { get; } = [];
     public OutputLeaseManager Leases { get; }
     public RawSender Raw { get; }
+    public RawAdvertiser Advertiser { get; }
     public ControlSession Session { get; }
     public ControlGate Gate { get; }
     public ConnectDeviceTool Connect { get; }
     public DisconnectDeviceTool Disconnect { get; }
     public SetOutputTool Set { get; }
     public SendRawTool SendRaw { get; }
+    public AdvertiseRawTool AdvertiseRaw { get; }
     public SetDeviceSettingsTool SetSettings { get; }
     public CalibrationGuard Guard { get; }
     public CalibrateOutputTool Calibrate { get; }
@@ -777,6 +870,7 @@ public sealed class ControlHarness : IDisposable
     public void Dispose()
     {
         Session.Dispose();
+        Advertiser.Dispose();
         Leases.Dispose();
     }
 }
