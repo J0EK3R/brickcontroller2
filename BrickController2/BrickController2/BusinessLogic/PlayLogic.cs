@@ -42,7 +42,18 @@ namespace BrickController2.BusinessLogic
             _sequencePlayer = sequencePlayer;
         }
 
-        public ControllerProfile? ActiveProfile { get; set; }
+        public ControllerProfile? ActiveProfile
+        {
+            get;
+            set
+            {
+                field = value;
+                // tell ActivePlayLogics observers that another profile is played
+                ActivePlayLogics.NotifyChanged();
+            }
+        }
+
+        public Creation? Creation { get; set; }
 
         public CreationValidationResult ValidateCreation(Creation creation)
         {
