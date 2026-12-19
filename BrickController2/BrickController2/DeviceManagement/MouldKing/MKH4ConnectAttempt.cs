@@ -24,11 +24,26 @@ internal sealed class MKH4ConnectAttempt : IDisposable
     /// </summary>
     private enum Phase
     {
+        /// <summary>
+        /// The connect setup is running; a link loss is recorded and cancels the setup.
+        /// </summary>
         Setup,
+
+        /// <summary>
+        /// The setup finished successfully; a link loss is a regular disconnect that is forwarded.
+        /// </summary>
         Established,
+
+        /// <summary>
+        /// The attempt was given up; none of its late callbacks is forwarded.
+        /// </summary>
         Retired,
     }
 
+    /// <summary>
+    /// Guards <see cref="_phase"/> and <see cref="_linkLost"/>, which are written by the connect task and by the
+    /// platform callback thread. Never held while cancelling (see <see cref="CancelWithoutBlocking"/>).
+    /// </summary>
     private readonly object _lock = new();
 
     /// <summary>
@@ -41,7 +56,14 @@ internal sealed class MKH4ConnectAttempt : IDisposable
     /// </summary>
     private readonly CancellationTokenSource? _deadline;
 
+    /// <summary>
+    /// Current phase of the attempt. Guarded by <see cref="_lock"/>.
+    /// </summary>
     private Phase _phase = Phase.Setup;
+
+    /// <summary>
+    /// True if the link was lost while the attempt was in the setup phase. Guarded by <see cref="_lock"/>.
+    /// </summary>
     private bool _linkLost;
 
     /// <summary>
@@ -133,6 +155,7 @@ internal sealed class MKH4ConnectAttempt : IDisposable
     /// Returns true if the callback belongs to an established connection and has to be forwarded.
     /// A retired attempt never forwards.
     /// </summary>
+    /// <returns>True if the disconnect has to be forwarded to the device.</returns>
     public bool OnPlatformDisconnected()
     {
         lock (_lock)
@@ -159,6 +182,7 @@ internal sealed class MKH4ConnectAttempt : IDisposable
     /// Declares the setup as finished successfully. Fails if the link was lost before; after this call a loss
     /// is reported as a regular disconnect of an established connection.
     /// </summary>
+    /// <returns>True if the attempt is now established, false if the link was lost or the attempt is not in the setup phase.</returns>
     public bool TryEstablish()
     {
         lock (_lock)
