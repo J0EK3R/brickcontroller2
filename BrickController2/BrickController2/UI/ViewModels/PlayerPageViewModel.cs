@@ -47,6 +47,8 @@ namespace BrickController2.UI.ViewModels
             _playLogic = playLogic;
 
             Creation = parameters.Get<Creation>("creation");
+            // lets ActivePlayLogics observers see which creation is played
+            _playLogic.Creation = Creation;
 
             ControllerProfiles = new ObservableCollection<ControllerProfileViewModel>(Creation.ControllerProfiles.Select(profile => new ControllerProfileViewModel(this, profile)));
             // apply chosen profile (if present) or the first one 
