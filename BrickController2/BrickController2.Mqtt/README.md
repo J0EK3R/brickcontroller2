@@ -72,15 +72,19 @@ because `P/info` announces it (`features.values`).
 
 | Topic | Payload | QoS | Retain |
 |---|---|---|---|
-| `P/device/<tid>/channel/<n>` | actual output value, plain number in [-1, 1], at most 3 decimals (`0.5`, `-1`, `0`) | 0 | no |
+| `P/device/<tid>/channel/<n>` | actual output value, plain number in [-1, 1], at most 3 decimals (`0.5`, `-1`, `0`) | 0 | yes |
 
-* Only values applied by playing a creation (controller input, sequences) are reported, not the test sliders of the UI.
+* Reported are the values applied by playing a creation (controller input, sequences) and by the test controls of the device
+  page and the channel setup page, not values set through the MCP `set_output` tool.
   The value is the requested one, not what the device quantised it to.
+* When a device becomes *Connected*, every channel without a known value is published as `0`, so the entities do not stay `unknown`.
 * At most one message per 100 ms and channel; the newest value is always sent at the end of the interval. Zero and a change of
   the sign are sent at once.
-* When a device leaves *Connected* (disconnect, removal) its non-zero channels are published as `0` at once.
+* When a device leaves *Connected* (disconnect) its non-zero channels are published as `0` at once. When a device is removed
+  from the app, its retained channel topics are cleared (empty retained payload).
 * After every (re)connect the last known values of the connected devices are published again. Values are only sent while
-  `P/status` is `online`; they are not retained, so a late subscriber sees nothing until the next change.
+  `P/status` is `online`. The topics are retained: a subscriber that connects later (for example a restarted Home Assistant) gets the
+  current value at once.
 
 ## Control
 MQTT can drive the models like a game controller. **Off by default**: switch **MQTT allow control** on (Settings, group MQTT) and the app
