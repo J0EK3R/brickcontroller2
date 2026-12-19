@@ -94,7 +94,7 @@ public class MqttDiscoveryPayloadsTests
         components.GetProperty("battery").GetProperty("device_class").GetString().Should().Be("voltage");
         components.GetProperty("ch1").GetProperty("state_topic").GetString().Should().Be("bc2/pc-1/device/mk6_aabbccddeeff/channel/1");
         components.GetProperty("ch1").GetProperty("name").GetString().Should().Be("Channel 2");
-        components.GetProperty("ch0").GetProperty("enabled_by_default").GetBoolean().Should().BeFalse();
+        components.GetProperty("ch0").TryGetProperty("enabled_by_default", out _).Should().BeFalse("channel sensors are enabled by default in Home Assistant");
         components.GetProperty("state").GetProperty("options").GetArrayLength().Should().Be(5);
     }
 
