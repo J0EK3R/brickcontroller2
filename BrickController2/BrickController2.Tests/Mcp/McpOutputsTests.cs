@@ -236,6 +236,7 @@ public class McpOutputsTests : IDisposable
         builder.RegisterInstance(new Mock<IBluetoothLEService>().Object).As<IBluetoothLEService>();
         builder.RegisterInstance(devices.Object).As<IDeviceManager>();
         builder.RegisterInstance(preferences.Object).As<IPreferencesService>();
+        builder.RegisterInstance(new Mock<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>().Object).As<BrickController2.UI.Services.AppIdentifier.IAppIdentifierService>();
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterModule<McpServerModule>();
