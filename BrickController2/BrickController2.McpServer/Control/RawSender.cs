@@ -130,12 +130,13 @@ public sealed class RawSender
     /// <param name="device">The device.</param>
     /// <param name="messages">The messages.</param>
     /// <param name="token">Cancellation.</param>
-    public Task<RawWriteOutcome> SendAsync(Device device, System.Collections.Generic.IReadOnlyList<RawMessage> messages, CancellationToken token)
+    /// <param name="packetSize">Bytes per BLE write; null = the packet size of the device's profile.</param>
+    public Task<RawWriteOutcome> SendAsync(Device device, System.Collections.Generic.IReadOnlyList<RawMessage> messages, CancellationToken token, int? packetSize = null)
     {
         var wrapper = WrapperOf(device);
         return wrapper is null
             ? Task.FromResult(new RawWriteOutcome(RawWriteStatus.NoChannel, 0, 0, "The device has no raw write path."))
-            : wrapper.WriteRawAsync(messages.Select(m => m.Bytes).ToList(), BusyTimeout, token);
+            : wrapper.WriteRawAsync(messages.Select(m => m.Bytes).ToList(), BusyTimeout, token, packetSize);
     }
 
     /// <summary>
