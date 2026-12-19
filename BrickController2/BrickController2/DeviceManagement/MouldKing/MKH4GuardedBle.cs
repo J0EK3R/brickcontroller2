@@ -105,8 +105,9 @@ internal sealed class MKH4GuardedBleDevice : IBluetoothLEDevice
             autoConnect,
             (characteristic, data) =>
             {
-                // late notifications of a given up attempt must not feed the next one
-                if (!attempt.IsRetired)
+                // only the current attempt may feed the device: a late notification of an older attempt (given up
+                // or still marked as established after a reconnect started) must not fulfil a request of the new one
+                if (!attempt.IsRetired && _guard.IsCurrent(attempt))
                 {
                     onCharacteristicChanged(characteristic, data);
                 }
