@@ -113,7 +113,8 @@ namespace BrickController2.DeviceManagement
 
         /// <summary>
         /// Sets the output like <see cref="SetOutput"/> and then informs the registered <see cref="IDeviceOutputObserver"/>s.
-        /// Used for values that come from the playback of creations. If <see cref="SetOutput"/> throws, nothing is published.
+        /// Used for values that come from the playback of creations and from the manual test controls
+        /// of the device page and the channel setup page. If <see cref="SetOutput"/> throws, nothing is published.
         /// The published value is the requested one, not the value the device may have quantised it to.
         /// </summary>
         public void ApplyOutput(int channel, float value)

@@ -651,7 +651,7 @@ namespace BrickController2.UI.ViewModels
                 set
                 {
                     _output = value;
-                    Device.SetOutput(Channel, (float)value / MaxValue);
+                    Device.ApplyOutput(Channel, (float)value / MaxValue);
                     RaisePropertyChanged();
                 }
             }
