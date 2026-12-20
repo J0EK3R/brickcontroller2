@@ -29,5 +29,13 @@
         PowerBoxMBattery,
         PowerBoxASeries,
         MK3,
+        /// <summary>
+        /// MouldKing MKH4.0 hub: BLE module with four motor channels.
+        /// </summary>
+        MKH4,
+        /// <summary>
+        /// MouldKing MKH6.0 hub: BLE module with six motor channels (same protocol as the MKH4.0).
+        /// </summary>
+        MKH6,
     }
 }

@@ -32,11 +32,23 @@ public static class BluetoothLowEnergy
             data[index + 7], data[index + 6], data[index + 5], data[index + 4], data[index + 3], data[index + 2], data[index + 1], data[index]);
     }
 
+    /// <summary>
+    /// Reads a 16-bit Bluetooth UUID (little endian) and expands it to the full 128-bit GUID
+    /// using the Bluetooth Base UUID.
+    /// </summary>
+    /// <param name="data">Advertisement bytes containing the 16-bit UUID.</param>
+    /// <param name="index">Offset of the UUID inside <paramref name="data"/>.</param>
+    /// <returns>The 128-bit GUID.</returns>
     public static Guid GetGuid_16BIT(this ReadOnlySpan<byte> data, int index = 0)
     {
         return GetGuid(BinaryPrimitives.ReadUInt16LittleEndian(data[(index)..]));
     }
 
+    /// <summary>
+    /// Expands a 16-bit Bluetooth UUID to the full 128-bit GUID using the Bluetooth Base UUID.
+    /// </summary>
+    /// <param name="data">The 16-bit UUID value.</param>
+    /// <returns>The 128-bit GUID.</returns>
     public static Guid GetGuid(ushort data)
     {
         // Bluetooth defines a Base UUID of 0000xxxx-0000-1000-8000-00805F9B34FB.
