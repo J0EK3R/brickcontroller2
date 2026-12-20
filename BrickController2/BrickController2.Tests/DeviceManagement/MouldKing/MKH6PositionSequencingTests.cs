@@ -86,10 +86,10 @@ public class MKH6PositionSequencingTests
     /// <summary>
     /// Connects a device with a servo on its last port (base angle 0, max angle 90) and a normal motor on port A.
     /// </summary>
-    private static async Task<Bench> ConnectAsync(bool isMkh6 = true, bool answer73 = true)
+    private static async Task<Bench> ConnectAsync(bool isMkh6 = true, bool answer73 = true, Func<byte[], bool>? refusePacket = null)
     {
         var time = new ManualTimeProvider();
-        var script = new FakeLinkScript { Answer73 = answer73, WriteClock = () => time.Elapsed };
+        var script = new FakeLinkScript { Answer73 = answer73, WriteClock = () => time.Elapsed, RefusePacket = refusePacket };
         var hub = new FakeMkh4Hub(_ => script);
         MKControlPlusBase device = isMkh6
             ? new MKH6("YX-0227X6", "address", Array.Empty<NamedSetting>(), Mock.Of<IDeviceRepository>(), hub, time)
@@ -348,6 +348,81 @@ public class MKH6PositionSequencingTests
         speeds.Should().NotContain(w => w.Message.StartsWith("T1E403FFF", StringComparison.Ordinal));
         speeds.Count(w => w.Message.StartsWith("T1E404CCC", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(1);
         speeds.Last().Message.Should().StartWith("T1E404CCC", "the newest value is the last one on the hub");
+
+        await bench.Device.DisconnectAsync();
+    }
+
+    /// <summary>
+    /// Speed field (4 hex digits) of the last port in a position message of the MKH6.0.
+    /// </summary>
+    private static string LastPortSpeedField(string message) => message.Substring(4 + 5 * 12, 4);
+
+    [Theory]
+    [InlineData(0.5f, "FFFF")]
+    [InlineData(-0.5f, "7FFF")]
+    public async Task PreTelegram_HasFullSpeedOnPortF_RealTelegramKeepsTheConfiguredSpeed(float output, string expectedPreSpeed)
+    {
+        var bench = await ConnectAsync();
+        await SettleAsync(bench);
+        var before = LastPortMessages(bench, 6).Count;
+
+        // the reference is unknown after the speed messages: a target in either direction gets a pre-telegram
+        // (the sign of the direction bit follows the sign of the PRE target, which is 5 degrees below the target)
+        bench.Device.SetOutput(5, output);
+        await WaitForLastPortMessagesAsync(bench, before + 2);
+
+        var messages = bench.Writes().Where(w => LastPortTarget(w.Message, 6).HasValue).Skip(before).Take(2).ToList();
+        LastPortSpeedField(messages[0].Message).Should().Be(expectedPreSpeed, "the pre-telegram runs at full speed magnitude");
+        LastPortSpeedField(messages[1].Message).Should().NotBe(expectedPreSpeed, "the real target keeps the configured move speed");
+
+        await bench.Device.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task RealTarget_IsAtLeastFiveHundredMillisecondsAfterThePreTelegram_EvenWithAnEarlyAnswer()
+    {
+        // the hub answers every position message at once (like an answer from another port, long before the pre-telegram is processed)
+        var bench = await ConnectAsync(answer73: true);
+        await SettleAsync(bench);
+        var before = LastPortMessages(bench, 6).Count;
+
+        bench.Device.SetOutput(5, -0.5f);
+        await WaitForLastPortMessagesAsync(bench, before + 2);
+
+        var messages = LastPortMessages(bench, 6).Skip(before).ToList();
+        messages[0].Target.Should().Be(-45 * UnitsPerDegree - FiveDegrees);
+        (messages[1].At - messages[0].At).Should().BeGreaterThanOrEqualTo(MKControlPlusPositionRules.PreTelegramGap);
+
+        await bench.Device.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task DeferredSpeedMessage_WriteFailsWhileItIsPending_ThenStop_NeverSendsTheStaleValue()
+    {
+        // every speed message is refused by the platform while the flag is set (like Android while busy)
+        var refuse = false;
+        var bench = await ConnectAsync(refusePacket: data => Volatile.Read(ref refuse) && System.Text.Encoding.ASCII.GetString(data).StartsWith("T1E4", StringComparison.Ordinal));
+        await SettleAsync(bench);
+        var before = LastPortMessages(bench, 6).Count;
+        var speedsBefore = bench.Writes().Count(w => IsSpeed(w.Message));
+
+        // a servo move holds back the speed message of port A, whose writes then fail
+        bench.Device.SetOutput(5, 0.5f);
+        await WaitForLastPortMessagesAsync(bench, before + 2);
+        Volatile.Write(ref refuse, true);
+        bench.Device.SetOutput(0, 0.5f);
+
+        // long enough for the deferral to end and the failed writes to happen (the value is still pending)
+        await PumpForAsync(bench.Time, TimeSpan.FromSeconds(5));
+
+        // the stop supersedes the pending value, the link works again
+        bench.Device.SetOutput(0, 0f);
+        Volatile.Write(ref refuse, false);
+        await PumpForAsync(bench.Time, TimeSpan.FromSeconds(8));
+
+        var speeds = bench.Writes().Where(w => IsSpeed(w.Message)).Skip(speedsBefore).ToList();
+        speeds.Should().NotContain(w => w.Message.StartsWith("T1E403FFF", StringComparison.Ordinal), "the failed value must not be sent after the stop");
+        speeds.Where(w => w.Message != "T1E4000000000000000000000000000000W").Should().BeEmpty("a speed message after the stop may only carry the stop");
 
         await bench.Device.DisconnectAsync();
     }
