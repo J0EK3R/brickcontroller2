@@ -24,6 +24,7 @@ the default level is *Warning*, *Off* disables it. Mobile systems drop the conne
 | `P/creations` | JSON: `{"payloadVersion":1,"creations":[{"name","profiles":[names]}]}` (max 200 creations, 50 profiles each); only while **MQTT allow control** is on, otherwise cleared | 1 | yes |
 | `P/play` | JSON: `{"payloadVersion":1,"active":true,"creation","profile","axes":[codes],"buttons":[codes]}` or `{"payloadVersion":1,"active":false}`; only while control is on, otherwise cleared | 1 | yes |
 | `P/device/<tid>/state` | `Disconnected` / `Connecting` / `Discovering` / `Connected` / `Disconnecting` | 1 | yes |
+| `P/device/<tid>/type` | internal device type name (enum name, e.g. `MK4`) | 1 | yes |
 | `P/device/<tid>/battery` | number as reported (V or %, unit in `info`); empty = unknown (clears) | 1 | yes |
 | `P/device/<tid>/info` | JSON: id, name, type, address, firmware, hardware, batteryUnit, channels, outputLevel, outputLevels, supportsMacros | 1 | yes |
 | `P/log/<debug\|info\|warn\|error>` | JSON: ts, level, source, message (max 2000 chars), exception (`Type: message`, no stack trace) | 0 (debug/info), 1 (warn/error) | no |
@@ -32,7 +33,7 @@ Consumers must treat the retained device topics as valid only while `P/status` i
 
 ### Changing the topic prefix
 The app remembers the prefixes it published to. After the prefix was changed, the first successful connect under the new prefix clears the
-retained topics of the old one once: `devices`, `info`, `creations`, `play` and `device/<tid>/{state,battery,info}` of the device ids this app stored itself;
+retained topics of the old one once: `devices`, `info`, `creations`, `play` and `device/<tid>/{state,battery,type,info}` of the device ids this app stored itself;
 `status` of the old prefix is set to `offline`. This also works after an app restart or when the broker was unreachable at the change;
 switching back to an old prefix never deletes the topics in use. A changed **broker address** cannot be cleaned up (the old broker is not
 contacted). Another instance that still uses the old prefix may lose its retained topics until its next snapshot.
@@ -52,7 +53,8 @@ Discovery only adds retained config topics under `dp` and subscribes to `dp/stat
 | | `Active creation` sensor (attributes: profile, axes, buttons) | `P/play`; only while **MQTT allow control** is on |
 | Play device (`<instance>_play`, "Active profile", linked to the app device) | per axis of the played profile a slider `<code> for N s` (-1..1, step 0.05) | publishes `{"value":v,"seconds":N}` to `P/input/1/axis/<code>/hold`; N = **MQTT max hold time** |
 | | per button of the played profile two buttons `<code> tap` (0.2 s) and `<code> hold N s` | `P/input/1/button/<code>/hold`; use *tap* for toggle, sequence and macro buttons, *hold* for plain press-and-hold buttons |
-| BC2 device (`<instance>_<tid>`, linked to the app device) | `connected` binary sensor, `state` enum sensor (diagnostic) | `P/device/<tid>/state` |
+| BC2 device (`<instance>_<tid>`, linked to the app device; HA model = readable type name such as `MK 4.0`, manufacturer = brand, e.g. `Mould King`, `JieStar`, `PowerBox`; unknown types show the enum name and `BrickController2`) | `connected` binary sensor, `state` enum sensor (diagnostic) | `P/device/<tid>/state` |
+| | `type` sensor (diagnostic, enum name) | `P/device/<tid>/type` |
 | | `battery` sensor (`V` -> voltage, `%` -> battery) | `P/device/<tid>/battery`; only for device types with a battery |
 | | `Channel 1..n` sensors, **enabled by default** in HA (up to 10 values per second load the recorder: disable unwanted ones in the entity settings; HA keeps the state of entities already in its registry, so channel entities created earlier as disabled must be enabled once by hand, or remove the device and let it be rediscovered) | `P/device/<tid>/channel/<n>`; only while **MQTT publish values** is on |
 

@@ -1,4 +1,4 @@
-// Publishes the device list and the state, battery and info topics of every device (change-only).
+// Publishes the device list and the state, battery, type and info topics of every device (change-only).
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -184,6 +184,7 @@ public sealed class DevicePublisher : IMqttFeature
     private void PublishAllTopics(Device device)
     {
         PublishInfo(device);
+        PublishType(device);
         PublishState(device);
         PublishBattery(device);
     }
@@ -195,6 +196,9 @@ public sealed class DevicePublisher : IMqttFeature
 
     private void PublishBattery(Device device)
         => Publish(_topics.DeviceBattery(MqttTopics.ToTopicId(device.Id)), MqttPayloads.Battery(device.BatteryVoltage));
+
+    private void PublishType(Device device)
+        => Publish(_topics.DeviceType(MqttTopics.ToTopicId(device.Id)), device.DeviceType.ToString());
 
     private void PublishInfo(Device device)
         => Publish(_topics.DeviceInfo(MqttTopics.ToTopicId(device.Id)), MqttPayloads.DeviceInfo(device));
@@ -222,7 +226,7 @@ public sealed class DevicePublisher : IMqttFeature
             var ids = _preferences.Get(PublishedKeyOf(old), string.Empty, PreferencesSection).Split('\n', StringSplitOptions.RemoveEmptyEntries);
             foreach (var tid in ids)
             {
-                foreach (var topic in new[] { topics.DeviceState(tid), topics.DeviceBattery(tid), topics.DeviceInfo(tid) })
+                foreach (var topic in new[] { topics.DeviceState(tid), topics.DeviceBattery(tid), topics.DeviceInfo(tid), topics.DeviceType(tid) })
                 {
                     _outbox.Enqueue(new MqttOutgoing(topic, string.Empty, 1, true));
                 }
@@ -292,7 +296,7 @@ public sealed class DevicePublisher : IMqttFeature
 
     private void ClearTopics(string tid)
     {
-        foreach (var topic in new[] { _topics.DeviceState(tid), _topics.DeviceBattery(tid), _topics.DeviceInfo(tid) })
+        foreach (var topic in new[] { _topics.DeviceState(tid), _topics.DeviceBattery(tid), _topics.DeviceInfo(tid), _topics.DeviceType(tid) })
         {
             _lastPayloads.Remove(topic);
             _outbox.Enqueue(new MqttOutgoing(topic, string.Empty, 1, true));

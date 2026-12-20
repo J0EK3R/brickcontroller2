@@ -77,6 +77,12 @@ public sealed class MqttTopics
     public string DeviceBattery(string tid) => $"{_prefix}/device/{tid}/battery";
 
     /// <summary>
+    /// Topic of the internal device type name (enum name, e.g. <c>MK4</c>) of one device.
+    /// </summary>
+    /// <param name="tid">Topic id of the device.</param>
+    public string DeviceType(string tid) => $"{_prefix}/device/{tid}/type";
+
+    /// <summary>
     /// Topic of the static information (JSON) of one device.
     /// </summary>
     /// <param name="tid">Topic id of the device.</param>
