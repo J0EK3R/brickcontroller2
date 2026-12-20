@@ -331,7 +331,7 @@ public class ControlAdvertiseToolTests : IDisposable
         schema["required"]!.AsArray().Select(n => n!.GetValue<string>()).Should().BeEquivalentTo("manufacturerId", "hex");
         schema["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("manufacturerId", "hex", "durationMs", "interval", "txPower", "stopHex", "stopMs");
         _h.AdvertiseRaw.Name.Should().Be("advertise_raw");
-        McpServerVersion.Current.Should().Be("1.3.0");
+        McpServerVersion.Current.Should().Be("1.4.0");
     }
 
     private sealed class FakeStopAll : IMcpTool
