@@ -103,6 +103,29 @@ public class OutputValuesGroup<TValue> where TValue : struct, IEquatable<TValue>
     }
 
     /// <summary>
+    /// Takes the newest requested values for a send that is already pending (for example held back or failed before),
+    /// WITHOUT using up one of the send attempts. <see cref="TryGetValues(out ReadOnlySpan{TValue})"/> hands out a
+    /// changed value only a few times and does not hand out values that equal the committed ones, so a pending
+    /// send would otherwise keep a stale value while newer ones (for example a stop) are not handed out any more.
+    /// A following <see cref="Commit"/> commits the returned values.
+    /// </summary>
+    /// <param name="values">The newest requested values.</param>
+    /// <returns>true if they differ from the committed values (or nothing was committed yet), so they have to be sent;
+    /// false if the committed values are already the newest, so nothing is left to send</returns>
+    public bool TryRefreshValues(out ReadOnlySpan<TValue> values)
+    {
+        bool hasCommitted;
+        lock (_outputLock)
+        {
+            _outputValues.CopyTo(_values.AsSpan());
+            hasCommitted = _hasCommitted;
+        }
+
+        values = _values;
+        return !hasCommitted || !values.SequenceEqual(_commitedOutputValues);
+    }
+
+    /// <summary>
     /// Confirm that the values have been sent and applied.
     /// </summary>
     public void Commit()
