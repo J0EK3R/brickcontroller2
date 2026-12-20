@@ -53,7 +53,8 @@ public class MqttDevicePublisherTests
 
         var messages = take();
         messages.Select(m => m.Topic).Should().Equal(
-            "bc2/test/devices", Prefix + "info", Prefix + "state", Prefix + "battery");
+            "bc2/test/devices", Prefix + "info", Prefix + "type", Prefix + "state", Prefix + "battery");
+        messages.Single(m => m.Topic == Prefix + "type").Payload.Should().Be("MK6");
         messages.Should().OnlyContain(m => m.Retain && m.QosLevel == 1);
         messages.Single(m => m.Topic == Prefix + "state").Payload.Should().Be("Disconnected");
         messages.Single(m => m.Topic == Prefix + "battery").Payload.Should().BeEmpty("battery text '-' is unparseable and clears the topic");
@@ -124,11 +125,11 @@ public class MqttDevicePublisherTests
 
         rig.Devices.Add(device);
         var added = take();
-        added.Select(m => m.Topic).Should().Equal(Prefix + "info", Prefix + "state", Prefix + "battery", "bc2/test/devices");
+        added.Select(m => m.Topic).Should().Equal(Prefix + "info", Prefix + "type", Prefix + "state", Prefix + "battery", "bc2/test/devices");
 
         rig.Devices.Remove(device);
         var removed = take();
-        removed.Where(m => m.Topic.StartsWith(Prefix)).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty && m.Retain);
+        removed.Where(m => m.Topic.StartsWith(Prefix)).Should().HaveCount(4).And.OnlyContain(m => m.Payload == string.Empty && m.Retain);
         JsonDocument.Parse(removed.Single(m => m.Topic == "bc2/test/devices").Payload).RootElement.GetProperty("devices").GetArrayLength().Should().Be(0);
     }
 
@@ -146,7 +147,7 @@ public class MqttDevicePublisherTests
         rig.Devices.Add(keep);
 
         var messages = take();
-        messages.Where(m => m.Topic.StartsWith("bc2/test/device/sbrick_112233445566/")).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty);
+        messages.Where(m => m.Topic.StartsWith("bc2/test/device/sbrick_112233445566/")).Should().HaveCount(4).And.OnlyContain(m => m.Payload == string.Empty);
         messages.Last(m => m.Topic == Prefix + "state").Payload.Should().Be("Disconnected", "the kept device is published again after the reset");
     }
 
@@ -160,7 +161,7 @@ public class MqttDevicePublisherTests
 
         rig.DevicePublisher.PublishSnapshot();
 
-        take().Should().HaveCount(4);
+        take().Should().HaveCount(5);
     }
 
     [Fact]
@@ -207,7 +208,7 @@ public class MqttDevicePublisherTests
         rig.DevicePublisher.PublishSnapshot();
 
         var cleared = take().Where(m => m.Topic.StartsWith(GonePrefix)).ToList();
-        cleared.Select(m => m.Topic).Should().BeEquivalentTo(GonePrefix + "state", GonePrefix + "battery", GonePrefix + "info");
+        cleared.Select(m => m.Topic).Should().BeEquivalentTo(GonePrefix + "state", GonePrefix + "battery", GonePrefix + "info", GonePrefix + "type");
         cleared.Should().OnlyContain(m => m.Payload == string.Empty && m.Retain && m.QosLevel == 1);
         rig.Preferences.Get(StoreKey, string.Empty, "Mqtt").Should().Be("mk6_aabbccddeeff");
     }
@@ -226,7 +227,7 @@ public class MqttDevicePublisherTests
         rig.DevicePublisher.Start();
         rig.DevicePublisher.PublishSnapshot();
 
-        take().Where(m => m.Topic.StartsWith(GonePrefix)).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty);
+        take().Where(m => m.Topic.StartsWith(GonePrefix)).Should().HaveCount(4).And.OnlyContain(m => m.Payload == string.Empty);
     }
 
     [Fact]
@@ -242,7 +243,7 @@ public class MqttDevicePublisherTests
         rig.Queue.Clear(); // what a (re)connect does with messages queued while the connection was down
         rig.DevicePublisher.PublishSnapshot();
 
-        take().Where(m => m.Topic.StartsWith(GonePrefix)).Should().HaveCount(3);
+        take().Where(m => m.Topic.StartsWith(GonePrefix)).Should().HaveCount(4);
     }
 
     [Fact]
@@ -261,7 +262,7 @@ public class MqttDevicePublisherTests
         second.Start();
         second.PublishSnapshot();
 
-        take().Where(m => m.Topic.StartsWith(Prefix)).Should().HaveCount(3).And.OnlyContain(m => m.Payload == string.Empty);
+        take().Where(m => m.Topic.StartsWith(Prefix)).Should().HaveCount(4).And.OnlyContain(m => m.Payload == string.Empty);
     }
 
     [Fact]
@@ -301,7 +302,7 @@ public class MqttDevicePublisherTests
 
         var old = take().Where(m => m.Topic.StartsWith("bc2/test/")).ToList();
         old.Where(m => m.Payload == string.Empty).Select(m => m.Topic).Should().BeEquivalentTo(
-            "bc2/test/devices", "bc2/test/info", "bc2/test/creations", "bc2/test/play", OldDevicePrefix + "state", OldDevicePrefix + "battery", OldDevicePrefix + "info");
+            "bc2/test/devices", "bc2/test/info", "bc2/test/creations", "bc2/test/play", OldDevicePrefix + "state", OldDevicePrefix + "battery", OldDevicePrefix + "info", OldDevicePrefix + "type");
         old.Single(m => m.Topic == "bc2/test/status").Payload.Should().Be("offline");
         old.Should().OnlyContain(m => m.Retain && m.QosLevel == 1);
 
@@ -328,7 +329,7 @@ public class MqttDevicePublisherTests
 
         restarted.PublishSnapshot();
 
-        take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Should().HaveCount(7);
+        take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Should().HaveCount(8);
     }
 
     [Fact]
@@ -366,7 +367,7 @@ public class MqttDevicePublisherTests
 
         var cleared = take().Where(m => m.Topic.StartsWith("bc2/test/") && m.Payload == string.Empty).Select(m => m.Topic).ToList();
         cleared.Should().Contain("bc2/test/device/sbrick_112233445566/state").And.Contain(OldDevicePrefix + "state");
-        cleared.Should().HaveCount(2 * 3 + 4).And.OnlyContain(t => t.StartsWith("bc2/test/"));
+        cleared.Should().HaveCount(2 * 4 + 4).And.OnlyContain(t => t.StartsWith("bc2/test/"));
         rig.Preferences.Get("PublishedPrefixes", string.Empty, "Mqtt").Should().Be("bc2/new");
         rig.Preferences.Get("PublishedDevices:bc2/test", string.Empty, "Mqtt").Should().BeEmpty();
     }
