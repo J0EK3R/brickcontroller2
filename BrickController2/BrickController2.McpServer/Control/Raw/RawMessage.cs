@@ -15,9 +15,15 @@ public enum RawKind
     Query,
 
     /// <summary>
-    /// Starts a motor movement (speed with a non-zero value, or a position move).
+    /// Starts a motor movement with a non-zero speed.
     /// </summary>
     Drive,
+
+    /// <summary>
+    /// A position (command 3) message: a bounded move to a target. It gets no automatic stop, because any speed (4)
+    /// message, including the stop, cancels a running position move on the MKH hubs.
+    /// </summary>
+    Position,
 
     /// <summary>
     /// A speed message with all speeds zero (ends a raw drive).
