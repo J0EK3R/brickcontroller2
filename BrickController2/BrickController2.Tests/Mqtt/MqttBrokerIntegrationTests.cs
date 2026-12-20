@@ -155,8 +155,8 @@ public sealed class MqttBrokerIntegrationTests : IAsyncLifetime
         using var second = new LiveClient(_broker.Port, new ObservableCollectionHost(), published: published);
         await second.Service.RestartAsync();
         await Wait.UntilAsync(() => second.Service.Status.State == MqttState.Connected, "connected");
-        // all three topics of the device are cleared one after the other (state, battery, info): wait for the last one too
-        await Wait.UntilAsync(() => new[] { "/state", "/battery", "/info" }.All(suffix => _seen.Any(m => m.Topic.EndsWith(suffix) && m.Payload.Length == 0)), "clearing messages arrived");
+        // all three topics of the device are cleared one after the other (state, battery, info, type): wait for the last one too
+        await Wait.UntilAsync(() => new[] { "/state", "/battery", "/info", "/type" }.All(suffix => _seen.Any(m => m.Topic.EndsWith(suffix) && m.Payload.Length == 0)), "clearing messages arrived");
 
         var (watcher, received) = await SubscribeAsync(_broker.Port, "bc2/it/device/#");
         using var _ = watcher;

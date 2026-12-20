@@ -83,18 +83,21 @@ public class MqttDiscoveryPayloadsTests
         var dev = root.GetProperty("dev");
         dev.GetProperty("ids")[0].GetString().Should().Be("bc2_abcd1234_mk6_aabbccddeeff");
         dev.GetProperty("name").GetString().Should().Be("Crane");
-        dev.GetProperty("mdl").GetString().Should().Be("MK6");
+        dev.GetProperty("mdl").GetString().Should().Be("MK 6.0");
+        dev.GetProperty("mf").GetString().Should().Be("Mould King");
         dev.GetProperty("sw").GetString().Should().Be("1.9");
         dev.TryGetProperty("hw", out _).Should().BeFalse("an empty hardware version is omitted");
         dev.GetProperty("via_device").GetString().Should().Be("bc2_abcd1234");
 
-        root.GetProperty("cmps").EnumerateObject().Select(p => p.Name).Should().Equal("connected", "state", "battery", "ch0", "ch1");
+        root.GetProperty("cmps").EnumerateObject().Select(p => p.Name).Should().Equal("connected", "state", "type", "battery", "ch0", "ch1");
         var components = Components(json);
         components.GetProperty("battery").GetProperty("unit_of_measurement").GetString().Should().Be("V");
         components.GetProperty("battery").GetProperty("device_class").GetString().Should().Be("voltage");
         components.GetProperty("ch1").GetProperty("state_topic").GetString().Should().Be("bc2/pc-1/device/mk6_aabbccddeeff/channel/1");
         components.GetProperty("ch1").GetProperty("name").GetString().Should().Be("Channel 2");
         components.GetProperty("ch0").TryGetProperty("enabled_by_default", out _).Should().BeFalse("channel sensors are enabled by default in Home Assistant");
+        components.GetProperty("type").GetProperty("state_topic").GetString().Should().Be("bc2/pc-1/device/mk6_aabbccddeeff/type");
+        components.GetProperty("type").GetProperty("entity_category").GetString().Should().Be("diagnostic");
         components.GetProperty("state").GetProperty("options").GetArrayLength().Should().Be(5);
     }
 
@@ -102,7 +105,7 @@ public class MqttDiscoveryPayloadsTests
     public void DeviceConfig_WithoutValues_HasNoChannels()
     {
         Components(DiscoveryPayloads.Device(Context(values: false), Crane())).EnumerateObject().Select(p => p.Name)
-            .Should().Equal("connected", "state", "battery");
+            .Should().Equal("connected", "state", "type", "battery");
     }
 
     [Fact]
@@ -133,8 +136,8 @@ public class MqttDiscoveryPayloadsTests
     [Fact]
     public void Signature_ChangesWithTheComponentSet_AndTopicHelpers()
     {
-        DiscoveryPayloads.Signature(Context(true, false)).Should().Be("v1c0");
-        DiscoveryPayloads.Signature(Context(false, true)).Should().Be("v0c1");
+        DiscoveryPayloads.Signature(Context(true, false)).Should().Be("v1c0t1");
+        DiscoveryPayloads.Signature(Context(false, true)).Should().Be("v0c1t1");
         DiscoveryPayloads.ConfigTopic("homeassistant", "n1").Should().Be("homeassistant/device/n1/config");
         DiscoveryPayloads.AppDeviceName("home/lego").Should().Be("BrickController2");
     }
