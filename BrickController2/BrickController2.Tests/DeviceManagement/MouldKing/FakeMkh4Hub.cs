@@ -74,6 +74,18 @@ internal sealed record FakeLinkScript
     /// The platform disconnect does not return until the test calls <see cref="FakeMkh4Link.ReleaseDisconnect"/>.
     /// </summary>
     public bool HoldDisconnect { get; init; }
+
+    /// <summary>
+    /// The module answers every position message (T3) with "T027300W" (processed), like the real MKH6.0 does.
+    /// Off by default, so that existing tests keep waiting for the answer as before.
+    /// </summary>
+    public bool Answer73 { get; init; }
+
+    /// <summary>
+    /// Clock that is read when a complete message is written, the readings are listed in
+    /// <see cref="FakeMkh4Link.WriteTimes"/> (the same manual clock as the device uses). Null = no readings.
+    /// </summary>
+    public Func<TimeSpan>? WriteClock { get; init; }
 }
 
 /// <summary>
@@ -189,6 +201,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
     private readonly FakeLinkScript _script;
     private readonly object _lock = new();
     private readonly List<string> _writes = new();
+    private readonly List<TimeSpan> _writeTimes = new();
     private readonly List<string> _packets = new();
     private readonly TaskCompletionSource<string> _firstSpeedMessage = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -253,6 +266,20 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
             lock (_lock)
             {
                 return _writes.ToArray();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Clock reading (<see cref="FakeLinkScript.WriteClock"/>) at the write of each message of <see cref="Writes"/>, same order.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> WriteTimes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _writeTimes.ToArray();
             }
         }
     }
@@ -420,6 +447,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
         lock (_lock)
         {
             _writes.Add(message);
+            _writeTimes.Add(_script.WriteClock?.Invoke() ?? TimeSpan.Zero);
             count = ++_writeCount;
         }
 
@@ -450,6 +478,12 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
     /// </summary>
     private string? AnswerTo(string message, bool isFirstRequest)
     {
+        // position message: "processed" notification, if the script wants it
+        if (message.Length > 3 && message[3] == '3' && _script.Answer73)
+        {
+            return "T027300W";
+        }
+
         if (message.Length < 5 || "1EC6FB9A8".IndexOf(message[3]) < 0)
         {
             return null;

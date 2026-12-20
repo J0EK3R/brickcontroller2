@@ -44,6 +44,14 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     protected int ChannelCount { get; }
 
     /// <summary>
+    /// True if the position rules of the MKH6.0 firmware apply (see <see cref="MKControlPlusPositionRules"/>): pre-telegram
+    /// before a target of the last port that is not higher than the last one, no speed message while a move runs,
+    /// at least 200 ms between position messages. Only the MKH6.0 enables this, the MKH4.0 sequence stays unchanged
+    /// (the rules are not verified for port D). Read once by the constructor, so it must be a constant.
+    /// </summary>
+    protected virtual bool UsesPositionRules => false;
+
+    /// <summary>
     /// Interval of the keep-alive request (T00CW) while connected. The keep-alive is sent by its own loop
     /// (<see cref="RunKeepAliveAsync"/>), so it runs with and without output processing.
     /// </summary>
@@ -144,6 +152,12 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// Max time to wait for the "position reached" message when moving to the base angle after connecting.
     /// </summary>
     private static readonly TimeSpan CONNECT_POSITION_TIMEOUT = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Max time to wait for the answer (T027300W) to a pre-telegram of the position rules. The answer normally
+    /// arrives after 50-460 ms; if it never comes the real telegram is sent anyway.
+    /// </summary>
+    private static readonly TimeSpan PRE_TELEGRAM_ANSWER_TIMEOUT = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// Every notification is acknowledged with a single 0x01 byte.
@@ -298,6 +312,18 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     private readonly TimeProvider _time;
 
     /// <summary>
+    /// Position rules of the hub firmware (pre-telegram, no speed message during a move, gap between position messages),
+    /// null if the hub does not use them (see <see cref="UsesPositionRules"/>).
+    /// </summary>
+    private readonly MKControlPlusPositionRules? _positionRules;
+
+    /// <summary>
+    /// Serialises the multi-step position sequence (pre-telegram, gap, real telegram) of the output loop, the connect
+    /// setup and the calibration, so that two sequences never interleave.
+    /// </summary>
+    private readonly SemaphoreSlim _positionLock = new(1, 1);
+
+    /// <summary>
     /// Allows one running <see cref="ConnectAsync"/> call at a time (the whole retry loop, pauses included).
     /// </summary>
     private readonly SemaphoreSlim _connectGate = new(1, 1);
@@ -340,6 +366,12 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         ChannelCount = channelCount;
         _linkGuard = linkGuard;
         _time = time ?? TimeProvider.System;
+
+        // the rules belong to the last port of the hub (the MKH6.0 firmware rule found on port F)
+        if (UsesPositionRules)
+        {
+            _positionRules = new MKControlPlusPositionRules(_time, channelCount, channelCount - 1);
+        }
 
         // register the device settings (stored values are taken over) and take the first settings snapshot
         RegisterSettings(settings);
@@ -787,9 +819,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         // move there directly, the output loop may not be running (e.g. on the calibration page)
         var targets = new int?[ChannelCount];
         targets[channel] = center;
-        var payload = BuildPositionPayload(targets, _config.MoveSpeed);
 
-        return payload is not null && await SendPositionAndWaitAsync(BuildMessage('3', payload), timeout, token).ConfigureAwait(false);
+        return await SendPositionAsync(targets, _config.MoveSpeed, true, timeout, token).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -966,6 +997,7 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         try
         {
             // forget everything left over from an earlier connection
+            _positionRules?.Reset();
             lock (_notificationLock)
             {
                 _notificationBuffer.Clear();
@@ -1408,14 +1440,112 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     }
 
     /// <summary>
-    /// Sends a position message and waits for the "position reached" notification (T027300W, command 73).
-    /// Returns true if it arrived within the timeout.
+    /// Sends a position message (T303) the way the hub firmware wants it and, if requested, waits for the answer
+    /// "processed" (T027300W, command 73). Hubs without position rules (MKH4.0) get the message exactly as built from
+    /// the targets. With rules (MKH6.0) a target of the last port that is not higher than the last one is preceded by
+    /// a pre-telegram, and two position messages are kept at least <see cref="MKControlPlusPositionRules.MinThreeGap"/> apart.
+    /// </summary>
+    /// <param name="targets">Target per channel in counter units, null = idle channel. At least one channel needs a target.</param>
+    /// <param name="speed">Move speed 0..1.</param>
+    /// <param name="waitFor73">True to wait for the answer of the real message.</param>
+    /// <param name="timeout">Max time to wait for the answer (only used if <paramref name="waitFor73"/>).</param>
+    /// <param name="token">Cancellation token.</param>
+    /// <returns>With <paramref name="waitFor73"/>: true if the answer arrived in time; otherwise true if the message was written.</returns>
+    private async Task<bool> SendPositionAsync(int?[] targets, float speed, bool waitFor73, TimeSpan timeout, CancellationToken token)
+    {
+        var payload = BuildPositionPayload(targets, speed);
+        if (payload is null)
+        {
+            return false;
+        }
+
+        // no rules: the plain sequence, byte for byte what was always sent
+        if (_positionRules is not { } rules)
+        {
+            var message = BuildMessage('3', payload);
+            if (waitFor73)
+            {
+                return (await WriteAndAwait73Async(message, timeout, null, token).ConfigureAwait(false)).Answered;
+            }
+
+            return await WriteMessageAsync(message, token).ConfigureAwait(false);
+        }
+
+        await _positionLock.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            return await SendRuledPositionAsync(rules, targets, speed, waitFor73, timeout, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _positionLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// The sequence of <see cref="SendPositionAsync"/> for hubs with position rules: optional pre-telegram, then the
+    /// real message. A message only counts for the rules after it was written successfully.
+    /// </summary>
+    private async Task<bool> SendRuledPositionAsync(MKControlPlusPositionRules rules, int?[] targets, float speed, bool waitFor73, TimeSpan timeout, CancellationToken token)
+    {
+        var referenceChannel = ChannelCount - 1;
+        double UnitsPerDegree(int channel) => _config.UnitsPerDegree(channel);
+
+        if (rules.NeedsPreTelegram(targets, UnitsPerDegree(referenceChannel)))
+        {
+            // same telegram, last port 5 degrees lower: the hub drops it, but lowers its reference
+            var pre = (int?[])targets.Clone();
+            pre[referenceChannel] = MKControlPlusPositionRules.PreTarget(targets[referenceChannel]!.Value, UnitsPerDegree(referenceChannel));
+
+            await WaitForThreeGapAsync(rules, token).ConfigureAwait(false);
+            var preMessage = BuildMessage('3', BuildPositionPayload(pre, speed)!);
+            var preResult = await WriteAndAwait73Async(preMessage, PRE_TELEGRAM_ANSWER_TIMEOUT, () => rules.NoteThreeWritten(pre, true, UnitsPerDegree, speed), token).ConfigureAwait(false);
+            if (!preResult.Written)
+            {
+                return false;
+            }
+        }
+
+        // 200 ms after the last position message (for the pre-telegram: counted from its write, not from its answer)
+        await WaitForThreeGapAsync(rules, token).ConfigureAwait(false);
+
+        var message = BuildMessage('3', BuildPositionPayload(targets, speed)!);
+        void NoteReal() => rules.NoteThreeWritten(targets, false, UnitsPerDegree, speed);
+        if (waitFor73)
+        {
+            return (await WriteAndAwait73Async(message, timeout, NoteReal, token).ConfigureAwait(false)).Answered;
+        }
+
+        if (!await WriteMessageAsync(message, token).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        NoteReal();
+        return true;
+    }
+
+    /// <summary>
+    /// Waits until the minimum gap since the last position message has passed.
+    /// </summary>
+    private async Task WaitForThreeGapAsync(MKControlPlusPositionRules rules, CancellationToken token)
+    {
+        var remaining = rules.ThreeGapRemaining();
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining, _time, token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Writes a position message (T303) and waits for the "processed" notification (T027300W, command 73).
     /// </summary>
     /// <param name="message">Complete position message (T303).</param>
-    /// <param name="timeout">Max time to wait for the "position reached" notification.</param>
+    /// <param name="timeout">Max time to wait for the notification.</param>
+    /// <param name="afterWrite">Called right after the message was written successfully, before the wait (null = nothing).</param>
     /// <param name="token">Cancellation token.</param>
-    /// <returns>True if the notification arrived within the timeout.</returns>
-    private async Task<bool> SendPositionAndWaitAsync(string message, TimeSpan timeout, CancellationToken token)
+    /// <returns>Whether the message was written, and whether the notification arrived within the timeout.</returns>
+    private async Task<(bool Written, bool Answered)> WriteAndAwait73Async(string message, TimeSpan timeout, Action? afterWrite, CancellationToken token)
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1429,11 +1559,13 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         {
             if (!await WriteMessageAsync(message, token).ConfigureAwait(false))
             {
-                return false;
+                return (false, false);
             }
 
+            afterWrite?.Invoke();
+
             var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeout, _time, token)).ConfigureAwait(false);
-            return completed == tcs.Task;
+            return (true, completed == tcs.Task);
         }
         finally
         {
@@ -1539,7 +1671,7 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         var targets = new int?[ChannelCount];
         targets[channelIndex] = targetPosition;
 
-        return WriteMessageAsync(BuildMessage('3', BuildPositionPayload(targets, speed)!), token);
+        return SendPositionAsync(targets, speed, false, TimeSpan.Zero, token);
     }
 
     /// <summary>
@@ -1598,7 +1730,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             _pendingRequests.Clear();
         }
 
-        // the centers have to be set again after the next connect
+        // the centers have to be set again after the next connect, and the hub forgets its position state
+        _positionRules?.Reset();
         lock (_servoLock)
         {
             Array.Clear(_servoReady);
@@ -1742,8 +1875,12 @@ internal abstract class MKControlPlusBase : BluetoothDevice
 
                 if (_unsentSpeed is { } unsent)
                 {
-                    // the values changed or the previous write failed, so send them
-                    if (await SendSpeedMessageAsync(unsent.Message, unsent.Flags, token).ConfigureAwait(false))
+                    // the values changed or the previous write failed, so send them (not while a servo move runs)
+                    if (DeferSpeedMessage())
+                    {
+                        // kept in _unsentSpeed, tried again in the next iteration
+                    }
+                    else if (await SendSpeedMessageAsync(unsent.Message, unsent.Flags, token).ConfigureAwait(false))
                     {
                         // tell the group that these values were applied, so they are not sent again
                         _unsentSpeed = null;
@@ -1762,7 +1899,11 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                     // the channel flags changed (limit enabled/disabled): send the last values once with the new flags
                     // (null = nothing to resend, so the new flags are just taken over)
                     var resendMessage = BuildResendMessage(flags);
-                    if (resendMessage is null || await SendSpeedMessageAsync(resendMessage, flags, token).ConfigureAwait(false))
+                    if (resendMessage is not null && DeferSpeedMessage())
+                    {
+                        // a servo move runs, the flag change is tried again in the next iteration
+                    }
+                    else if (resendMessage is null || await SendSpeedMessageAsync(resendMessage, flags, token).ConfigureAwait(false))
                     {
                         _lastSentFlags = flags;
                         lastSent.Restart();
@@ -1783,19 +1924,26 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                         // nothing to resend, check again after the delay
                         lastSent.Restart();
                     }
-                    else
+                    else if (!DeferSpeedMessage())
                     {
                         // a failed safety-net resend is tried again after the next interval, not every iteration
+                        // (a deferred one is tried again in the next iteration, the move estimate ends within 3 s)
                         await SendSpeedMessageAsync(resendMessage, flags, token).ConfigureAwait(false);
                         lastSent.Restart();
                     }
                 }
 
                 // ---- servo channels: target positions ----
-                if (TryBuildServoMessage(out var servoMessage))
+                // within the gap after the last position message nothing is taken from the group, because every
+                // look at a changed target uses up one of its few send attempts
+                if (_positionRules is { } rules && rules.ThreeGapRemaining() > TimeSpan.Zero)
                 {
-                    // null = no servo channel is ready, nothing to move (counts as sent)
-                    if (servoMessage is null || await WriteMessageAsync(servoMessage, token).ConfigureAwait(false))
+                    // the target stays in the group and is sent after the gap
+                }
+                else if (TryBuildServoMessage(out var servoTargets))
+                {
+                    // empty = no servo channel is ready, nothing to move (counts as sent)
+                    if (servoTargets is null || await SendPositionAsync(servoTargets, _config.MoveSpeed, false, TimeSpan.Zero, token).ConfigureAwait(false))
                     {
                         _servoTargets.Commit();
                     }
@@ -1868,31 +2016,38 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     }
 
     /// <summary>
-    /// Builds the position message (T303) from the target positions buffered in the group.
-    /// Returns false if there is nothing to send. If it returns true with a null message, the targets changed,
+    /// Takes the target positions buffered in the group.
+    /// Returns false if there is nothing to send. If it returns true with null targets, the targets changed,
     /// but no servo channel is ready, so there is nothing to move and the targets count as sent.
     /// This is a synchronous method, because the span returned by the group can not be used in an async method.
     /// </summary>
-    /// <param name="message">The finished message, or null (see above).</param>
-    private bool TryBuildServoMessage(out string? message)
+    /// <param name="positions">Target per channel (null = no servo target), or null (see above).</param>
+    private bool TryBuildServoMessage(out int?[]? positions)
     {
-        message = null;
+        positions = null;
         if (!_servoTargets.TryGetValues(out var targets))
         {
             return false;
         }
 
         // only servo channels with a known center get a target
-        var positions = new int?[ChannelCount];
+        var ready = new int?[ChannelCount];
         for (int channel = 0; channel < ChannelCount; channel++)
         {
-            positions[channel] = IsServoReady(channel) ? targets[channel] : null;
+            ready[channel] = IsServoReady(channel) ? targets[channel] : null;
         }
 
-        var payload = BuildPositionPayload(positions, _config.MoveSpeed);
-        message = payload is null ? null : BuildMessage('3', payload);
+        // no ready servo channel: nothing to move
+        positions = ready.Any(t => t.HasValue) ? ready : null;
         return true;
     }
+
+    /// <summary>
+    /// True if a speed message (T4) has to wait because a servo move is running (position rules, see
+    /// <see cref="MKControlPlusPositionRules.ShouldDeferFour"/>). Always false for hubs without rules.
+    /// Call it only when a speed message is really about to be written.
+    /// </summary>
+    private bool DeferSpeedMessage() => _positionRules?.ShouldDeferFour() ?? false;
 
     /// <summary>
     /// Sends a stop message (zero speed) for all channels, best effort with a short timeout.
@@ -1934,6 +2089,9 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         }
 
         _lastSentFlags = flags;
+
+        // the message cancelled every running position move and made the hub reference unknown
+        _positionRules?.NoteFourWritten();
         return true;
     }
 }
