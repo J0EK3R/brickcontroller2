@@ -281,6 +281,33 @@ public class ControlRawToolTests : IDisposable
     }
 
     [Fact]
+    public async Task RawPosition_ArmsNoHoldAndNoStopTelegramFollows()
+    {
+        var (device, ble) = await ReadyAsync();
+
+        var json = await ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Long, ",\"holdMs\":500"));
+
+        json["holdMs"].Should().BeNull();
+        json["messages"]!.AsArray()[0]!["kind"]!.GetValue<string>().Should().Be("position");
+        _h.Leases.GetRawHold(device.Id).Should().BeNull();
+        var written = ble.Snapshot().Length;
+        _h.Clock.Advance(TimeSpan.FromSeconds(5));
+        await Task.Delay(50);
+        ble.Snapshot().Should().HaveCount(written, "no automatic stop may cancel the position move");
+    }
+
+    [Fact]
+    public async Task RawMixedDriveAndPosition_StillArmsTheHold()
+    {
+        var (device, _) = await ReadyAsync();
+
+        var json = await ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Drive + Long, ",\"holdMs\":500"));
+
+        json["holdMs"]!.GetValue<int>().Should().Be(500);
+        _h.Leases.GetRawHold(device.Id).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task RawDrive_ArmsAHoldAndTheStopTelegramFollowsExactlyOnce()
     {
         var (device, ble) = await ReadyAsync();
