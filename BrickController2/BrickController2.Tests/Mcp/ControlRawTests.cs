@@ -41,9 +41,9 @@ public class ControlRawTests
     }
 
     [Fact]
-    public void Validate_PositionMessageIsADriveMessage()
+    public void Validate_PositionMessageIsAPositionMessage()
     {
-        _profile.Validate(Ascii(Position)).Single().Kind.Should().Be(RawKind.Drive);
+        _profile.Validate(Ascii(Position)).Single().Kind.Should().Be(RawKind.Position);
     }
 
     [Theory]
@@ -310,7 +310,7 @@ public class ControlRawTests
     [Fact]
     public void Mkh6Profile_PositionMessageWith72CharactersIsADriveMessage()
     {
-        Mkh6.Validate(Ascii(Mkh6Position)).Single().Kind.Should().Be(RawKind.Drive);
+        Mkh6.Validate(Ascii(Mkh6Position)).Single().Kind.Should().Be(RawKind.Position);
     }
 
     [Fact]
