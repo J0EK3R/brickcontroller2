@@ -94,11 +94,12 @@ public static class DiscoveryPayloads
     }
 
     /// <summary>
-    /// Component-set signature of the settings that add or remove components (<c>v1c0</c> = values on, control off).
+    /// Component-set signature of the settings that add or remove components (<c>v1c0t1</c> = values on, control off, device layout 1). The <c>t</c> part is raised whenever the fixed components of a device node change
+    /// (1 = "Type" sensor added), so existing nodes are republished once after an update.
     /// A node whose stored signature differs is cleared before it is published again, so Home Assistant drops the old components.
     /// </summary>
     /// <param name="context">The context.</param>
-    public static string Signature(DiscoveryContext context) => $"v{(context.PublishValues ? 1 : 0)}c{(context.AllowControl ? 1 : 0)}";
+    public static string Signature(DiscoveryContext context) => $"v{(context.PublishValues ? 1 : 0)}c{(context.AllowControl ? 1 : 0)}t1";
 
     /// <summary>
     /// Display name of the app device: the part of the topic prefix after <c>bc2/</c> (the phone or PC name), else <c>BrickController2</c>.
@@ -235,7 +236,7 @@ public static class DiscoveryPayloads
     }
 
     /// <summary>
-    /// Config of one BC2 device: connected, state, battery (when the device type has one) and the channel sensors
+    /// Config of one BC2 device: connected, state, type, battery (when the device type has one) and the channel sensors
     /// (when values are published, disabled by default in Home Assistant).
     /// </summary>
     /// <param name="context">The context.</param>
@@ -252,8 +253,9 @@ public static class DiscoveryPayloads
             w.WriteStringValue(node);
             w.WriteEndArray();
             w.WriteString("name", device.Name);
-            w.WriteString("mf", Manufacturer(device.DeviceType));
-            w.WriteString("mdl", device.DeviceType.ToString());
+            var typeName = device.DeviceType.ToString();
+            w.WriteString("mf", DeviceTypeNames.Manufacturer(typeName));
+            w.WriteString("mdl", DeviceTypeNames.Model(typeName));
             WriteIfNotEmpty(w, "sw", device.FirmwareVersion);
             WriteIfNotEmpty(w, "hw", device.HardwareVersion);
             w.WriteString("via_device", AppNode(context));
@@ -280,6 +282,13 @@ public static class DiscoveryPayloads
             }
 
             w.WriteEndArray();
+            w.WriteString("entity_category", "diagnostic");
+            w.WriteEndObject();
+
+            // internal device type name (enum name), also published on its own topic
+            Begin(w, "type", "sensor", node, "Type");
+            WriteAvailability(w, context);
+            w.WriteString("state_topic", $"{deviceTopic}/type");
             w.WriteString("entity_category", "diagnostic");
             w.WriteEndObject();
 
@@ -378,20 +387,6 @@ public static class DiscoveryPayloads
             w.WriteString(name, value);
         }
     }
-
-    // Manufacturer shown in HA; only brands that are certain, everything else is shown as the app.
-    private static string Manufacturer(DeviceType type) => type switch
-    {
-        DeviceType.SBrick or DeviceType.SBrickLight => "SBrick",
-        DeviceType.BuWizz or DeviceType.BuWizz2 or DeviceType.BuWizz3 => "BuWizz",
-        DeviceType.Boost or DeviceType.PoweredUp or DeviceType.TechnicHub or DeviceType.DuploTrainHub or DeviceType.WeDo2
-            or DeviceType.TechnicMove or DeviceType.RemoteControl => "LEGO",
-        DeviceType.MK3 or DeviceType.MK3_8 or DeviceType.MK4 or DeviceType.MK5 or DeviceType.MK6 => "Mould King",
-        DeviceType.CaDA_RaceCar => "CaDA",
-        DeviceType.PfxBrick => "PFx Brick",
-        DeviceType.CircuitCubes => "Circuit Cubes",
-        _ => "BrickController2",
-    };
 
     // Writes one JSON object (the callback fills the properties) and returns it as UTF-8 text without BOM.
     private static string Document(Action<Utf8JsonWriter> fill)
