@@ -165,7 +165,8 @@ public sealed class TwProfile : IRawProfile
                 return RawKind.Stop;
             case '3':
                 RequireLength(length, _ports * 12);
-                return RawKind.Drive;
+                // Bounded move: no hold, a later stop telegram would cancel it.
+                return RawKind.Position;
             default:
                 return RawKind.Query;
         }
