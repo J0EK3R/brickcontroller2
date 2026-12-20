@@ -19,8 +19,12 @@ namespace BrickController2.Mqtt.Publishing;
 /// <param name="InstanceId">Stable id of this installation, root of every node and unique id.</param>
 /// <param name="AppVersion">App version text.</param>
 /// <param name="PublishValues">True when channel value topics exist (adds the channel sensors).</param>
-/// <param name="AllowControl">True when control is allowed (adds the stop-all and refresh buttons and the "Active creation" sensor).</param>
-/// <param name="MaxHoldSeconds">Maximum hold time: the duration the number and hold button entities of the play node ask for.</param>
+/// <param name="AllowControl">
+/// True when control is allowed (adds the stop-all and refresh buttons and the "Active creation" sensor).
+/// </param>
+/// <param name="MaxHoldSeconds">
+/// Maximum hold time: the duration the number and hold button entities of the play node ask for.
+/// </param>
 /// <param name="Play">The played creation and profile; null when nothing is played or control is off (no play node).</param>
 public sealed record DiscoveryContext(
     string DiscoveryPrefix,
@@ -33,10 +37,10 @@ public sealed record DiscoveryContext(
     MqttPlayInfo? Play = null);
 
 /// <summary>
-/// Creates the discovery config documents (HA "device discovery": topic <c>&lt;dp&gt;/device/&lt;node&gt;/config</c>, needs Home Assistant
-/// 2024.11 or newer). JSON is written with <see cref="Utf8JsonWriter"/> (no reflection, trim safe). The abbreviations of the
-/// mandatory structure (<c>dev</c>, <c>o</c>, <c>cmps</c>, <c>p</c>) come from the Home Assistant documentation; component options
-/// use their full names. Availability is set per component (not at the root) so the app's <c>online</c> sensor can stay
+/// Creates the discovery config documents (HA "device discovery": topic <c>&lt;dp&gt;/device/&lt;node&gt;/config</c>,
+/// needs Home Assistant 2024.11 or newer). JSON is written with <see cref="Utf8JsonWriter"/> (no reflection, trim safe).
+/// The abbreviations of the mandatory structure (<c>dev</c>, <c>o</c>, <c>cmps</c>, <c>p</c>) come from the Home Assistant
+/// documentation; component options use their full names. Availability is set per component (not at the root) so the app's <c>online</c> sensor can stay
 /// usable while the app is offline.
 /// </summary>
 public static class DiscoveryPayloads
@@ -94,7 +98,8 @@ public static class DiscoveryPayloads
     }
 
     /// <summary>
-    /// Component-set signature of the settings that add or remove components (<c>v1c0t1</c> = values on, control off, device layout 1). The <c>t</c> part is raised whenever the fixed components of a device node change
+    /// Component-set signature of the settings that add or remove components (<c>v1c0t1</c> = values on,
+    /// control off, device layout 1). The <c>t</c> part is raised whenever the fixed components of a device node change
     /// (1 = "Type" sensor added), so existing nodes are republished once after an update.
     /// A node whose stored signature differs is cleared before it is published again, so Home Assistant drops the old components.
     /// </summary>
@@ -102,7 +107,8 @@ public static class DiscoveryPayloads
     public static string Signature(DiscoveryContext context) => $"v{(context.PublishValues ? 1 : 0)}c{(context.AllowControl ? 1 : 0)}t1";
 
     /// <summary>
-    /// Display name of the app device: the part of the topic prefix after <c>bc2/</c> (the phone or PC name), else <c>BrickController2</c>.
+    /// Display name of the app device: the part of the topic prefix after <c>bc2/</c> (the phone or PC name),
+    /// else <c>BrickController2</c>.
     /// </summary>
     /// <param name="topicPrefix">Topic prefix <c>P</c>.</param>
     public static string AppDeviceName(string topicPrefix)
