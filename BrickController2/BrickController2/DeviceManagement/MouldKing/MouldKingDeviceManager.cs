@@ -37,6 +37,10 @@ public class MouldKingDeviceManager : BluetoothDeviceManagerBase,
     /// <summary>
     /// Detects an MKH4.0 / MKH6.0 module by the advertised service UUID. Both hubs may advertise the same UUID, so the
     /// advertised name decides: an MKH6.0 name yields MKH6, every other name MKH4 (unchanged behaviour).
+    /// A non-empty name is required on purpose: the UUID alone cannot tell the two hubs apart (both advertise 0xAF30,
+    /// only the name prefix differs), and on Windows the UUID-only advertisement arrives before the scan response that
+    /// carries the name. A nameless match would create a wrong (MKH4) or nameless device for an MKH6.0; the hub is
+    /// found as soon as the advertisement with the name arrives.
     /// </summary>
     /// <param name="template">Device template filled from the scan result; it must carry a device name.</param>
     /// <param name="serviceGuid">One 128-bit service UUID found in the advertisement.</param>
@@ -48,6 +52,7 @@ public class MouldKingDeviceManager : BluetoothDeviceManagerBase,
         device = serviceGuid switch
         {
             // MouldKing MKH4.0 / MKH6.0
+            // (the name is required: see the doc comment, the UUID alone does not identify the hub type)
             { } when serviceGuid == MKControlPlusBase.MOULD_KING_HUB_SCAN_SERVICE_UUID && !string.IsNullOrEmpty(template.DeviceName)
                 => template with { DeviceType = IsMKH6Name(Encoding.UTF8.GetBytes(template.DeviceName)) ? DeviceType.MKH6 : DeviceType.MKH4 },
 
