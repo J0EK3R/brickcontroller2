@@ -134,6 +134,15 @@ public class MKH4MessageTests
     }
 
     [Fact]
+    public void BuildPositionPayload_FullSpeedChannel_ForcesOnlyThatMagnitude()
+    {
+        // channel 2 runs at full magnitude 0x7FFF with its own direction bit, channel 0 keeps 0.625 -> 0x4FFF
+        var payload = MKH4.BuildPositionPayload([100, null, -256, null], 0.625f, 2);
+
+        payload.Should().Be("CFFF" + "00000064" + "8000" + "00000000" + "7FFF" + "00000100" + "8000" + "00000000");
+    }
+
+    [Fact]
     public void BuildPositionPayload_HasTwelveDigitsPerChannel()
     {
         var targets = new int?[MKH4.CHANNEL_COUNT];

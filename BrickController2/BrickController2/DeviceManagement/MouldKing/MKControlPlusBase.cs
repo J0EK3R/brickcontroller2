@@ -155,7 +155,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
 
     /// <summary>
     /// Max time to wait for the answer (T027300W) to a pre-telegram of the position rules. The answer normally
-    /// arrives after 50-460 ms; if it never comes the real telegram is sent anyway.
+    /// arrives after 50-460 ms; if it never comes the real telegram is sent anyway. The answer is only waited for
+    /// so that it is not mistaken for the answer of the real message, it does not shorten the 500 ms gap.
     /// </summary>
     private static readonly TimeSpan PRE_TELEGRAM_ANSWER_TIMEOUT = TimeSpan.FromSeconds(1);
 
@@ -1223,11 +1224,13 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// </summary>
     /// <param name="targets">Target position per channel in counter units, null for an idle channel.</param>
     /// <param name="speed">Move speed 0..1.</param>
+    /// <param name="fullSpeedChannel">Channel whose speed magnitude is forced to 0x7FFF (direction bit as usual), null = none.
+    /// Used for the field of the last port in the pre-telegram, see <see cref="SendRuledPositionAsync"/>.</param>
     /// <returns>The payload, or null if no channel has a target.</returns>
-    internal static string? BuildPositionPayload(int?[] targets, float speed)
+    internal static string? BuildPositionPayload(int?[] targets, float speed, int? fullSpeedChannel = null)
     {
         // speed 0..1 scaled to 0..0x7FFF
-        var speedValue = (int)(Math.Clamp(Math.Abs(speed), 0f, 1f) * 0x7FFF);
+        var configuredSpeedValue = (int)(Math.Clamp(Math.Abs(speed), 0f, 1f) * 0x7FFF);
 
         var payload = new StringBuilder();
         var hasTarget = false;
@@ -1237,6 +1240,7 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             if (targets[channel] is int target)
             {
                 hasTarget = true;
+                var speedValue = channel == fullSpeedChannel ? 0x7FFF : configuredSpeedValue;
 
                 // direction bit 0x8000 is set for a positive target position, the position itself is unsigned
                 var speedField = speedValue | (target >= 0 ? 0x8000 : 0);
@@ -1493,12 +1497,15 @@ internal abstract class MKControlPlusBase : BluetoothDevice
 
         if (rules.NeedsPreTelegram(targets, UnitsPerDegree(referenceChannel)))
         {
-            // same telegram, last port 5 degrees lower: the hub drops it, but lowers its reference
+            // same telegram, last port 5 degrees lower: the hub drops it, but lowers its reference.
+            // Its speed field is the full magnitude 0x7FFF (other ports keep the configured speed): the time the hub
+            // needs to process a dropped telegram grows with the distance and with a LOWER speed field (finding B),
+            // at full speed it is at most about 0.45 s.
             var pre = (int?[])targets.Clone();
             pre[referenceChannel] = MKControlPlusPositionRules.PreTarget(targets[referenceChannel]!.Value, UnitsPerDegree(referenceChannel));
 
             await WaitForThreeGapAsync(rules, token).ConfigureAwait(false);
-            var preMessage = BuildMessage('3', BuildPositionPayload(pre, speed)!);
+            var preMessage = BuildMessage('3', BuildPositionPayload(pre, speed, referenceChannel)!);
             var preResult = await WriteAndAwait73Async(preMessage, PRE_TELEGRAM_ANSWER_TIMEOUT, () => rules.NoteThreeWritten(pre, true, UnitsPerDegree, speed), token).ConfigureAwait(false);
             if (!preResult.Written)
             {
@@ -1506,7 +1513,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             }
         }
 
-        // 200 ms after the last position message (for the pre-telegram: counted from its write, not from its answer)
+        // 200 ms after the last position message; 500 ms after the pre-telegram, counted from its write and NOT
+        // shortened by its answer (the answer can come from another port long before the pre-telegram is processed)
         await WaitForThreeGapAsync(rules, token).ConfigureAwait(false);
 
         var message = BuildMessage('3', BuildPositionPayload(targets, speed)!);

@@ -211,6 +211,24 @@ public class MKControlPlusPositionRulesTests
     }
 
     [Fact]
+    public void ThreeGap_IsFiveHundredMillisecondsAfterAPreTelegram_AndBackToTwoHundredAfterTheRealOne()
+    {
+        var rules = CreateRules();
+
+        // the pre-telegram needs the long gap, which is not shortened by anything but time
+        rules.NoteThreeWritten(OnlyF(1000), true, _ => UnitsPerDegree, 0.625f);
+        rules.ThreeGapRemaining().Should().Be(MKControlPlusPositionRules.PreTelegramGap);
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        rules.ThreeGapRemaining().Should().Be(TimeSpan.FromMilliseconds(250));
+        _time.Advance(TimeSpan.FromMilliseconds(250));
+        rules.ThreeGapRemaining().Should().Be(TimeSpan.Zero);
+
+        // the real telegram that follows only needs the normal gap
+        WriteReal(rules, OnlyF(2000));
+        rules.ThreeGapRemaining().Should().Be(MKControlPlusPositionRules.MinThreeGap);
+    }
+
+    [Fact]
     public void SpeedMessage_IsDeferredWhileAMoveRuns_ButNotLongerThanThreeSeconds()
     {
         var rules = CreateRules();
