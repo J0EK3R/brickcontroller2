@@ -284,6 +284,20 @@ internal sealed class MKControlPlusPositionRules
     }
 
     /// <summary>
+    /// Reports that no speed message waits any more although one was held back before (its value was superseded, for
+    /// example the lease of a motor ended inside the deferral). The deferral window of that message must not count
+    /// for the next one: otherwise the next move would look as if its 3 s limit were already used up and the next
+    /// speed message would cancel it (bench finding C).
+    /// </summary>
+    public void NoteDeferralAbandoned()
+    {
+        lock (_lock)
+        {
+            _deferredSinceTimestamp = null;
+        }
+    }
+
+    /// <summary>
     /// True while the last position move is estimated to still run.
     /// </summary>
     public bool IsMoveRunning
