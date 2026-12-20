@@ -420,9 +420,18 @@ public class MKH6PositionSequencingTests
         Volatile.Write(ref refuse, false);
         await PumpForAsync(bench.Time, TimeSpan.FromSeconds(8));
 
-        var speeds = bench.Writes().Where(w => IsSpeed(w.Message)).Skip(speedsBefore).ToList();
-        speeds.Should().NotContain(w => w.Message.StartsWith("T1E403FFF", StringComparison.Ordinal), "the failed value must not be sent after the stop");
-        speeds.Where(w => w.Message != "T1E4000000000000000000000000000000W").Should().BeEmpty("a speed message after the stop may only carry the stop");
+        // A write that was already in flight when the stop was issued can still succeed (it cannot be recalled), so the
+        // stale value may legitimately appear BEFORE the stop message. What matters: whatever is sent after the last
+        // stale value is exactly the stop, so the hub never keeps running port A.
+        const string stopMessage = "T1E4000000000000000000000000000000W";
+        var speeds = bench.Writes().Where(w => IsSpeed(w.Message)).Skip(speedsBefore).Select(w => w.Message).ToList();
+        var lastStale = speeds.FindLastIndex(m => m.StartsWith("T1E403FFF", StringComparison.Ordinal));
+        var afterStale = speeds.Skip(lastStale + 1).ToList();
+        afterStale.Should().NotContain(m => m != stopMessage, "a speed message after the stop may only carry the stop");
+        if (lastStale >= 0)
+        {
+            afterStale.Should().NotBeEmpty("a stale value that slipped through before the stop must be followed by the stop");
+        }
 
         await bench.Device.DisconnectAsync();
     }
