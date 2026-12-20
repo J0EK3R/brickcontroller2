@@ -20,6 +20,7 @@ public class MqttTopicsTests
         topics.Devices.Should().Be("bc2/desktop-4f2a/devices");
         topics.DeviceState("mk6_aabbccddeeff").Should().Be("bc2/desktop-4f2a/device/mk6_aabbccddeeff/state");
         topics.DeviceBattery("x").Should().Be("bc2/desktop-4f2a/device/x/battery");
+        topics.DeviceType("x").Should().Be("bc2/desktop-4f2a/device/x/type");
         topics.DeviceInfo("x").Should().Be("bc2/desktop-4f2a/device/x/info");
         topics.Log("warn").Should().Be("bc2/desktop-4f2a/log/warn");
     }
