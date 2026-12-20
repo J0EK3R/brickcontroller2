@@ -35,4 +35,10 @@ internal sealed class MKH6 : MKControlPlusBase
     /// Device type of this class.
     /// </summary>
     public override DeviceType DeviceType => DeviceType.MKH6;
+
+    /// <summary>
+    /// The MKH6.0 firmware rules for position moves on port F apply (pre-telegram, no speed message during a move,
+    /// 200 ms between position messages), see <see cref="MKControlPlusPositionRules"/>.
+    /// </summary>
+    protected override bool UsesPositionRules => true;
 }
