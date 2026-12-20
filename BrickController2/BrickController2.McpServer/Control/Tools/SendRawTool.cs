@@ -66,7 +66,8 @@ public sealed class SendRawTool : ControlToolBase
     public override string Description =>
         "Sends a free telegram to a connected device (needs 'allow control' AND 'allow raw send'). Only for protocol probes (reads, short drive checks); use set_output to drive. "
         + "Max 128 bytes and 4 messages per call, 10 calls/s and 2 KB/s per device. Every message must be complete and well-formed; dangerous commands (firmware update, "
-        + "configuration/counter writes, session end) are blocked. A drive telegram is followed by an automatic stop telegram after holdMs; this is not an emergency stop. "
+        + "configuration/counter writes, session end) are blocked. A speed drive telegram (4) is followed by an automatic stop telegram after holdMs; this is not an emergency stop. "
+        + "Position telegrams (3) get NO automatic stop: any later 4 message (including the stop) cancels a running position move, so send no 4 to the device while it runs. A hold armed by an earlier 4 call can still stop a later position move. "
         + "Optional packetSize (1..128, default 20) sets the bytes per BLE write: larger than 20 needs a negotiated ATT MTU, a write that is too large fails with write_failed. "
         + "Currently supported: MouldKing MKH4 (T..W telegrams).";
 
@@ -76,7 +77,7 @@ public sealed class SendRawTool : ControlToolBase
         ("deviceId", ControlSchema.Text("Device id from list_devices.")),
         ("ascii", ControlSchema.Text("Telegram as text, e.g. T00EW. Exactly one of ascii / hex.", 128)),
         ("hex", ControlSchema.Text("Telegram as hex bytes (spaces, colons and 0x allowed), e.g. 54 30 30 45 57.", 512)),
-        ("holdMs", ControlSchema.Integer("Only for drive telegrams: the motor stop is sent automatically after this time.", 100, 10000, 1000)),
+        ("holdMs", ControlSchema.Integer("Only for speed drive telegrams (4), not for position telegrams (3): the motor stop is sent automatically after this time.", 100, 10000, 1000)),
         ("awaitMs", ControlSchema.Integer("Collect notifications of the device for this long after sending.", 0, 2000, 0)),
         ("packetSize", ControlSchema.Integer("Bytes per BLE write (default: the device profile's size, 20). Larger than 20 needs a negotiated ATT MTU; a too large write fails with an error.", 1, 128, 20)));
 
