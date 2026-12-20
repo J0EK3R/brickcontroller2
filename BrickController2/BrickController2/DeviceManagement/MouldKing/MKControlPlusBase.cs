@@ -330,6 +330,19 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     private readonly SemaphoreSlim _connectGate = new(1, 1);
 
     /// <summary>
+    /// Guards <see cref="_retryStopCts"/> (set by the connect call, read by DisconnectAsync on another thread).
+    /// </summary>
+    private readonly object _retryStopLock = new();
+
+    /// <summary>
+    /// Stop signal of the running connect loop, null while no connect call runs. DisconnectAsync cancels it, so a
+    /// disconnect during the retry pause (when the device is Disconnected and the base class has nothing to tear
+    /// down) still ends the loop. It is NOT passed to a running attempt: a disconnect during an attempt waits for
+    /// that attempt like before, it only prevents any further attempt.
+    /// </summary>
+    private CancellationTokenSource? _retryStopCts;
+
+    /// <summary>
     /// Guards <see cref="_keepAliveCts"/> and <see cref="_keepAliveTask"/> (start and stop run on different threads).
     /// </summary>
     private readonly object _keepAliveLock = new();
@@ -485,12 +498,25 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             return DeviceConnectionResult.Error;
         }
 
+        // the stop signal of this call: DisconnectAsync cancels it, the loop checks it before every new attempt
+        using var retryStop = new CancellationTokenSource();
+        lock (_retryStopLock)
+        {
+            _retryStopCts = retryStop;
+        }
+
         try
         {
-            return await ConnectWithRetriesAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, token).ConfigureAwait(false);
+            return await ConnectWithRetriesAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, token, retryStop.Token).ConfigureAwait(false);
         }
         finally
         {
+            // unpublish before the CTS is disposed (by the using), so DisconnectAsync never sees a disposed one
+            lock (_retryStopLock)
+            {
+                _retryStopCts = null;
+            }
+
             // released on every path: success, failure, cancel and exception. DisconnectAsync never takes the gate.
             _connectGate.Release();
         }
@@ -505,14 +531,16 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// <param name="startOutputProcessing">True to start the output loop after connecting.</param>
     /// <param name="requestDeviceInformation">True to read the firmware version.</param>
     /// <param name="token">Cancellation token of the caller.</param>
-    /// <returns>The result of the last attempt.</returns>
+    /// <param name="retryStop">Cancelled by DisconnectAsync: no pause and no new attempt after it.</param>
+    /// <returns>The result of the last attempt, or Canceled if a disconnect stopped the retries.</returns>
     private async Task<DeviceConnectionResult> ConnectWithRetriesAsync(
         bool reconnect,
         Action<Device> onDeviceDisconnected,
         IEnumerable<ChannelConfiguration> channelConfigurations,
         bool startOutputProcessing,
         bool requestDeviceInformation,
-        CancellationToken token)
+        CancellationToken token,
+        CancellationToken retryStop)
     {
         // The device is connected (or connecting) already: reject like the base class does. The base class is NOT
         // called here: while this call holds the connect gate nothing else connects, so a "Connected" device can only
@@ -566,6 +594,12 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                 return result;
             }
 
+            // a disconnect that came during the attempt: no further attempt
+            if (retryStop.IsCancellationRequested)
+            {
+                return DeviceConnectionResult.Canceled;
+            }
+
             if (!ShouldRetry(attempt, attemptNumber, _time.GetElapsedTime(startTime)))
             {
                 // a cancellation by the deadline or by the lost link is an error for the caller, not a cancel
@@ -574,13 +608,41 @@ internal abstract class MKControlPlusBase : BluetoothDevice
 
             try
             {
-                await Task.Delay(CONNECT_RETRY_PAUSE, _time, token).ConfigureAwait(false);
+                // the pause ends early (and the loop with it) on a cancel of the caller or a disconnect
+                using var pauseCts = CancellationTokenSource.CreateLinkedTokenSource(token, retryStop);
+                await Task.Delay(CONNECT_RETRY_PAUSE, _time, pauseCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 return DeviceConnectionResult.Canceled;
             }
         }
+    }
+
+    /// <summary>
+    /// Stops the retry loop of a running connect call (also while it sleeps in the retry pause, where the device is
+    /// already Disconnected and the base class would do nothing), then disconnects like the base class.
+    /// Never takes the connect gate, so it cannot deadlock with a running connect.
+    /// </summary>
+    public override async Task DisconnectAsync()
+    {
+        CancellationTokenSource? retryStop;
+        lock (_retryStopLock)
+        {
+            retryStop = _retryStopCts;
+        }
+
+        try
+        {
+            // the CTS is only disposed after it was unpublished; a race with that dispose is harmless
+            retryStop?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // the connect call has ended meanwhile, nothing left to stop
+        }
+
+        await base.DisconnectAsync().ConfigureAwait(false);
     }
 
     /// <summary>
