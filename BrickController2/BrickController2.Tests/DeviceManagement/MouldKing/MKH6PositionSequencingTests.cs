@@ -297,6 +297,62 @@ public class MKH6PositionSequencingTests
     }
 
     [Fact]
+    public async Task DeferredSpeedMessage_StopRequestedDuringTheDeferral_NeverSendsTheStaleValue()
+    {
+        var bench = await ConnectAsync();
+        await SettleAsync(bench);
+        var before = LastPortMessages(bench, 6).Count;
+        var speedsBefore = bench.Writes().Count(w => IsSpeed(w.Message));
+
+        // a servo move starts, so the speed message of port A is held back (up to 3 s)
+        bench.Device.SetOutput(5, 0.5f);
+        await WaitForLastPortMessagesAsync(bench, before + 2);
+
+        // port A runs at 50 % (0x3FFF) and is stopped again within the deferral window (like a 500 ms lease).
+        // The group has used up the send attempts of the 0.5 by now and does not hand out the 0 (equals the
+        // committed values), so only a refresh from the newest values can find the stop.
+        bench.Device.SetOutput(0, 0.5f);
+        await PumpForAsync(bench.Time, TimeSpan.FromMilliseconds(500));
+        bench.Device.SetOutput(0, 0f);
+
+        // long after the deferral ended (3 s) and after the periodic resend interval
+        await PumpForAsync(bench.Time, TimeSpan.FromSeconds(6));
+
+        // the stale 0.5 was never sent and the hub is not told to run port A
+        var speeds = bench.Writes().Where(w => IsSpeed(w.Message)).Skip(speedsBefore).ToList();
+        speeds.Should().NotContain(w => w.Message.StartsWith("T1E403FFF", StringComparison.Ordinal), "the stop superseded the value");
+
+        // the hub never got the 0.5 and the committed values are already 0, so no motor is told to run
+        speeds.Where(w => w.Message != "T1E4000000000000000000000000000000W").Should().BeEmpty("a speed message after the stop may only carry the stop");
+
+        await bench.Device.DisconnectAsync();
+    }
+
+    [Fact]
+    public async Task DeferredSpeedMessage_ChangedDuringTheDeferral_SendsTheNewestValueOnce()
+    {
+        var bench = await ConnectAsync();
+        await SettleAsync(bench);
+        var before = LastPortMessages(bench, 6).Count;
+
+        bench.Device.SetOutput(5, 0.5f);
+        await WaitForLastPortMessagesAsync(bench, before + 2);
+
+        // 0.5 (0x3FFF), then 0.6 (0x4CCC) while the message is held back
+        bench.Device.SetOutput(0, 0.5f);
+        await PumpForAsync(bench.Time, TimeSpan.FromMilliseconds(300));
+        bench.Device.SetOutput(0, 0.6f);
+        await PumpForAsync(bench.Time, TimeSpan.FromSeconds(6));
+
+        var speeds = bench.Writes().Where(w => IsSpeed(w.Message)).ToList();
+        speeds.Should().NotContain(w => w.Message.StartsWith("T1E403FFF", StringComparison.Ordinal));
+        speeds.Count(w => w.Message.StartsWith("T1E404CCC", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(1);
+        speeds.Last().Message.Should().StartWith("T1E404CCC", "the newest value is the last one on the hub");
+
+        await bench.Device.DisconnectAsync();
+    }
+
+    [Fact]
     public async Task Mkh4_KeepsTheOldSequence_NoPreTelegram_NoDeferral()
     {
         var bench = await ConnectAsync(isMkh6: false, answer73: true);
