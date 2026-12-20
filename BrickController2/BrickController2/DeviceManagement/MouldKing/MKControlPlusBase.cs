@@ -1882,6 +1882,11 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                     // the committed one, so a stop (0) requested while the message waits would be lost and the
                     // stale value (for example 0.5) would be sent last, the motor would keep running.
                     _unsentSpeed = TryRefreshSpeedMessage(flags, out var newest) ? (newest, flags) : null;
+                    if (_unsentSpeed is null)
+                    {
+                        // the waiting message was superseded (for example a stop), its deferral window ends with it
+                        _positionRules?.NoteDeferralAbandoned();
+                    }
                 }
                 else if (TryBuildSpeedMessage(flags, out var speedMessage))
                 {
