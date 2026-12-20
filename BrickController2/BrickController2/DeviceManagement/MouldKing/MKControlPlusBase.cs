@@ -1867,9 +1867,16 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                 // live across an await, so only the finished message string is handed to the async write.
 
                 // ---- normal motors: speed values ----
-                if (TryBuildSpeedMessage(flags, out var speedMessage))
+                if (_unsentSpeed is not null)
                 {
-                    // new values supersede a message that is still waiting for a retry
+                    // A message is still waiting (held back by a servo move or a failed write): rebuild it from the
+                    // NEWEST values. The group hands out a changed value only a few times and never a value equal to
+                    // the committed one, so a stop (0) requested while the message waits would be lost and the
+                    // stale value (for example 0.5) would be sent last, the motor would keep running.
+                    _unsentSpeed = TryRefreshSpeedMessage(flags, out var newest) ? (newest, flags) : null;
+                }
+                else if (TryBuildSpeedMessage(flags, out var speedMessage))
+                {
                     _unsentSpeed = (speedMessage, flags);
                 }
 
@@ -1982,6 +1989,25 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     private bool TryBuildSpeedMessage(ImmutableArray<char> flags, out string message)
     {
         if (!_outputValues.TryGetValues(out var values))
+        {
+            message = string.Empty;
+            return false;
+        }
+
+        message = BuildSpeedMessage(values, flags);
+        return true;
+    }
+
+    /// <summary>
+    /// Builds the speed message (T144) of a pending send from the newest requested values, without using up send
+    /// attempts of the group. Returns false if the newest values equal the committed ones, so nothing is left to send.
+    /// This is a synchronous method, because the span returned by the group can not be used in an async method.
+    /// </summary>
+    /// <param name="flags">Flag digit per channel.</param>
+    /// <param name="message">The finished message, empty if there is nothing to send.</param>
+    private bool TryRefreshSpeedMessage(ImmutableArray<char> flags, out string message)
+    {
+        if (!_outputValues.TryRefreshValues(out var values))
         {
             message = string.Empty;
             return false;
