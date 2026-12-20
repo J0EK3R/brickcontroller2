@@ -28,7 +28,8 @@ namespace BrickController2.DeviceManagement.MouldKing;
 /// <item>
 /// <description>
 /// A second T3 within about 120 ms of the first one prevents the first from becoming the reference. Two T3 are
-/// therefore kept at least <see cref="MinThreeGap"/> apart (see <see cref="ThreeGapRemaining"/>).
+/// therefore kept at least <see cref="MinThreeGap"/> apart, and the real target at least
+/// <see cref="PreTelegramGap"/> after its pre-telegram (see <see cref="ThreeGapRemaining"/>).
 /// </description>
 /// </item>
 /// </list>
@@ -41,6 +42,16 @@ internal sealed class MKControlPlusPositionRules
     /// Minimum time between two T3 messages (bench: 8 of 8 worked at 200 ms or more, 7 of 9 failed at 120 ms or less).
     /// </summary>
     internal static readonly TimeSpan MinThreeGap = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// Minimum time between the pre-telegram and the real target (bench 2026-12-20, finding B). The hub processes a
+    /// dropped pre-telegram for a while; a real target that arrives earlier replaces it and is then dropped as well.
+    /// With the pre-telegram sent at full speed (see <see cref="MKControlPlusBase"/>) the processing takes at most about
+    /// 0.45 s for the whole range of +-90 degrees, so 500 ms is safe (bench: 8 of 8 worked at 500 ms or more with a
+    /// 175 degree pre-telegram distance, 1 of 3 at 115 ms). The answer T027300W does NOT shorten this gap, because
+    /// another port in the same telegram makes it arrive early.
+    /// </summary>
+    internal static readonly TimeSpan PreTelegramGap = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
     /// A target must be higher than the reference by this many degrees to be executed (bench: 2145 units = 1.30 degrees
@@ -113,6 +124,12 @@ internal sealed class MKControlPlusPositionRules
     private long? _lastThreeTimestamp;
 
     /// <summary>
+    /// Gap that has to pass after the last T3: <see cref="PreTelegramGap"/> after a pre-telegram, otherwise
+    /// <see cref="MinThreeGap"/>.
+    /// </summary>
+    private TimeSpan _lastThreeGap = MinThreeGap;
+
+    /// <summary>
     /// Time stamp until which the last move is estimated to run (null = no move).
     /// </summary>
     private long? _runningUntilTimestamp;
@@ -145,6 +162,7 @@ internal sealed class MKControlPlusPositionRules
             Array.Clear(_lastTargets);
             _referenceKnown = false;
             _lastThreeTimestamp = null;
+            _lastThreeGap = MinThreeGap;
             _runningUntilTimestamp = null;
             _deferredSinceTimestamp = null;
         }
@@ -205,6 +223,9 @@ internal sealed class MKControlPlusPositionRules
         {
             var now = _time.GetTimestamp();
             _lastThreeTimestamp = now;
+
+            // the real target has to keep away from the pre-telegram longer than from an ordinary T3
+            _lastThreeGap = isPreTelegram ? PreTelegramGap : MinThreeGap;
 
             if (targets[_referenceChannel] is int referenceTarget)
             {
@@ -299,7 +320,8 @@ internal sealed class MKControlPlusPositionRules
     }
 
     /// <summary>
-    /// Time that is still missing until the next T3 may be written (zero if it may be written now).
+    /// Time that is still missing until the next T3 may be written (zero if it may be written now): the gap is
+    /// <see cref="PreTelegramGap"/> after a pre-telegram and <see cref="MinThreeGap"/> after any other T3.
     /// </summary>
     public TimeSpan ThreeGapRemaining()
     {
@@ -310,7 +332,7 @@ internal sealed class MKControlPlusPositionRules
                 return TimeSpan.Zero;
             }
 
-            var remaining = MinThreeGap - _time.GetElapsedTime(last);
+            var remaining = _lastThreeGap - _time.GetElapsedTime(last);
             return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         }
     }
