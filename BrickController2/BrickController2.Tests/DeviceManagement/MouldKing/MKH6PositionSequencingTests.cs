@@ -352,6 +352,50 @@ public class MKH6PositionSequencingTests
         await bench.Device.DisconnectAsync();
     }
 
+    [Fact]
+    public async Task DeferredSpeedMessage_AbandonedInAnEarlierMove_DoesNotShortenTheDeferralOfTheNextMove()
+    {
+        // bench finding C: F -60 degrees is reached, then F +30 (no pre-telegram, the 73 comes at once), and the motor
+        // value 0.5 requested 200 ms after the position message (500 ms lease) was sent 9 ms after the 73 instead of
+        // after the move estimate, because the abandoned deferral of the FIRST move (lease ended inside it) was still
+        // counted and the 3 s limit looked used up.
+        var bench = await ConnectAsync();
+        await SettleAsync(bench);
+
+        // first move: servo to -60 degrees, motor A 0.5 for 500 ms inside the deferral, the group then hands out 0
+        var before = LastPortMessages(bench, 6).Count;
+        bench.Device.SetOutput(5, -60f / 90f);
+        await WaitForLastPortMessagesAsync(bench, before + 1);
+        await PumpForAsync(bench.Time, TimeSpan.FromMilliseconds(200));
+        bench.Device.SetOutput(0, 0.5f);
+        await PumpForAsync(bench.Time, TimeSpan.FromMilliseconds(500));
+        bench.Device.SetOutput(0, 0f);
+
+        // the move is over (estimate about 2.7 s) and more than 3 s passed since the first deferral
+        await PumpForAsync(bench.Time, TimeSpan.FromSeconds(6));
+
+        // second move: servo to +30 degrees, the hub answers at once (answer73 of the bench)
+        before = LastPortMessages(bench, 6).Count;
+        var speedsBefore = bench.Writes().Count(w => IsSpeed(w.Message));
+        bench.Device.SetOutput(5, 30f / 90f);
+        await WaitForLastPortMessagesAsync(bench, before + 1);
+        var realWrite = LastPortMessages(bench, 6).Last().At;
+        await PumpForAsync(bench.Time, TimeSpan.FromMilliseconds(200));
+        bench.Device.SetOutput(0, 0.5f);
+        await PumpForAsync(bench.Time, TimeSpan.FromMilliseconds(500));
+        bench.Device.SetOutput(0, 0f);
+        await PumpForAsync(bench.Time, TimeSpan.FromSeconds(6));
+
+        // no speed message carries the 0.5 (it was stopped inside the deferral: the stale value is never sent) and
+        // no speed message at all cancels the move before its estimated end (Finding A still holds)
+        var speeds = bench.Writes().Where(w => IsSpeed(w.Message)).Skip(speedsBefore).ToList();
+        speeds.Should().NotContain(w => w.Message.StartsWith("T1E403FFF", StringComparison.Ordinal));
+        var estimate = MKControlPlusPositionRules.EstimateMoveDuration(90 * UnitsPerDegree, UnitsPerDegree, 0.625f);
+        speeds.Should().NotContain(w => w.At - realWrite < estimate, "a speed message must not cancel the running move");
+
+        await bench.Device.DisconnectAsync();
+    }
+
     /// <summary>
     /// Speed field (4 hex digits) of the last port in a position message of the MKH6.0.
     /// </summary>
