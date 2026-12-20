@@ -331,6 +331,54 @@ public class MKH4ConnectRetryTests
     }
 
     [Fact]
+    public async Task DisconnectDuringThePauseBeforeTheRetry_StopsTheLoopAndMakesNoNewAttempt()
+    {
+        var rig = new Rig(_ => new FakeLinkScript { LoseOnConnect = true });
+
+        var connect = rig.ConnectAsync(TestToken);
+
+        // the clock is NOT moved: the connect is parked in the pause as soon as the first attempt is over
+        await Rig.WaitUntilAsync(() => rig.Time.ActiveTimerCount > 0);
+        rig.Hub.Links.Should().ContainSingle();
+
+        await Rig.CompletesAsync(rig.Device.DisconnectAsync());
+
+        (await Rig.ResultAsync(connect)).Should().Be(DeviceConnectionResult.Canceled);
+
+        // even when the pause time passes there is no further attempt
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await Task.Delay(50, TestToken);
+        rig.Hub.Links.Should().ContainSingle("a disconnect must not be followed by a new attempt");
+        rig.Device.DeviceState.Should().Be(DeviceState.Disconnected);
+        rig.DisconnectCallbacks.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DisconnectDuringAnAttemptThatLosesItsLink_DoesNotRetry()
+    {
+        var rig = new Rig(i => i == 0 ? new FakeLinkScript { HoldConnect = true, LoseOnConnect = true } : Healthy);
+
+        var connect = rig.ConnectAsync(TestToken);
+        await Rig.WaitUntilAsync(() => rig.Hub.Links.Count == 1 && rig.Hub.Links[0].ConnectHeld);
+        var disconnect = rig.Device.DisconnectAsync();
+        rig.Hub.Links[0].ReleaseConnect();
+
+        (await rig.RunAsync(connect)).Should().Be(DeviceConnectionResult.Canceled);
+        await Rig.CompletesAsync(disconnect);
+        rig.Hub.Links.Should().ContainSingle("the disconnect stops the retries");
+    }
+
+    [Fact]
+    public async Task ADisconnectWithoutARunningConnect_DoesNotAffectTheNextConnect()
+    {
+        var rig = new Rig(_ => Healthy);
+
+        await Rig.CompletesAsync(rig.Device.DisconnectAsync());
+
+        (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Ok);
+    }
+
+    [Fact]
     public async Task CancelDuringTheSetup_IsCanceledAndNotRetried()
     {
         var rig = new Rig(_ => new FakeLinkScript { AnswerLater = false });
