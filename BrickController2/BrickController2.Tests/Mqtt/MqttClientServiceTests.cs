@@ -32,6 +32,7 @@ public class MqttClientServiceTests
             "bc2/test/info",
             "bc2/test/devices",
             "bc2/test/device/mk6_aabbccddeeff/info",
+            "bc2/test/device/mk6_aabbccddeeff/type",
             "bc2/test/device/mk6_aabbccddeeff/state",
             "bc2/test/device/mk6_aabbccddeeff/battery");
         var online = rig.Transport.Published[0];
