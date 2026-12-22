@@ -19,6 +19,16 @@ internal class BluetoothLEAdvertiserDevice(BluetoothLeAdvertiser advertiser) : A
     /// </summary>
     private static readonly TimeSpan WaitAsyncTimeout = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>
+    /// Minimum spacing between two updates of the advertised data.
+    /// An update faster than the advertising interval cannot reach the air anyway, so 20 ms is far
+    /// below the useful limit while still keeping the command rate to the controller at 50 per second.
+    /// </summary>
+    private static readonly TimeSpan UpdatePacing = TimeSpan.FromMilliseconds(20);
+
+    /// <inheritdoc />
+    public TimeSpan MinUpdateInterval => UpdatePacing;
+
     private readonly BluetoothLeAdvertiser _advertiser = advertiser;
     private TaskCompletionSource<bool>? _advertisingStarted;
     private TaskCompletionSource<bool>? _advertisingStopped;
