@@ -45,6 +45,9 @@ public class AdvertisingShaperTests
         public List<FakeAdvertisingSlot> Slots { get; } = new();
         public int Limit { get; set; } = int.MaxValue;
         public int FactoryCalls { get; private set; }
+
+        /// <summary>called for every new set before it is handed to the shaper (to install gates)</summary>
+        public Action<FakeAdvertisingSlot>? OnCreate { get; set; }
         public AdvertisingShaper Shaper { get; }
 
         /// <summary>every payload that was handed to a set: time in ms since the start, set number, id (first byte), revision (second byte)</summary>
@@ -109,9 +112,13 @@ public class AdvertisingShaperTests
         {
             FactoryCalls++;
             FakeAdvertisingSlot slot = new() { StartSucceeds = Slots.Count(s => s.IsActive) < Limit };
+            OnCreate?.Invoke(slot);
             Slots.Add(slot);
             return slot;
         }
+
+        /// <summary>highest number of operations that ran on one set at the same time</summary>
+        public int MaxOperationsPerSet => Slots.Count == 0 ? 0 : Slots.Max(s => s.MaxConcurrentOperations);
 
         /// <summary>sets that are running now</summary>
         public List<FakeAdvertisingSlot> Active => Slots.Where(s => s.IsActive).ToList();
@@ -212,21 +219,170 @@ public class AdvertisingShaperTests
     }
 
     [Fact]
-    public async Task UpdateNeverWaitsForASlot()
+    public async Task UpdateAndRoundNeverWaitForAHangingSet()
     {
         using Harness h = new();
         IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
         TaskCompletionSource gate = new();
         h.Slots.Single().UpdateGate = gate.Task;
         await Update(a, 2);
-        Task round = h.Shaper.TickAsync(); // the set is hanging inside the update
+        Task<TimeSpan> round = h.Shaper.TickAsync(); // the set hangs inside the update, the round does not
 
         Task update = Update(a, 3);
 
+        round.IsCompleted.Should().BeTrue();
         update.IsCompleted.Should().BeTrue();
-        round.IsCompleted.Should().BeFalse();
+
+        // the newest value is handed over as soon as the hanging operation is complete
         gate.SetResult();
-        await round;
+        await h.SettleAsync();
+        h.Slots.Single().OnAir.Should().Equal(3);
+    }
+
+    [Fact]
+    public async Task HangingUpdateOfOneSetDoesNotDelayAnotherSet()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        IBluetoothLEAdvertiserDevice b = await h.StartStreamAsync(2);
+        FakeAdvertisingSlot slotOfA = h.Slots.Single(s => s.OnAir![0] == 1);
+        FakeAdvertisingSlot slotOfB = h.Slots.Single(s => s.OnAir![0] == 2);
+        TaskCompletionSource gate = new();
+        slotOfA.UpdateGate = gate.Task;
+
+        await Update(a, 10);
+        await h.SettleAsync();
+        await Update(b, 20);
+        await h.SettleAsync();
+
+        slotOfB.OnAir.Should().Equal(20);
+        slotOfA.OnAir.Should().Equal([(byte)1], "the update of set A is still in flight");
+        gate.SetResult();
+    }
+
+    [Fact]
+    public async Task PendingStartDoesNotDelayChangesOnRunningSets()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        TaskCompletionSource gate = new();
+        h.OnCreate = slot => slot.StartGate = gate.Task;
+        Task startB = h.Shaper.CreateStream().StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [2]);
+        await h.SettleAsync(); // the second set is starting and hangs
+
+        await Update(a, 10);
+        await h.SettleAsync();
+
+        h.Slots[0].OnAir.Should().Equal(10);
+        gate.SetResult();
+        await h.SettleAsync();
+        h.OnAir.Should().Equal(2, 10);
+    }
+
+    [Fact]
+    public async Task SlowStartIsUsedAndNotDiscarded()
+    {
+        using Harness h = new();
+        TaskCompletionSource gate = new();
+        h.OnCreate = slot => slot.StartGate = gate.Task;
+        IBluetoothLEAdvertiserDevice a = h.Shaper.CreateStream();
+        Task start = a.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [1]);
+        await h.SettleAsync();
+
+        h.Time.AdvanceMs(300); // the callback is slow, but far below the start timeout
+        await h.SettleAsync();
+        gate.SetResult();
+        await h.SettleAsync();
+        await start;
+
+        h.OnAir.Should().Equal(1);
+        h.FactoryCalls.Should().Be(1);
+        h.Slots.Single().Disposed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task StartOfTheFirstStreamDoesNotWaitForASlowStart()
+    {
+        using Harness h = new();
+        h.OnCreate = slot => slot.StartGate = new TaskCompletionSource().Task; // never completes
+        IBluetoothLEAdvertiserDevice a = h.Shaper.CreateStream();
+        Task start = a.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [1]);
+        await h.SettleAsync();
+
+        await start.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken); // returns after the attempt wait (100 ms)
+
+        start.IsCompletedSuccessfully.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task FailedFirstStartIsRetriedQuicklyWhileNoSetRuns()
+    {
+        using Harness h = new() { Limit = 0 };
+        await h.StartStreamAsync(1);
+        h.Active.Should().BeEmpty();
+        h.Limit = int.MaxValue;
+
+        h.Time.AdvanceMs(199);
+        await h.SettleAsync();
+        h.Active.Should().BeEmpty();
+
+        h.Time.AdvanceMs(1);
+        await h.SettleAsync();
+        h.OnAir.Should().Equal(1);
+    }
+
+    [Fact]
+    public async Task StreamDisposedDuringAStartLeavesNoActiveSet()
+    {
+        using Harness h = new();
+        TaskCompletionSource gate = new();
+        h.OnCreate = slot => slot.StartGate = gate.Task;
+        IBluetoothLEAdvertiserDevice a = h.Shaper.CreateStream();
+        _ = a.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [1]);
+        await h.SettleAsync();
+
+        a.Dispose();
+        gate.SetResult();
+        await h.SettleAsync();
+
+        h.Active.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StopDuringAStartLeavesNoActiveSet()
+    {
+        using Harness h = new();
+        TaskCompletionSource gate = new();
+        h.OnCreate = slot => slot.StartGate = gate.Task;
+        IBluetoothLEAdvertiserDevice a = h.Shaper.CreateStream();
+        _ = a.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [1]);
+        await h.SettleAsync();
+        Task stop = a.StopAdvertiseAsync();
+        await h.SettleAsync();
+        stop.IsCompleted.Should().BeFalse("a set is still starting, the bytes may get on air");
+
+        gate.SetResult();
+        h.Time.AdvanceMs(200);
+        await h.SettleAsync();
+
+        stop.IsCompleted.Should().BeTrue();
+        h.Active.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ShaperDisposedDuringAStartLeavesNoActiveSet()
+    {
+        Harness h = new();
+        TaskCompletionSource gate = new();
+        h.OnCreate = slot => slot.StartGate = gate.Task;
+        _ = h.Shaper.CreateStream().StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [1]);
+        await h.SettleAsync();
+
+        h.Dispose();
+        gate.SetResult();
+        await h.SettleAsync();
+
+        h.Active.Should().BeEmpty();
     }
 
     [Fact]
@@ -749,5 +905,156 @@ public class AdvertisingShaperTests
                 h.MaxGap(id, 2000, h.Elapsed).Should().BeLessThan(2000);
             }
         }
+    }
+
+    // ------------------------------------------------------------------ one stream on one set only
+
+    [Fact]
+    public async Task AStreamWhoseTakeoverIsInFlightIsNotAssignedToASecondSet()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 3, sets: 2, NoPins);
+        using (h)
+        {
+            TaskCompletionSource gate = new();
+            foreach (FakeAdvertisingSlot slot in h.Active)
+            {
+                slot.UpdateGate = gate.Task; // every takeover hangs
+            }
+
+            await h.RunAsync(300);
+
+            // each stream was handed to at most one set
+            h.Slots.Where(s => s.IsActive).SelectMany(s => s.Calls).Where(c => c.Operation == "update").Select(c => c.Data![0])
+                .Should().OnlyHaveUniqueItems();
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+
+            gate.SetResult();
+            await h.RunAsync(600);
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+            h.MaxOperationsPerSet.Should().Be(1);
+        }
+    }
+
+    // ------------------------------------------------------------------ randomised invariants
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    [InlineData(12)]
+    public Task RandomisedScenarioKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed);
+
+    /// <summary>
+    /// Random connect, change, stop, restart and dispose of streams on fake sets with random latency, failures, late
+    /// starts, lost sets and a changing set limit, with a fixed seed and manual time. After every step the bookkeeping
+    /// is checked, at the end everything is settled and the sets are compared with the newest data of the live streams.
+    /// </summary>
+    private static async Task RunRandomScenarioAsync(int seed)
+    {
+        Random random = new(seed);
+        using Harness h = new() { Limit = random.Next(1, 4) };
+        List<TaskCompletionSource<bool>> pendingGates = new();
+        bool chaos = true;
+
+        // every operation of a set is immediate, delayed until the test releases it, or fails at once
+        h.OnCreate = slot => slot.Interceptor = _ =>
+        {
+            int dice = chaos ? random.Next(10) : 9;
+            if (dice < 3)
+            {
+                TaskCompletionSource<bool> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                pendingGates.Add(gate);
+                return gate.Task;
+            }
+
+            return dice == 3 ? Task.FromResult(false) : null;
+        };
+
+        const int StreamCount = 6;
+        IBluetoothLEAdvertiserDevice[] streams = Enumerable.Range(0, StreamCount).Select(_ => h.Shaper.CreateStream()).ToArray();
+        byte[]?[] newest = new byte[]?[StreamCount]; // newest data of a live stream, null if the stream is not live
+        byte revision = 0;
+
+        for (int step = 0; step < 500; step++)
+        {
+            int id = random.Next(StreamCount);
+            switch (random.Next(100))
+            {
+                case < 35:
+                    h.Time.AdvanceMs(random.Next(0, 250));
+                    break;
+                case < 50 when newest[id] != null:
+                    newest[id] = [(byte)id, ++revision];
+                    await streams[id].UpdateAdvertisedDataAsync(ManufacturerId, newest[id]!);
+                    break;
+                case < 62 when newest[id] == null:
+                    newest[id] = [(byte)id, ++revision];
+                    _ = streams[id].StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, newest[id]!);
+                    break;
+                case < 68 when newest[id] != null:
+                    newest[id] = null;
+                    _ = streams[id].StopAdvertiseAsync();
+                    break;
+                case < 71:
+                    streams[id].Dispose();
+                    newest[id] = null;
+                    streams[id] = h.Shaper.CreateStream();
+                    break;
+                case < 88 when pendingGates.Count > 0:
+                    int index = random.Next(pendingGates.Count);
+                    pendingGates[index].TrySetResult(random.Next(5) != 0);
+                    pendingGates.RemoveAt(index);
+                    break;
+                case < 92 when h.Active.Count > 0:
+                    h.Active[random.Next(h.Active.Count)].RaiseLost();
+                    break;
+                case < 95:
+                    h.Limit = random.Next(0, 5);
+                    break;
+            }
+
+            await h.SettleAsync();
+            h.Shaper.FindInvariantViolation().Should().BeNull($"seed {seed}, step {step}");
+            h.MaxOperationsPerSet.Should().BeLessThanOrEqualTo(1, $"seed {seed}, step {step}");
+        }
+
+        // settle: no more chaos, everything pending succeeds, enough time for the probes and the stop deadlines
+        chaos = false;
+        h.Limit = int.MaxValue;
+        for (int i = 0; i < 700; i++)
+        {
+            foreach (TaskCompletionSource<bool> gate in pendingGates)
+            {
+                gate.TrySetResult(true);
+            }
+
+            pendingGates.Clear();
+            h.Time.AdvanceMs(100);
+            await h.SettleAsync();
+        }
+
+        h.Shaper.FindInvariantViolation().Should().BeNull();
+        List<byte[]> live = newest.Where(n => n != null).Select(n => n!).ToList();
+        h.Active.Select(s => s.OnAir!).Should().BeEquivalentTo(live, $"seed {seed}: every set carries the newest data of a live stream and no stopped stream is on air");
+        h.Active.Should().HaveCount(live.Count, $"seed {seed}: every live stream is on air");
+
+        // dispose everything: no set stays active, also not one that is still starting
+        h.Limit = int.MaxValue;
+        foreach (IBluetoothLEAdvertiserDevice stream in streams)
+        {
+            stream.Dispose();
+        }
+
+        h.Shaper.Dispose();
+        await h.SettleAsync();
+        h.Active.Should().BeEmpty();
     }
 }

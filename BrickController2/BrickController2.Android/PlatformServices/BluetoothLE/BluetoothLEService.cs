@@ -22,6 +22,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         /// owns the advertising sets of the phone and distributes the telegrams of all advertising devices over them
         /// </summary>
         private readonly AdvertisingShaper _advertisingShaper;
+        private readonly AdvertisingShaperOptions _shaperOptions;
 
         /// <summary>
         /// number of sets created so far (used in log messages)
@@ -43,7 +44,8 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                 _bluetoothAdapter = null;
             }
 
-            _advertisingShaper = new AdvertisingShaper(CreateAdvertisingSlot, new AdvertisingShaperOptions(), _logger);
+            _shaperOptions = new AdvertisingShaperOptions();
+            _advertisingShaper = new AdvertisingShaper(CreateAdvertisingSlot, _shaperOptions, _logger);
         }
 
         public Task<bool> IsBluetoothLESupportedAsync() => Task.FromResult(_bluetoothAdapter != null);
@@ -125,7 +127,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             BluetoothLeAdvertiser? advertiser = _bluetoothAdapter?.BluetoothLeAdvertiser;
 
             return advertiser != null
-                ? new AdvertisingSetSlot(advertiser, _logger, Interlocked.Increment(ref _advertisingSetCounter))
+                ? new AdvertisingSetSlot(advertiser, _logger, Interlocked.Increment(ref _advertisingSetCounter), _shaperOptions.StartTimeout)
                 : null;
         }
     }
