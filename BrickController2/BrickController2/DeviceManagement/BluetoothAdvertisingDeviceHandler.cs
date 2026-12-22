@@ -44,9 +44,10 @@ namespace BrickController2.DeviceManagement
         protected readonly IBluetoothLEService _bleService;
 
         /// <summary>
-        /// timespan to wait after each output loop
+        /// minimum spacing between two updates when no advertiser device is available
+        /// (same as the default of <see cref="IBluetoothLEAdvertiserDevice.MinUpdateInterval"/>)
         /// </summary>
-        private readonly TimeSpan _cyclicLoopWaitTimeSpan = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan DefaultMinUpdateInterval = TimeSpan.FromMilliseconds(100);
 
         /// <summary>
         /// timespan after TryGetTelegram is called from output loop to refresh data
@@ -357,6 +358,17 @@ namespace BrickController2.DeviceManagement
         }
 
         /// <summary>
+        /// Gets the minimum spacing between two updates from the advertiser device.
+        /// Negative values of a misbehaving implementation are treated as zero.
+        /// </summary>
+        /// <returns>the minimum update interval, never negative</returns>
+        private TimeSpan GetMinUpdateInterval()
+        {
+            TimeSpan interval = _bleAdvertiserDevice?.MinUpdateInterval ?? DefaultMinUpdateInterval;
+            return interval > TimeSpan.Zero ? interval : TimeSpan.Zero;
+        }
+
+        /// <summary>
         /// process output loop to check for new data
         /// </summary>
         /// <param name="token">CancellationToken</param>
@@ -368,6 +380,9 @@ namespace BrickController2.DeviceManagement
 
             while (!token.IsCancellationRequested)
             {
+                // measure how long this round takes so the pacing below only waits for the remaining time
+                long roundStart = Stopwatch.GetTimestamp();
+
                 if (_bleAdvertiserDevice != null &&
                     newDataSignalled && // different data is needed
                     _tryGetTelegram(inConnectMode, out byte[] currentData))
@@ -376,7 +391,12 @@ namespace BrickController2.DeviceManagement
                     inConnectModePrevious = inConnectMode;
                 }
 
-                await Task.Delay(_cyclicLoopWaitTimeSpan, token).ConfigureAwait(false); // prevent loop without sleep
+                // prevent loop without sleep: keep the minimum spacing the platform asks for between two updates
+                TimeSpan remainingPause = GetMinUpdateInterval() - Stopwatch.GetElapsedTime(roundStart);
+                if (remainingPause > TimeSpan.Zero)
+                {
+                    await Task.Delay(remainingPause, token).ConfigureAwait(false);
+                }
 
                 // wait till _newData is signalled or _cyclicDataRefreshTimeSpan has passed
                 newDataSignalled = _waitForNewData?.WaitOne(_cyclicDataRefreshTimeSpan) ?? false;
