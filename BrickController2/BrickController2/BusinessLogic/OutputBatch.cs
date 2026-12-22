@@ -1,5 +1,6 @@
 ﻿using BrickController2.DeviceManagement;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace BrickController2.BusinessLogic;
@@ -32,6 +33,9 @@ internal sealed class OutputBatch
 
     /// <summary>
     /// Sets the collected outputs, one <see cref="Device.SetOutputs"/> call per device, and empties the batch.
+    /// Devices that share one telegram (<see cref="Device.SharedOutputLock"/>) are set together while holding
+    /// the lock of that telegram, so the telegram is sent with the outputs of all of them. Only one such lock is
+    /// held at a time.
     /// </summary>
     public void Apply()
     {
@@ -43,6 +47,28 @@ internal sealed class OutputBatch
         var batches = _batches;
         _batches = null;
 
+        foreach (var devicesSharingLock in batches.ToLookup(b => b.Key.SharedOutputLock))
+        {
+            if (devicesSharingLock.Key is null)
+            {
+                SetOutputs(devicesSharingLock);
+            }
+            else
+            {
+                lock (devicesSharingLock.Key)
+                {
+                    SetOutputs(devicesSharingLock);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets the collected outputs of the given devices, one call per device.
+    /// </summary>
+    /// <param name="batches">The devices and their outputs.</param>
+    private static void SetOutputs(IEnumerable<KeyValuePair<Device, List<ChannelOutput>>> batches)
+    {
         foreach (var (device, outputs) in batches)
         {
             device.SetOutputs(CollectionsMarshal.AsSpan(outputs));
