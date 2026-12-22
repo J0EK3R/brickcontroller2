@@ -31,6 +31,12 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// <summary>if set, update calls wait for this task before they complete</summary>
     public Task? UpdateGate { get; set; }
 
+    /// <summary>if true, StopAsync throws (after recording the call)</summary>
+    public bool StopThrows { get; set; }
+
+    /// <summary>raised after every recorded operation (used by the tests that run the real pump)</summary>
+    public event Action? Changed;
+
     /// <summary>true after Dispose</summary>
     public bool Disposed { get; private set; }
 
@@ -49,6 +55,7 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
             OnAir = rawData;
         }
 
+        Changed?.Invoke();
         return Task.FromResult(StartSucceeds);
     }
 
@@ -67,6 +74,7 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
         }
 
         OnAir = rawData;
+        Changed?.Invoke();
         return true;
     }
 
@@ -75,7 +83,8 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     {
         Calls.Add(new Call("stop", null));
         OnAir = null;
-        return Task.CompletedTask;
+        Changed?.Invoke();
+        return StopThrows ? throw new InvalidOperationException("stop failed") : Task.CompletedTask;
     }
 
     /// <inheritdoc />
