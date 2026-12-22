@@ -18,6 +18,12 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
     private const byte TURRET_LOCKED_NIBBLE = 0x02;
 
     /// <summary>
+    /// Marker bit in the turret slot (channel 1) of the output values group: set while the turret moves.
+    /// Without the marker the slot is 0 and the turret nibble is the lock nibble (slot of channel 4).
+    /// </summary>
+    private const byte TURRET_MOVING_MARKER = 0x10;
+
+    /// <summary>
     /// Telegram connect to MK5.0
     /// </summary>
     private static readonly byte[] Telegram_Connect = [0xad, APPID, APPID, 0x80, 0x80, 0x80, 0x4f, 0x52];
@@ -31,13 +37,6 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
     /// After this timespan and all channel's values equal to zero the connect telegram is sent
     /// </summary>
     private static readonly TimeSpan ReconnectTimeSpan = TimeSpan.FromSeconds(3);
-
-    /// <summary>
-    /// Offset for turret rotation.
-    /// * 0x00: turret is unlocked
-    /// * 0x02: turret is locked
-    /// </summary>
-    private byte _turret_lock_Nibble = TURRET_UNLOCKED_NIBBLE;
 
     public MK5(string name, string address, IDeviceRepository deviceRepository, IBluetoothLEService bleService, IMKPlatformService mkPlatformService, IMouldKingDeviceManager mkDeviceManager)
       : base(name, address, deviceRepository, bleService, mkPlatformService, mkDeviceManager, 0, Telegram_Connect, Telegram_Base)
@@ -61,7 +60,7 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
 
     public override Task<DeviceConnectionResult> ConnectAsync(bool reconnect, Action<Device> onDeviceDisconnected, IEnumerable<ChannelConfiguration> channelConfigurations, bool startOutputProcessing, bool requestDeviceInformation, CancellationToken token)
     {
-        _turret_lock_Nibble = TURRET_UNLOCKED_NIBBLE; // reset turret lock nibble on connect
+        _outputValues.SetOutput(4, TURRET_UNLOCKED_NIBBLE); // reset turret lock on connect
 
         return base.ConnectAsync(reconnect, onDeviceDisconnected, channelConfigurations, startOutputProcessing, requestDeviceInformation, token);
     }
@@ -156,20 +155,21 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
     }
 
     /// <summary>
-    /// Calculates the nibble value and zero-set flag for the analog channel turret based on the specified input value.
+    /// Calculates the stored value and zero-set flag for the analog channel turret based on the specified input value.
     /// </summary>
     /// <remarks>The method processes the input value by inverting it for turret-specific requirements and
-    /// calculates the appropriate nibble value  based on predefined positive and negative ranges. If the calculated
-    /// nibble value is zero, the zero value nibble is applied.</remarks>
+    /// calculates the appropriate nibble value based on predefined positive and negative ranges.
+    /// A moving turret is stored as the nibble with <see cref="TURRET_MOVING_MARKER"/>, a neutral turret as 0,
+    /// because its nibble is the turret lock nibble (see <see cref="GetTelegramNibble"/>).</remarks>
     /// <param name="value">The input value to be processed. Negative values represent the negative range, positive values represent the
     /// positive range,  and zero represents the neutral state.</param>
-    /// <returns>A tuple containing: <list type="bullet"> <item> <description><c>setValue_nibble</c>: The calculated nibble value
-    /// to be set for the turret.</description> </item> <item> <description><c>zeroSet</c>: A boolean flag indicating
-    /// whether the zero value nibble is used (<see langword="true"/> if the zero value nibble is applied; otherwise,
+    /// <returns>A tuple containing: <list type="bullet"> <item> <description><c>setValue_nibble</c>: The value
+    /// to be stored for the turret.</description> </item> <item> <description><c>zeroSet</c>: A boolean flag indicating
+    /// whether the turret is neutral (<see langword="true"/> if neutral; otherwise,
     /// <see langword="false"/>).</description> </item> </list></returns>
-    private (byte setValue_Nibble, bool zeroSet) ProcessChannelValue_AnalogChannel_Turret(float value)
+    private static (byte setValue_Nibble, bool zeroSet) ProcessChannelValue_AnalogChannel_Turret(float value)
     {
-        // MK5: zeroValue_Nibble = 0x00/0x02, RANGE_POS_OFFSET = 0x08
+        // MK5: neutral nibble = 0x00/0x02 (turret lock), RANGE_POS_OFFSET = 0x08
         // value <  0:  7 6 5 4 3 2 1                    RANGE_NEG: 0x07
         // value == 0:                0
         // value >  0:                  9 A B C D E F    RANGE_POS: 0x07
@@ -180,8 +180,6 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
         const float MIN_NEG_RANGE_THRESHOLD = -1f / RANGE_NEG;    // Minimum value for negative range
         const float MIN_POS_RANGE_THRESHOLD = 1f / RANGE_POS;     // Minimum value for positive range
 
-        byte zeroValue_Nibble = _turret_lock_Nibble; // <-- turretOffset is set by ProcessChannelValue_Option_Turret_Lock
-
         value *= -1; // invert value for turret
 
         if (value <= MIN_NEG_RANGE_THRESHOLD)
@@ -189,18 +187,18 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
             float value_abs = Math.Min(0x07, -value * RANGE_NEG);
             byte setValue_nibble = (byte)(0x0F & (byte)value_abs);
 
-            return (setValue_nibble, false);
+            return ((byte)(TURRET_MOVING_MARKER | setValue_nibble), false);
         }
         else if (value >= MIN_POS_RANGE_THRESHOLD)
         {
             float value_abs = Math.Min(0x0F, (value * RANGE_POS) + RANGE_POS_OFFSET);
             byte setValue_nibble = (byte)(0x0F & (byte)(value_abs));
 
-            return (setValue_nibble, false);
+            return ((byte)(TURRET_MOVING_MARKER | setValue_nibble), false);
         }
         else
         {
-            return (zeroValue_Nibble, true);
+            return (0x00, true); // neutral: the turret nibble is the lock nibble
         }
     }
 
@@ -234,34 +232,54 @@ internal class MK5 : MKBaseNibble, IDeviceType<MK5>
     }
 
     /// <summary>
-    /// Configures the turret lock state based on the specified value.
+    /// Calculates the stored value of the virtual turret lock channel.
     /// </summary>
-    /// <remarks>The turret lock is managed as a virtual channel, and the method invokes the handler for the
-    /// corresponding real turret channel.</remarks>
+    /// <remarks>The lock is stored in its own slot. While the turret is neutral, the lock nibble is sent as the
+    /// turret nibble (see <see cref="GetTelegramNibble"/>).</remarks>
     /// <param name="value">A floating-point value representing the desired turret lock state.  A value of <see langword="0"/> unlocks the
     /// turret, while any other value locks the turret.</param>
-    /// <returns>A tuple containing two elements: <list type="bullet"> <item> <description><c>setValue_nibble</c>: A byte value
-    /// indicating the nibble used for the turret lock operation. Always returns <c>0x00</c>.</description> </item>
-    /// <item> <description><c>zeroSet</c>: A boolean value indicating whether the turret lock state was successfully
-    /// updated.</description> </item> </list></returns>
-    private (byte setValue_nibble, bool zeroSet) ProcessChannelValue_Option_Turret_Lock(float value)
+    /// <returns>A tuple containing the lock nibble and a flag that is not used for a virtual channel.</returns>
+    private static (byte setValue_nibble, bool zeroSet) ProcessChannelValue_Option_Turret_Lock(float value)
+        => (value == 0 ? TURRET_UNLOCKED_NIBBLE : TURRET_LOCKED_NIBBLE, value == 0);
+
+    /// <summary>
+    /// Stores a value; for the turret and the lock the change is the change of the turret nibble on air.
+    /// </summary>
+    /// <remarks>A lock change while the turret moves, or a turret change from neutral (locked) to a motion
+    /// with the same nibble, does not change the telegram and therefore does not count as changed.</remarks>
+    protected override bool StoreValue(int channelNo, byte setValue_nibble)
     {
-        if (value == 0)
+        if (channelNo != 1 && channelNo != 4)
         {
-            _turret_lock_Nibble = TURRET_UNLOCKED_NIBBLE; // turret is unlocked
-        }
-        else
-        {
-            _turret_lock_Nibble = TURRET_LOCKED_NIBBLE; // turret is locked
+            return base.StoreValue(channelNo, setValue_nibble);
         }
 
-        bool valueChanged = false;
-        valueChanged |= SetChannelOutput(1, _storedValues[1]); // The turret lock is a virtual channel, so call handler for real turret channel
+        byte turretNibbleBefore = GetTurretNibble();
+        base.StoreValue(channelNo, setValue_nibble);
+        return turretNibbleBefore != GetTurretNibble();
+    }
 
-        // to clarify the concept:
-        // inside a virtual channel handler multiple calls to _setChannel are allowed
-        //valueChanged |= _setChannel[x](_storedValues[x]); 
+    /// <summary>
+    /// The turret nibble is the motion nibble, or the lock nibble while the turret is neutral.
+    /// </summary>
+    protected override byte GetTelegramNibble(int slot, ReadOnlySpan<byte> values)
+    {
+        if (slot != 1)
+        {
+            return base.GetTelegramNibble(slot, values);
+        }
 
-        return (_turret_lock_Nibble, valueChanged);
+        return values[1] != 0 ? (byte)(values[1] & 0x0F) : values[4];
+    }
+
+    /// <summary>
+    /// Gets the turret nibble that is currently stored.
+    /// </summary>
+    private byte GetTurretNibble()
+    {
+        // side-effect free read: does not consume a send attempt and does not use the shared snapshot buffer
+        Span<byte> values = stackalloc byte[NumberOfChannels];
+        _outputValues.CopyValues(values);
+        return GetTelegramNibble(1, values);
     }
 }

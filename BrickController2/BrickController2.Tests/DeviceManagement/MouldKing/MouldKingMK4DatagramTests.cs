@@ -180,4 +180,81 @@ public sealed class MouldKingMK4DatagramTests : MouldKingDatagramTestsBase
         payload2.Should().BeEquivalentTo(expectedPayload2);
         payload3.Should().BeEquivalentTo(expectedPayload3);
     }
+
+    /// <summary>
+    /// The telegram of the first instance (the one the shared handler asks) shows the values of all three instances.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_ValuesOfOtherInstances_VisibleInFirstInstance()
+    {
+        MK4 device1 = new MK4("MK4", MK4.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        MK4 device2 = new MK4("MK4", MK4.Device2, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        MK4 device3 = new MK4("MK4", MK4.Device3, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device2.SetOutput(0, 1.0f);
+        device3.SetOutput(3, -1.0f);
+
+        device1.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..9].Should().Equal(0x88, 0x88, 0xf8, 0x88, 0x88, 0x87);
+    }
+
+    /// <summary>
+    /// A fresh instance resets the nibbles of all instances to neutral, a later identical output counts as a change and is sent again.
+    /// </summary>
+    [Fact]
+    public void SetChannelOutput_AfterOtherInstanceInit_ChangesAgain()
+    {
+        MK4 device1 = new MK4("MK4", MK4.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        device1.SetOutput(0, 1.0f);
+        device1.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3].Should().Be(0xf8);
+
+        MK4 device2 = new MK4("MK4", MK4.Device2, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        device2.TryGetTelegram(false, out payload).Should().BeTrue();
+        payload[3..9].Should().OnlyContain(b => b == 0x88);
+
+        device1.SetChannelOutput(0, 1.0f).Should().BeTrue();
+        device1.TryGetTelegram(false, out payload).Should().BeTrue();
+        payload[3].Should().Be(0xf8);
+    }
+
+    /// <summary>
+    /// Setting the same value again is not a change.
+    /// </summary>
+    [Fact]
+    public void SetChannelOutput_SameValueTwice_SecondIsNoChange()
+    {
+        MK4 device = new MK4("MK4", MK4.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.SetChannelOutput(1, 1.0f).Should().BeTrue();
+        device.SetChannelOutput(1, 1.0f).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A fresh device sends the neutral nibble 0x8 on all channels (the group default of 0 must not leak).
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_FreshDevice_AllChannelsNeutral()
+    {
+        MK4 device = new MK4("MK4", MK4.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..9].Should().OnlyContain(b => b == 0x88);
+    }
+
+    /// <summary>
+    /// Repeated calls without a change keep returning true with the same payload.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_RepeatedCalls_SamePayload()
+    {
+        MK4 device = new MK4("MK4", MK4.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        device.SetOutput(2, 1.0f);
+
+        for (int i = 0; i < 10; i++)
+        {
+            device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+            payload[3..9].Should().Equal(0x88, 0xf8, 0x88, 0x88, 0x88, 0x88);
+        }
+    }
 }
