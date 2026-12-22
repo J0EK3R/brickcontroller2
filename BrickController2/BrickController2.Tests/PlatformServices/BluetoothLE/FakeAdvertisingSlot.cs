@@ -28,6 +28,9 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// <summary>result of the next updates (false = update fails and the set stays as it is)</summary>
     public bool UpdateSucceeds { get; set; } = true;
 
+    /// <summary>if set, the start waits for this task before it completes (slow start)</summary>
+    public Task? StartGate { get; set; }
+
     /// <summary>if set, update calls wait for this task before they complete</summary>
     public Task? UpdateGate { get; set; }
 
@@ -46,29 +49,53 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// <inheritdoc />
     public event Action<IAdvertisingSlot>? Lost;
 
+    /// <summary>
+    /// Optional hook for the randomised tests: called with the operation name ("start", "update", "kick"); returns null for an
+    /// immediate normal result or a task that decides later (result false = the operation fails).
+    /// </summary>
+    public Func<string, Task<bool>?>? Interceptor { get; set; }
+
+    /// <summary>highest number of start / update / kick operations that ran at the same time</summary>
+    public int MaxConcurrentOperations { get; private set; }
+
+    private int _operationsInFlight;
+
     /// <inheritdoc />
-    public Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
+    public async Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
     {
         Calls.Add(new Call("start", rawData));
-        if (StartSucceeds)
+        using IDisposable operation = BeginOperation();
+        if (StartGate != null)
+        {
+            await StartGate;
+        }
+
+        bool accepted = Interceptor?.Invoke("start") is { } decision ? await decision : true;
+
+        // a set that was disposed while it was starting never gets on air
+        if (StartSucceeds && accepted && !Disposed)
         {
             OnAir = rawData;
         }
 
         Changed?.Invoke();
-        return Task.FromResult(StartSucceeds);
+        return StartSucceeds && accepted && !Disposed;
     }
 
     /// <inheritdoc />
-    public async Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData)
+    public Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData) => ReplaceAsync("update", rawData);
+
+    private async Task<bool> ReplaceAsync(string name, byte[] rawData)
     {
-        Calls.Add(new Call("update", rawData));
+        Calls.Add(new Call(name, rawData));
+        using IDisposable operation = BeginOperation();
         if (UpdateGate != null)
         {
             await UpdateGate;
         }
 
-        if (!UpdateSucceeds || OnAir == null)
+        bool accepted = Interceptor?.Invoke(name) is { } decision ? await decision : true;
+        if (!UpdateSucceeds || !accepted || OnAir == null)
         {
             return false;
         }
@@ -76,6 +103,17 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
         OnAir = rawData;
         Changed?.Invoke();
         return true;
+    }
+
+    private IDisposable BeginOperation()
+    {
+        MaxConcurrentOperations = Math.Max(MaxConcurrentOperations, ++_operationsInFlight);
+        return new Ending(() => _operationsInFlight--);
+    }
+
+    private sealed class Ending(Action end) : IDisposable
+    {
+        public void Dispose() => end();
     }
 
     /// <inheritdoc />
