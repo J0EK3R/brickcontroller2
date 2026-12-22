@@ -36,12 +36,25 @@ public class BluetoothAdvertisingDeviceHandlerTests
         /// <summary>number of StopAdvertiseAsync calls</summary>
         public int StopCount { get; private set; }
 
+        /// <summary>time of the last StopAdvertiseAsync call</summary>
+        public DateTime StopTime { get; private set; }
+
+        /// <summary>duration of one update call (simulated platform callback time)</summary>
+        public TimeSpan UpdateDuration { get; set; } = TimeSpan.FromMilliseconds(2);
+
+        /// <summary>number of the update call (1 based) that throws, 0 = never</summary>
+        public int ThrowOnUpdateNumber { get; set; }
+
+        /// <summary>number of the update call (1 based) that never completes, 0 = never</summary>
+        public int HangOnUpdateNumber { get; set; }
+
         public Task StartAdvertiseAsync(AdvertisingInterval advertisingIterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
             => Task.CompletedTask;
 
         public Task StopAdvertiseAsync()
         {
             StopCount++;
+            StopTime = DateTime.UtcNow;
             return Task.CompletedTask;
         }
 
@@ -52,14 +65,32 @@ public class BluetoothAdvertisingDeviceHandlerTests
                 OverlapDetected = true;
             }
 
+            int number;
             lock (_lock)
             {
                 Updates.Add((rawData, DateTime.UtcNow));
+                number = Updates.Count;
             }
 
-            // simulate a short callback time of the platform
-            await Task.Delay(2);
-            Interlocked.Decrement(ref _inFlight);
+            try
+            {
+                if (number == ThrowOnUpdateNumber)
+                {
+                    throw new InvalidOperationException("update failed");
+                }
+
+                if (number == HangOnUpdateNumber)
+                {
+                    await new TaskCompletionSource().Task;
+                }
+
+                // simulate the callback time of the platform
+                await Task.Delay(UpdateDuration);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _inFlight);
+            }
         }
 
         public void Dispose() { }
@@ -195,6 +226,97 @@ public class BluetoothAdvertisingDeviceHandlerTests
         await handler.StartOutputTaskAsync(device);
         await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
 
+        var stop = handler.StopOutputTaskAsync(device);
+        var finished = await Task.WhenAny(stop, Task.Delay(3000, TestContext.Current.CancellationToken));
+
+        finished.Should().BeSameAs(stop);
+        advertiser.StopCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stop_PendingChange_IsSentAndHeldBeforeAdvertisingStops()
+    {
+        // long pacing: the loop sits in its pacing wait and never picks the change up by itself
+        var advertiser = new FastAdvertiser(TimeSpan.FromSeconds(30));
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        Volatile.Write(ref value[0], 0); // the neutral value written on disconnect, without a notification
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.Updates[^1].Data[0].Should().Be(0);
+        advertiser.Updates.Should().HaveCount(2);
+        // the neutral telegram gets about one advertising interval on air before the sets stop
+        (advertiser.StopTime - advertiser.Updates[^1].Time).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(100));
+        advertiser.StopCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stop_NothingPending_SendsNoExtraUpdate()
+    {
+        var advertiser = new FastAdvertiser(TimeSpan.FromMilliseconds(10));
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        var before = DateTime.UtcNow;
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.Updates.Should().HaveCount(1);
+        (DateTime.UtcNow - before).Should().BeLessThan(TimeSpan.FromMilliseconds(100)); // no hold without a flush
+    }
+
+    [Fact]
+    public async Task Stop_LoopInUpdateCall_FlushesLatestValueAfterwards()
+    {
+        var advertiser = new FastAdvertiser(TimeSpan.FromMilliseconds(10)) { UpdateDuration = TimeSpan.FromMilliseconds(150) };
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1); // the loop is now inside the slow update call
+
+        Volatile.Write(ref value[0], 0);
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.OverlapDetected.Should().BeFalse();
+        advertiser.Updates[^1].Data[0].Should().Be(0);
+        advertiser.StopCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stop_FlushThrows_StillStopsAndDoesNotThrow()
+    {
+        var advertiser = new FastAdvertiser(TimeSpan.FromSeconds(30)) { ThrowOnUpdateNumber = 2 };
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        Volatile.Write(ref value[0], 0);
+        var stop = handler.StopOutputTaskAsync(device);
+        await stop; // must not throw
+
+        advertiser.StopCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stop_FlushHangs_IsBoundedInTime()
+    {
+        var advertiser = new FastAdvertiser(TimeSpan.FromSeconds(30)) { HangOnUpdateNumber = 2 };
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        Volatile.Write(ref value[0], 0);
         var stop = handler.StopOutputTaskAsync(device);
         var finished = await Task.WhenAny(stop, Task.Delay(3000, TestContext.Current.CancellationToken));
 
