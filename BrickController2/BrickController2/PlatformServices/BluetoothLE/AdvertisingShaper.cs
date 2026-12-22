@@ -75,6 +75,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private TimeSpan _probeDelay;               // current back-off of the probe attempts
         private int _setCount = -1;                 // number of running sets at the last log message
         private bool _multiplexing;                 // true while there are more streams than sets
+        private bool _overloaded;                   // true while even fair rotation exceeds the repeat budget
 
         /// <summary>
         /// Creates the shaper.
@@ -525,7 +526,56 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 return new HashSet<AdvertisingStream>(_streams);
             }
 
+            if (slots == 0)
+            {
+                return new HashSet<AdvertisingStream>();
+            }
+
+            // hot streams, most recently changed first
+            long hotWindow = Ticks(_options.HotWindow);
+            List<AdvertisingStream> hot = _streams.Where(s => now - s.ChangedAt < hotWindow).OrderByDescending(s => s.ChangedAt).ToList();
+
+            for (int pins = Math.Min(hot.Count, slots - 1); pins >= 1; pins--)
+            {
+                if (MeetsBudget(streams - pins, slots - pins))
+                {
+                    SetOverloaded(false);
+                    return new HashSet<AdvertisingStream>(hot.Take(pins));
+                }
+            }
+
+            // the overload can only be judged when the number of sets is final (the growth is not pending)
+            if (slots >= Math.Min(streams, _options.MaxSets) || now < _nextProbe)
+            {
+                SetOverloaded(!MeetsBudget(streams, slots));
+            }
+
             return new HashSet<AdvertisingStream>();
+        }
+
+        /// <summary>
+        /// true if rotating the streams over the sets repeats every stream within the repeat budget.
+        /// </summary>
+        private bool MeetsBudget(int streams, int sets)
+            => (streams + sets - 1) / sets * _options.Dwell <= _options.RepeatBudget;
+
+        /// <summary>
+        /// Logs when the shaper enters or leaves the overload state (fair rotation exceeds the repeat budget).
+        /// </summary>
+        private void SetOverloaded(bool overloaded)
+        {
+            if (overloaded != _overloaded)
+            {
+                _overloaded = overloaded;
+                if (overloaded)
+                {
+                    _logger.LogWarning("Advertising shaper overloaded: {Streams} streams on {Sets} set(s) cannot be repeated within {Budget} ms", _streams.Count, _slots.Count, _options.RepeatBudget.TotalMilliseconds);
+                }
+                else
+                {
+                    _logger.LogInformation("Advertising shaper: no longer overloaded");
+                }
+            }
         }
 
         /// <summary>
@@ -704,6 +754,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 foreach (SlotState slotState in _slots.Where(s => s.Owner != null && !pinned.Contains(s.Owner)))
                 {
                     next = Math.Min(next, slotState.DwellEnd);
+                }
+
+                // a pin ends with the hot window of its stream
+                foreach (AdvertisingStream stream in pinned.Where(s => _slots.Count < _streams.Count))
+                {
+                    next = Math.Min(next, stream.ChangedAt + Ticks(_options.HotWindow));
                 }
             }
 

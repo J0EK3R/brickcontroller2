@@ -19,6 +19,24 @@ public class AdvertisingShaperTests
     private const ushort ManufacturerId = 0xFFF0;
 
     /// <summary>
+    /// Logger that only remembers the warnings.
+    /// </summary>
+    private sealed class WarningCollector(List<string> warnings) : Microsoft.Extensions.Logging.ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                warnings.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    /// <summary>
     /// Shaper with fake sets. The fake platform offers at most <see cref="Limit"/> running sets.
     /// </summary>
     private sealed class Harness : IDisposable
@@ -35,9 +53,12 @@ public class AdvertisingShaperTests
         private readonly long _start;
         private readonly List<int> _recorded = new();
 
+        /// <summary>warnings written by the shaper</summary>
+        public List<string> Warnings { get; } = new();
+
         public Harness(AdvertisingShaperOptions? options = null, bool runPump = false)
         {
-            Shaper = new AdvertisingShaper(CreateSlot, options ?? new AdvertisingShaperOptions(), NullLogger.Instance, Time, runPump);
+            Shaper = new AdvertisingShaper(CreateSlot, options ?? new AdvertisingShaperOptions(), new WarningCollector(Warnings), Time, runPump);
             _start = Time.GetTimestamp();
         }
 
@@ -125,6 +146,9 @@ public class AdvertisingShaperTests
 
         public void Dispose() => Shaper.Dispose();
     }
+
+    /// <summary>options without pins (nothing is ever hot), to test the pure rotation</summary>
+    private static AdvertisingShaperOptions NoPins => new() { HotWindow = TimeSpan.Zero };
 
     private static Task Update(IBluetoothLEAdvertiserDevice stream, byte value)
         => stream.UpdateAdvertisedDataAsync(ManufacturerId, [value]);
@@ -448,7 +472,7 @@ public class AdvertisingShaperTests
     [Fact]
     public async Task WithMoreStreamsThanSetsEveryStreamIsOnAirWithinOneCycle()
     {
-        (Harness h, _) = await MultiplexAsync(streams: 5, sets: 2);
+        (Harness h, _) = await MultiplexAsync(streams: 5, sets: 2, NoPins);
         using (h)
         {
             await h.RunAsync(3000);
@@ -465,7 +489,7 @@ public class AdvertisingShaperTests
     [Fact]
     public async Task ASetIsNeverReassignedBeforeItsDwellEnded()
     {
-        (Harness h, _) = await MultiplexAsync(streams: 5, sets: 2);
+        (Harness h, _) = await MultiplexAsync(streams: 5, sets: 2, NoPins);
         using (h)
         {
             await h.RunAsync(3000);
@@ -481,7 +505,7 @@ public class AdvertisingShaperTests
     [Fact]
     public async Task SetsAreStaggeredByDwellOverSets()
     {
-        (Harness h, _) = await MultiplexAsync(streams: 4, sets: 2);
+        (Harness h, _) = await MultiplexAsync(streams: 4, sets: 2, NoPins);
         using (h)
         {
             await h.RunAsync(400);
@@ -597,7 +621,7 @@ public class AdvertisingShaperTests
     [Fact]
     public async Task ASetThatFailsDuringRotationIsNotLeftWithOldData()
     {
-        (Harness h, _) = await MultiplexAsync(streams: 3, sets: 2);
+        (Harness h, _) = await MultiplexAsync(streams: 3, sets: 2, NoPins);
         using (h)
         {
             await h.RunAsync(200);
@@ -607,6 +631,123 @@ public class AdvertisingShaperTests
 
             failing.OnAir.Should().BeNull();
             failing.Disposed.Should().BeTrue();
+        }
+    }
+
+    // ------------------------------------------------------------------ pins
+
+    /// <summary>
+    /// true if the stream was on a set at every round in the time window
+    /// </summary>
+    private static async Task<bool> StaysOnAirAsync(Harness h, byte id, int milliseconds)
+    {
+        for (int elapsed = 0; elapsed < milliseconds; elapsed += 10)
+        {
+            await h.RunAsync(10);
+            if (!h.OnAir.Contains(id))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    [Fact]
+    public async Task RecentlyChangedStreamsArePinnedAsLongAsTheOthersMeetTheBudget()
+    {
+        // N = 8, S = 4: k = 2 pins keep ceil(6/2) * 120 = 360 ms <= 500 ms, k = 3 would need 600 ms
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 8, sets: 4);
+        using (h)
+        {
+            await h.RunAsync(1500); // nobody is hot any more
+            await Update(streams[4], 5, 2);
+            h.Time.AdvanceMs(10);
+            await Update(streams[5], 6, 2);
+            h.Time.AdvanceMs(10);
+            await Update(streams[6], 7, 2);
+            await h.RunAsync(100); // the three get on air
+
+            // the two most recent changes (6 and 7) are pinned, the oldest one (5) rotates
+            (await StaysOnAirAsync(h, 6, 800)).Should().BeTrue();
+            h.OnAir.Should().Contain(7);
+            (await StaysOnAirAsync(h, 5, 400)).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task PinnedStreamIsReplacedInPlaceAtOnce()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 8, sets: 4);
+        using (h)
+        {
+            await h.RunAsync(1500);
+            await Update(streams[0], 1, 2);
+            await h.RunAsync(300);
+
+            for (byte revision = 3; revision < 8; revision++)
+            {
+                int changedAt = h.Elapsed;
+                await Update(streams[0], 1, revision);
+                await h.SettleAsync();
+                h.Aired.Should().Contain(a => a.Id == 1 && a.Revision == revision && a.Time == changedAt);
+                await h.RunAsync(30);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task PinEndsWithTheHotWindow()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 8, sets: 4);
+        using (h)
+        {
+            await h.RunAsync(1500);
+            await Update(streams[2], 3, 2);
+            await h.RunAsync(100);
+            (await StaysOnAirAsync(h, 3, 800)).Should().BeTrue();
+
+            await h.RunAsync(300);
+
+            (await StaysOnAirAsync(h, 3, 1000)).Should().BeFalse("the stream rotates like the others again");
+        }
+    }
+
+    [Fact]
+    public async Task NoStreamIsPinnedWhenTheBudgetOfTheOthersWouldBreak()
+    {
+        // N = 6, S = 2: one pin would leave ceil(5/1) * 120 = 600 ms > 500 ms for the others
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 6, sets: 2);
+        using (h)
+        {
+            await h.RunAsync(1500);
+            await Update(streams[3], 4, 2);
+            await h.RunAsync(100);
+
+            (await StaysOnAirAsync(h, 4, 800)).Should().BeFalse();
+            for (byte id = 1; id <= 6; id++)
+            {
+                h.MaxGap(id, 1500, h.Elapsed).Should().BeLessThanOrEqualTo(3 * 120 + 40);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task OverloadIsLoggedOnceAndTheRotationStaysFair()
+    {
+        // N = 8, S = 1: even the fair rotation needs 960 ms > 500 ms, but below the 2 s of the receivers
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 8, sets: 1);
+        using (h)
+        {
+            await h.RunAsync(2000);
+            await Update(streams[0], 1, 2);
+            await h.RunAsync(4000);
+
+            h.Warnings.Where(w => w.Contains("overloaded")).Should().HaveCount(1);
+            for (byte id = 1; id <= 8; id++)
+            {
+                h.MaxGap(id, 2000, h.Elapsed).Should().BeLessThan(2000);
+            }
         }
     }
 }
