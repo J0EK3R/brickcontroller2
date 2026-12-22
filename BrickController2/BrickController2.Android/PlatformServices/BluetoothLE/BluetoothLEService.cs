@@ -18,6 +18,16 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 
         private bool _isScanning = false;
 
+        /// <summary>
+        /// owns the advertising sets of the phone and distributes the telegrams of all advertising devices over them
+        /// </summary>
+        private readonly AdvertisingShaper _advertisingShaper;
+
+        /// <summary>
+        /// number of sets created so far (used in log messages)
+        /// </summary>
+        private int _advertisingSetCounter;
+
         public BluetoothLEService(Context context, ILogger<BluetoothLEService> logger)
         {
             _context = context;
@@ -32,6 +42,8 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             {
                 _bluetoothAdapter = null;
             }
+
+            _advertisingShaper = new AdvertisingShaper(CreateAdvertisingSlot, new AdvertisingShaperOptions(), _logger);
         }
 
         public Task<bool> IsBluetoothLESupportedAsync() => Task.FromResult(_bluetoothAdapter != null);
@@ -99,18 +111,22 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             }
         }
 
+        /// <summary>
+        /// Creates a stream of the advertising shaper, or null if the phone cannot advertise.
+        /// </summary>
         public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice()
+            => _bluetoothAdapter?.BluetoothLeAdvertiser != null ? _advertisingShaper.CreateStream() : null;
+
+        /// <summary>
+        /// Creates one (not yet started) advertising set for the shaper.
+        /// </summary>
+        private IAdvertisingSlot? CreateAdvertisingSlot()
         {
             BluetoothLeAdvertiser? advertiser = _bluetoothAdapter?.BluetoothLeAdvertiser;
 
-            if (advertiser != null)
-            {
-                return new BluetoothLEAdvertiserDevice(advertiser, _logger);
-            }
-            else
-            {
-                return null;
-            }
+            return advertiser != null
+                ? new AdvertisingSetSlot(advertiser, _logger, Interlocked.Increment(ref _advertisingSetCounter))
+                : null;
         }
     }
 }
