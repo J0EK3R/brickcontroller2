@@ -113,4 +113,36 @@ public sealed class MouldKingMK3_8DatagramTests : MouldKingDatagramTestsBase
 
         action.Should().Throw<ArgumentOutOfRangeException>();
     }
+
+    /// <summary>
+    /// A fresh device sends neutral nibbles (0x9) on the analog channels and 0 in the left/right nibble of byte 2.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_FreshDevice_AllChannelsNeutral()
+    {
+        MK3_8 device = new MK3_8("MK3_8", MK3_8.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[2].Should().Be(0x00);
+        payload[3..5].Should().Equal(0x99, 0x99);
+    }
+
+    /// <summary>
+    /// Channel 4 is the lower nibble of byte 2, the upper nibble stays 0.
+    /// </summary>
+    /// <param name="value">The value set on channel 4.</param>
+    /// <param name="expectedByte2">The expected byte 2.</param>
+    [Theory]
+    [InlineData(-1.0f, 0x01)]
+    [InlineData(0.0f, 0x00)]
+    [InlineData(1.0f, 0x02)]
+    public void TryGetTelegram_LeftRightChannel_LowerNibbleOfByte2(float value, byte expectedByte2)
+    {
+        MK3_8 device = new MK3_8("MK3_8", MK3_8.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.SetOutput(4, value);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[2].Should().Be(expectedByte2);
+    }
 }

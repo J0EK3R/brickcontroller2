@@ -88,13 +88,14 @@ internal class MK3_8 : MKBaseNibble, IDeviceType<MK3_8>
     /// <summary>
     /// Calculates the byte offset for the specified channel number.
     /// </summary>
+    /// <param name="instanceNo">The zero based instance number of the device type.</param>
     /// <param name="channelNo">The channel number for which to calculate the byte offset. Must be between 0 and 4, inclusive.</param>
     /// <returns>The byte offset corresponding to the specified channel number.</returns>
     /// <exception cref="ArgumentException">Thrown if <paramref name="channelNo"/> is not between 0 and 4.</exception>
-    protected override (int byteOffset, bool isLowerNibble) GetTargetPosition(int channelNo) => channelNo switch
+    protected override (int byteOffset, bool isLowerNibble) GetTargetPosition(int instanceNo, int channelNo) => channelNo switch
     {
         4 => (2, true), // Channel 4 starts at offset 2
-        _ => base.GetTargetPosition(channelNo)
+        _ => base.GetTargetPosition(instanceNo, channelNo)
     };
 
     /// <summary>
