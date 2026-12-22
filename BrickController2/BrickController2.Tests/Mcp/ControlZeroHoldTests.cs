@@ -363,18 +363,19 @@ public class ControlZeroHoldTests : IDisposable
     }
 
     [Fact]
-    public async Task SharedHandler_ADisconnectRightAfterTheZeroLosesTheZero_KnownLimitation()
+    public async Task SharedHandler_ADisconnectRightAfterTheZeroStillHandsTheZeroOver()
     {
         var (device, advertiser) = await RealScm8Async();
         device.SetOutput(0, 0.5F);
         (await WaitRealAsync(() => advertiser.Calls.Count(c => c.StartsWith("update")) >= 1, TimeSpan.FromSeconds(5))).Should().BeTrue();
         var updates = advertiser.Calls.Count(c => c.StartsWith("update"));
 
-        // The zero only marks the telegram and wakes the loop; the loop is in its 100 ms pause, the disconnect cancels it.
+        // The zero only marks the telegram and wakes the loop; the disconnect cancels the loop's pause. With the flush on
+        // stop (advertising shaper block) the handler hands the pending zero over before it stops the advertiser.
         device.SetOutput(0, 0F);
         await device.DisconnectAsync();
 
-        advertiser.Calls.Count(c => c.StartsWith("update")).Should().Be(updates, "the zero was never handed to the advertiser (documents the bug; flip when the handler flushes on stop)");
+        advertiser.Calls.Count(c => c.StartsWith("update")).Should().BeGreaterThan(updates, "the handler flushes the pending zero on stop");
     }
 
     [Fact]
