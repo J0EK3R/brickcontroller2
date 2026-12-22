@@ -14,8 +14,8 @@ namespace BrickController2.Tests.BusinessLogic;
 
 public class SequencePlayerStopAllTests
 {
-    private readonly Mock<Device> _device1 = new("FakeDevice1", "00:00:00:00:00:01", Mock.Of<IDeviceRepository>());
-    private readonly Mock<Device> _device2 = new("FakeDevice2", "00:00:00:00:00:02", Mock.Of<IDeviceRepository>());
+    private readonly Mock<PlayLogicTests.BatchRecordingDevice> _device1 = new("FakeDevice1", "00:00:00:00:00:01");
+    private readonly Mock<PlayLogicTests.BatchRecordingDevice> _device2 = new("FakeDevice2", "00:00:00:00:00:02");
     private readonly SequencePlayer _player;
 
     public SequencePlayerStopAllTests()

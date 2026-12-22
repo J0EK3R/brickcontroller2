@@ -26,8 +26,8 @@ public class PlayLogicStopAllTests
 
     private readonly Mock<ICreationManager> _creationManager = new();
     private readonly Mock<IDeviceManager> _deviceManager = new();
-    private readonly Mock<Device> _device1 = new("FakeDevice1", "00:00:00:00:00:01", Mock.Of<IDeviceRepository>());
-    private readonly Mock<Device> _device2 = new("FakeDevice2", "00:00:00:00:00:02", Mock.Of<IDeviceRepository>());
+    private readonly Mock<PlayLogicTests.BatchRecordingDevice> _device1 = new("FakeDevice1", "00:00:00:00:00:01");
+    private readonly Mock<PlayLogicTests.BatchRecordingDevice> _device2 = new("FakeDevice2", "00:00:00:00:00:02");
     private readonly SequencePlayer _sequencePlayer;
     private readonly MacroPlayer _macroPlayer = new(NullLogger<MacroPlayer>.Instance);
     private readonly PlayLogic _playLogic;
