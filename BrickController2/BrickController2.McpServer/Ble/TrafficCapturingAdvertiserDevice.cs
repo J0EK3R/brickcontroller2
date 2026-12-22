@@ -24,6 +24,12 @@ public sealed class TrafficCapturingAdvertiserDevice : IBluetoothLEAdvertiserDev
         _traffic = traffic;
     }
 
+    /// <summary>
+    /// Update spacing of the wrapped advertiser. It must be forwarded explicitly: the interface has a default
+    /// implementation, which would silently replace the value of the platform.
+    /// </summary>
+    public TimeSpan MinUpdateInterval => _inner.MinUpdateInterval;
+
     /// <inheritdoc />
     public Task StartAdvertiseAsync(AdvertisingInterval advertisingIterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
         => CaptureAsync(() => _inner.StartAdvertiseAsync(advertisingIterval, txPowerLevel, manufacturerId, rawData), BleKind.Advertise, manufacturerId, rawData);
