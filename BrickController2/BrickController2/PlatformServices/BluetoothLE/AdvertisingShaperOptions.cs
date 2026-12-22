@@ -17,6 +17,20 @@ namespace BrickController2.PlatformServices.BluetoothLE
         public TimeSpan Dwell { get; init; } = TimeSpan.FromMilliseconds(120);
 
         /// <summary>
+        /// Switch the advertising of a set off and on again when its data is replaced ("kick", see
+        /// <see cref="IAdvertisingSlot.KickAsync"/>). The first event then follows within a few milliseconds, so the shorter
+        /// <see cref="KickDwell"/> is enough. It costs three controller commands per replacement and is not proven on
+        /// every phone, therefore it is off by default.
+        /// </summary>
+        public bool UseKick { get; init; }
+
+        /// <summary>
+        /// The <see cref="Dwell"/> used instead when <see cref="UseKick"/> is on: no wait for the next advertising event,
+        /// only the time for the commands plus the first event.
+        /// </summary>
+        public TimeSpan KickDwell { get; init; } = TimeSpan.FromMilliseconds(50);
+
+        /// <summary>
         /// Time within which every stream should get a set at least once while multiplexing (about four chances
         /// inside the 2 s receiver timeout). Decides how many streams may be pinned to a set, see <see cref="HotWindow"/>.
         /// </summary>

@@ -39,6 +39,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private TaskCompletionSource<bool>? _advertisingStarted;
     private TaskCompletionSource<bool>? _advertisingStopped;
     private TaskCompletionSource<bool>? _advertisingUpdated;
+    private TaskCompletionSource<bool>? _advertisingEnabled;
 
     /// <summary>
     /// The running advertising set, null if none is running (written by the callbacks)
@@ -117,22 +118,39 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// carries the newest data (see <see cref="SendNewestDataIfChanged"/>) or is stopped.
     /// </summary>
     /// <returns>false if the set could not be updated; a timeout of the callback is not a failure</returns>
-    public async Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData)
+    public Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData) => ReplaceDataAsync(manufacturerId, rawData, false);
+
+    /// <summary>
+    /// Replaces the advertised data with the advertising switched off meanwhile, so a new advertising event
+    /// starts as soon as it is switched on again. If a step fails the set may stay switched off; the owner then
+    /// stops it, so it never keeps old data on air.
+    /// </summary>
+    public Task<bool> KickAsync(ushort manufacturerId, byte[] rawData) => ReplaceDataAsync(manufacturerId, rawData, true);
+
+    /// <summary>
+    /// Replaces the data of the running set, optionally between switching the advertising off and on.
+    /// </summary>
+    private async Task<bool> ReplaceDataAsync(ushort manufacturerId, byte[] rawData, bool kick)
     {
         _manufacturerId = manufacturerId;
         _latestData = rawData;
 
-        if (_stopRequested || _disposed)
-        {
-            return false;
-        }
-
         AdvertisingSet? advertisingSet = _advertisingSet;
-        if (advertisingSet == null)
+        if (_stopRequested || _disposed || advertisingSet == null)
         {
             return false;
         }
 
+        return (!kick || await SetEnabledAsync(advertisingSet, false).ConfigureAwait(false))
+            && await SetDataAsync(advertisingSet, manufacturerId, rawData).ConfigureAwait(false)
+            && (!kick || await SetEnabledAsync(advertisingSet, true).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Hands new data to the set and waits for the callback.
+    /// </summary>
+    private async Task<bool> SetDataAsync(AdvertisingSet advertisingSet, ushort manufacturerId, byte[] rawData)
+    {
         TaskCompletionSource<bool> advertisingUpdated = NewCompletionSource();
         _advertisingUpdated = advertisingUpdated;
 
@@ -146,6 +164,29 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         {
             Interlocked.CompareExchange(ref _advertisingUpdated, null, advertisingUpdated);
             _logger.LogWarning(ex, "Advertising set {Index}: updating the advertised data failed", _index);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Switches the advertising of the set on or off and waits for the callback.
+    /// </summary>
+    private async Task<bool> SetEnabledAsync(AdvertisingSet advertisingSet, bool enable)
+    {
+        TaskCompletionSource<bool> advertisingEnabled = NewCompletionSource();
+        _advertisingEnabled = advertisingEnabled;
+
+        try
+        {
+            // no duration limit, no limit of extended advertising events
+            advertisingSet.EnableAdvertising(enable, 0, 0);
+
+            return await WaitForResultAsync(advertisingEnabled, enable ? "enabling the advertising" : "disabling the advertising").ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Interlocked.CompareExchange(ref _advertisingEnabled, null, advertisingEnabled);
+            _logger.LogWarning(ex, "Advertising set {Index}: switching the advertising {State} failed", _index, enable ? "on" : "off");
             return false;
         }
     }
@@ -312,6 +353,16 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         if (!_disposed)
         {
             Complete(ref _advertisingUpdated, status, "updating the advertised data");
+        }
+    }
+
+    public override void OnAdvertisingEnabled(AdvertisingSet? advertisingSet, bool enable, [GeneratedEnum] AdvertiseResult status)
+    {
+        base.OnAdvertisingEnabled(advertisingSet, enable, status);
+
+        if (!_disposed)
+        {
+            Complete(ref _advertisingEnabled, status, "switching the advertising on or off");
         }
     }
 

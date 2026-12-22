@@ -12,7 +12,7 @@ namespace BrickController2.Tests.PlatformServices.BluetoothLE;
 internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
 {
     /// <summary>
-    /// One recorded operation: "start", "update", "stop" or "dispose" with the payload it carried
+    /// One recorded operation: "start", "update", "kick", "stop" or "dispose" with the payload it carried
     /// </summary>
     public record Call(string Operation, byte[]? Data);
 
@@ -115,6 +115,9 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     {
         public void Dispose() => end();
     }
+
+    /// <inheritdoc />
+    public Task<bool> KickAsync(ushort manufacturerId, byte[] rawData) => ReplaceAsync("kick", rawData);
 
     /// <inheritdoc />
     public Task StopAsync()

@@ -37,6 +37,15 @@ namespace BrickController2.PlatformServices.BluetoothLE
         Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData);
 
         /// <summary>
+        /// Replaces the advertised data like <see cref="UpdateAsync"/>, but with the advertising switched off while the data is
+        /// replaced and switched on again afterwards ("kick"). The controller then starts a new advertising event
+        /// at once instead of waiting for the next one, so the new data is on air sooner.
+        /// A set that fails in between stays switched off, it never keeps the old data on air.
+        /// </summary>
+        /// <returns>false if the set could not be updated or no set is running</returns>
+        Task<bool> KickAsync(ushort manufacturerId, byte[] rawData);
+
+        /// <summary>
         /// Stops the set. Safe to call several times. A start callback that arrives afterwards stops its set at once.
         /// </summary>
         Task StopAsync();

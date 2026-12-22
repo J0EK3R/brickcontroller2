@@ -742,7 +742,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private async Task RunOperationAsync(Operation operation)
         {
             IAdvertisingSlot slot = operation.Slot.Slot;
-            bool success = await TryAsync(() => slot.UpdateAsync(operation.ManufacturerId, operation.Data), "update").ConfigureAwait(false);
+            bool success = await TryAsync(
+                () => _options.UseKick
+                    ? slot.KickAsync(operation.ManufacturerId, operation.Data)
+                    : slot.UpdateAsync(operation.ManufacturerId, operation.Data),
+                "update").ConfigureAwait(false);
 
             // the dwell starts now, when the operation is complete, not when it was requested
             long completedAt = Now();
@@ -940,9 +944,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private long Now() => _time.GetTimestamp();
 
         /// <summary>
-        /// The dwell that applies.
+        /// The dwell that applies: shorter if the sets are kicked.
         /// </summary>
-        private TimeSpan Dwell => _options.Dwell;
+        private TimeSpan Dwell => _options.UseKick ? _options.KickDwell : _options.Dwell;
 
         /// <summary>
         /// Converts a timespan into timestamp units of the time provider.
