@@ -19,7 +19,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE;
 /// awaitable operations with a timeout and makes sure that failures are visible, that no set is leaked
 /// when a callback arrives late and that the loop never continues on the binder thread.
 /// </summary>
-internal class AdvertisingSetSlot : AdvertisingSetCallback
+internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 {
     /// <summary>
     /// A pending operation is awaited till this timespan expires
@@ -85,6 +85,9 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
     /// </summary>
     public bool IsActive => _advertisingSet != null;
 
+    /// <inheritdoc />
+    public event Action<IAdvertisingSlot>? Activated;
+
     /// <summary>
     /// Starts the advertising set.
     /// </summary>
@@ -123,8 +126,10 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
         AdvertisingSet? advertisingSet = _advertisingSet;
         if (advertisingSet == null)
         {
-            // self healing: a start that failed earlier is retried, the retry rate is bounded by the update pacing
-            return !_startPending && await StartCoreAsync().ConfigureAwait(false);
+            // a start is in flight: the newest data is stored and sent by OnAdvertisingSetStarted, this is no failure
+            // (the owner would stop the set otherwise). A start that failed earlier is retried here (self healing),
+            // the retry rate is bounded by the update pacing.
+            return _startPending || await StartCoreAsync().ConfigureAwait(false);
         }
 
         TaskCompletionSource<bool> advertisingUpdated = NewCompletionSource();
@@ -340,10 +345,27 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
             {
                 _advertisingSet = advertisingSet;
                 SendNewestDataIfChanged(advertisingSet);
+                // the group brings the set up to date with the newest value (it knows the values of the other sets)
+                RaiseActivated();
             }
         }
 
         Complete(ref _advertisingStarted, status, "starting the advertising set");
+    }
+
+    /// <summary>
+    /// Raises <see cref="Activated"/>. A failing handler must not leave the binder callback.
+    /// </summary>
+    private void RaiseActivated()
+    {
+        try
+        {
+            Activated?.Invoke(this);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Advertising set {Index}: the activation handler failed", _index);
+        }
     }
 
     public override void OnAdvertisingSetStopped(AdvertisingSet? advertisingSet)

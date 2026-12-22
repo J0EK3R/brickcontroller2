@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.Bluetooth;
@@ -105,7 +106,21 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 
             if (advertiser != null)
             {
-                return new BluetoothLEAdvertiserDevice(advertiser, _logger);
+                // The flag is informative only: on newer Android versions it does not prove that only one set
+                // works, so it must not decide whether extra sets are tried. A failing start is the real guard.
+                int setCount = BluetoothLEAdvertiserSettings.SetCount;
+                _logger.LogInformation("BluetoothAdapter.IsMultipleAdvertisementSupported = {Supported}, trying {SetCount} advertising sets",
+                    _bluetoothAdapter?.IsMultipleAdvertisementSupported, setCount);
+
+                var slots = Enumerable.Range(0, setCount)
+                    .Select(index => new AdvertisingSetSlot(advertiser, _logger, index))
+                    .ToList();
+
+                return new AdvertisingSetGroup(
+                    slots,
+                    BluetoothLEAdvertiserSettings.StaggerDelay,
+                    BluetoothLEAdvertiserSettings.UpdatePacing,
+                    _logger);
             }
             else
             {
