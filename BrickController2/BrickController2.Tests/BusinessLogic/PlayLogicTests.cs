@@ -7,6 +7,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -23,7 +24,7 @@ public class PlayLogicTests
 
     private readonly Mock<ICreationManager> _creationManagerMock = new(MockBehavior.Strict);
     private readonly Mock<IDeviceManager> _deviceManagerMock = new(MockBehavior.Strict);
-    private readonly Mock<Device> _deviceMock;
+    private readonly Mock<BatchRecordingDevice> _deviceMock;
     private readonly Mock<ISequencePlayer> _sequencePlayerMock = new(MockBehavior.Strict);
     private readonly MacroPlayer _macroPlayer = new(NullLogger<MacroPlayer>.Instance);
     private readonly PlayLogic _playLogic;
@@ -31,7 +32,7 @@ public class PlayLogicTests
     public PlayLogicTests()
     {
         _creationManagerMock.SetupGet(cm => cm.Sequences).Returns([]);
-        _deviceMock = new Mock<Device>("FakeDevice", "00:00:00:00:00:00", Mock.Of<IDeviceRepository>());
+        _deviceMock = CreateDeviceMock("FakeDevice");
         _deviceManagerMock.Setup(dm => dm.GetDeviceById(DeviceId)).Returns(_deviceMock.Object);
 
         _playLogic = new PlayLogic(
@@ -40,6 +41,29 @@ public class PlayLogicTests
             _sequencePlayerMock.Object,
             _macroPlayer);
     }
+
+    /// <summary>
+    /// Device base for mocks. Moq cannot proxy a method with a ReadOnlySpan parameter, so SetOutputs is sealed
+    /// here: it records the batch and forwards to the default implementation (which calls the mocked SetOutput).
+    /// </summary>
+    public abstract class BatchRecordingDevice : Device
+    {
+        public List<ChannelOutput[]> Batches { get; } = [];
+
+        protected BatchRecordingDevice(string name, string address)
+            : base(name, address, Mock.Of<IDeviceRepository>())
+        {
+        }
+
+        public sealed override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+        {
+            Batches.Add(outputs.ToArray());
+            base.SetOutputs(outputs);
+        }
+    }
+
+    private static Mock<BatchRecordingDevice> CreateDeviceMock(string name)
+        => new(name, "00:00:00:00:00:00");
 
     [Fact]
     public void ValidateCreation_ReturnsMissingControllerAction_WhenCreationHasNoControllerActions()
@@ -576,6 +600,65 @@ public class PlayLogicTests
         _playLogic.ProcessGameControllerEvent(AxisEvent(0.1f));
 
         _sequencePlayerMock.Verify(sp => sp.StopSequence(DeviceId, 3), Times.Once);
+    }
+
+    [Fact]
+    public void ProcessGameControllerEvent_SendsOneBatch_WhenTwoActionsTargetTheSameDevice()
+    {
+        var first = CreateControllerAction(channel: 0);
+        var second = CreateControllerAction(channel: 1, isInvert: true);
+        _playLogic.ActiveProfile = CreateProfile(CreateEvent(first, second));
+
+        _playLogic.ProcessGameControllerEvent(ButtonEvent(1f));
+
+        _deviceMock.Object.Batches.Should().ContainSingle().Which.Should().Equal(new ChannelOutput(0, 1f), new ChannelOutput(1, -1f));
+        _deviceMock.Verify(d => d.SetOutput(0, 1f), Times.Once);
+        _deviceMock.Verify(d => d.SetOutput(1, -1f), Times.Once);
+    }
+
+    [Fact]
+    public void ProcessGameControllerEvent_SendsOneBatchPerDevice_WhenActionsTargetTwoDevices()
+    {
+        var secondDeviceMock = CreateDeviceMock("SecondDevice");
+        _deviceManagerMock.Setup(dm => dm.GetDeviceById("device-2")).Returns(secondDeviceMock.Object);
+        var first = CreateControllerAction(channel: 0);
+        var second = CreateControllerAction(deviceId: "device-2", channel: 3);
+        _playLogic.ActiveProfile = CreateProfile(CreateEvent(first, second));
+
+        _playLogic.ProcessGameControllerEvent(ButtonEvent(1f));
+
+        _deviceMock.Object.Batches.Should().ContainSingle().Which.Should().Equal(new ChannelOutput(0, 1f));
+        secondDeviceMock.Object.Batches.Should().ContainSingle().Which.Should().Equal(new ChannelOutput(3, 1f));
+    }
+
+    [Fact]
+    public void ProcessGameControllerEvent_SendsOneBatch_WhenOneEventArgsContainsTwoAxes()
+    {
+        var firstAxis = CreateEvent(CreateControllerAction(channel: 0), InputDeviceEventType.Axis);
+        var secondAxis = CreateEvent(CreateControllerAction(channel: 1), InputDeviceEventType.Axis);
+        secondAxis.EventCode = "B";
+        var profile = new ControllerProfile();
+        profile.ControllerEvents.Add(firstAxis);
+        profile.ControllerEvents.Add(secondAxis);
+        _playLogic.ActiveProfile = profile;
+
+        _playLogic.ProcessGameControllerEvent(new InputDeviceEventArgs(ControllerId, new Dictionary<(InputDeviceEventType, string), float>
+        {
+            [(InputDeviceEventType.Axis, EventCode)] = 0.5f,
+            [(InputDeviceEventType.Axis, "B")] = -0.5f
+        }));
+
+        _deviceMock.Object.Batches.Should().ContainSingle().Which.Should().Equal(new ChannelOutput(0, 0.5f), new ChannelOutput(1, -0.5f));
+    }
+
+    [Fact]
+    public void ProcessGameControllerEvent_SendsNoBatch_WhenNoActionMatches()
+    {
+        _playLogic.ActiveProfile = CreateProfile(CreateEvent(CreateControllerAction()));
+
+        _playLogic.ProcessGameControllerEvent(new InputDeviceEventArgs(ControllerId, InputDeviceEventType.Button, "B", 1f));
+
+        _deviceMock.Object.Batches.Should().BeEmpty();
     }
 
     private static ControllerProfile CreateAxisSequenceProfile(params string[] controllerIds)

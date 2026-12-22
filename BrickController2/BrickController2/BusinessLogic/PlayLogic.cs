@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Runtime.InteropServices;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.InputDevice;
@@ -222,6 +223,9 @@ namespace BrickController2.BusinessLogic
                 return;
             }
 
+            // outputs of this event grouped per device, so each device gets them as one batch
+            Dictionary<Device, List<ChannelOutput>>? outputBatches = null;
+
             foreach (var gameControllerEvent in e.InputDeviceEvents)
             {
                 foreach (var controllerEvent in ActiveProfile.ControllerEvents)
@@ -259,7 +263,7 @@ namespace BrickController2.BusinessLogic
                                 }
 
                                 var outputValue = ProcessButtonEvent(isPressed, controllerAction, device);
-                                device.ApplyOutput(channel, outputValue);
+                                AddToBatch(ref outputBatches, device, channel, outputValue);
                             }
                             else if (gameControllerEvent.Key.EventType == InputDeviceEventType.Axis)
                             {
@@ -280,13 +284,41 @@ namespace BrickController2.BusinessLogic
                                 {
                                     StoreAxisOutputValue(axisValue, controllerAction.DeviceId, controllerAction.Channel, controllerEvent.EventType, controllerEvent.EventCode);
                                     var outputValue = CombineAxisOutputValues(controllerAction.DeviceId, controllerAction.Channel);
-                                    device.ApplyOutput(channel, outputValue);
+                                    AddToBatch(ref outputBatches, device, channel, outputValue);
                                 }
                             }
                         }
                     }
                 }
             }
+
+            if (outputBatches is null)
+            {
+                return;
+            }
+
+            foreach (var (device, outputs) in outputBatches)
+            {
+                device.ApplyOutputs(CollectionsMarshal.AsSpan(outputs));
+            }
+        }
+
+        /// <summary>
+        /// Adds an output to the batch of the given device. The batch dictionary is created lazily.
+        /// </summary>
+        /// <param name="batches">The batches per device of the current event.</param>
+        /// <param name="device">The device the output belongs to.</param>
+        /// <param name="channel">The output channel.</param>
+        /// <param name="value">The output value.</param>
+        private static void AddToBatch(ref Dictionary<Device, List<ChannelOutput>>? batches, Device device, int channel, float value)
+        {
+            batches ??= [];
+            if (!batches.TryGetValue(device, out var outputs))
+            {
+                outputs = [];
+                batches.Add(device, outputs);
+            }
+            outputs.Add(new ChannelOutput(channel, value));
         }
         
         private static bool ShouldProcessButtonEvent(bool isPressed, ControllerAction controllerAction)
