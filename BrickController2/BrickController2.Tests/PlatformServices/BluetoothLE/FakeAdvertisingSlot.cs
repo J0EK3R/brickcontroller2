@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using BrickController2.PlatformServices.BluetoothLE;
+
+namespace BrickController2.Tests.PlatformServices.BluetoothLE;
+
+/// <summary>
+/// Fake advertising set that records every operation. Operations complete synchronously unless a test
+/// installs a gate or a failure.
+/// </summary>
+internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
+{
+    /// <summary>
+    /// One recorded operation: "start", "update", "stop" or "dispose" with the payload it carried
+    /// </summary>
+    public record Call(string Operation, byte[]? Data);
+
+    /// <summary>all operations in order</summary>
+    public List<Call> Calls { get; } = new();
+
+    /// <summary>the payload the set currently advertises, null if no set is running</summary>
+    public byte[]? OnAir { get; private set; }
+
+    /// <summary>result of the next start (false = start fails)</summary>
+    public bool StartSucceeds { get; set; } = true;
+
+    /// <summary>result of the next updates (false = update fails and the set stays as it is)</summary>
+    public bool UpdateSucceeds { get; set; } = true;
+
+    /// <summary>if set, update calls wait for this task before they complete</summary>
+    public Task? UpdateGate { get; set; }
+
+    /// <summary>true after Dispose</summary>
+    public bool Disposed { get; private set; }
+
+    /// <inheritdoc />
+    public bool IsActive => OnAir != null;
+
+    /// <inheritdoc />
+    public event Action<IAdvertisingSlot>? Lost;
+
+    /// <inheritdoc />
+    public Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
+    {
+        Calls.Add(new Call("start", rawData));
+        if (StartSucceeds)
+        {
+            OnAir = rawData;
+        }
+
+        return Task.FromResult(StartSucceeds);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData)
+    {
+        Calls.Add(new Call("update", rawData));
+        if (UpdateGate != null)
+        {
+            await UpdateGate;
+        }
+
+        if (!UpdateSucceeds || OnAir == null)
+        {
+            return false;
+        }
+
+        OnAir = rawData;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public Task StopAsync()
+    {
+        Calls.Add(new Call("stop", null));
+        OnAir = null;
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Calls.Add(new Call("dispose", null));
+        Disposed = true;
+        OnAir = null;
+    }
+
+    /// <summary>
+    /// Simulates a set that vanished without being stopped.
+    /// </summary>
+    public void RaiseLost()
+    {
+        OnAir = null;
+        Lost?.Invoke(this);
+    }
+}
