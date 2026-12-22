@@ -40,7 +40,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         public int MaxSets { get; init; } = 8;
 
         /// <summary>
-        /// Delay before the first attempt to start another set after a start failed (set limit reached).
+        /// Delay before the first attempt to start another set after a start failed while other sets run (set limit reached).
         /// </summary>
         public TimeSpan InitialProbeDelay { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -50,7 +50,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         public TimeSpan MaxProbeDelay { get; init; } = TimeSpan.FromSeconds(30);
 
         /// <summary>
-        /// Minimum delay before a set that was lost or failed is created again.
+        /// Minimum delay before a set that was lost or failed is created again; also the first retry delay while no set runs.
         /// </summary>
         public TimeSpan RestartDelay { get; init; } = TimeSpan.FromMilliseconds(200);
 
@@ -58,6 +58,25 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// Upper limit for the time a stopping stream waits for its last telegram to be on air.
         /// </summary>
         public TimeSpan StopFlushTimeout { get; init; } = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>
+        /// Time a set may take to report its start. A slow start must not be taken for "no set free", so this is
+        /// much longer than the normal callback time; a successful start returns at once. The platform passes it to the
+        /// slot it creates, the shaper waits a little longer than that.
+        /// </summary>
+        public TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(1);
+
+        /// <summary>
+        /// Time the start of the first stream waits for the first start attempt of a set. A start that takes
+        /// longer continues in the background.
+        /// </summary>
+        public TimeSpan StartAttemptWait { get; init; } = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// While no set runs at all a failed start is retried after <see cref="RestartDelay"/>, doubling up to this value.
+        /// There is nothing to protect then and the set limit is not worth learning.
+        /// </summary>
+        public TimeSpan MaxNoSetRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
 
         /// <summary>
         /// Upper limit for one operation on a slot. The slots have their own, shorter callback timeouts;

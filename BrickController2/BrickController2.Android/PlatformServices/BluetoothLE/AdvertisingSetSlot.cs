@@ -27,6 +27,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private static readonly TimeSpan WaitAsyncTimeout = TimeSpan.FromMilliseconds(100);
 
     private readonly BluetoothLeAdvertiser _advertiser;
+    private readonly TimeSpan _startTimeout;
     private readonly ILogger _logger;
     private readonly int _index;
 
@@ -73,8 +74,11 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// <param name="advertiser">the Android advertiser</param>
     /// <param name="logger">logger used for failure states</param>
     /// <param name="index">number of the set (used in log messages)</param>
-    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0)
+    /// <param name="startTimeout">time the start callback may take; longer than the other callbacks because a slow start
+    /// is not a failure (a success returns at once)</param>
+    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0, TimeSpan? startTimeout = null)
     {
+        _startTimeout = startTimeout ?? WaitAsyncTimeout;
         _advertiser = advertiser;
         _logger = logger;
         _index = index;
@@ -217,7 +221,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
             // possible exception: IllegalArgumentException
             _advertiser.StartAdvertisingSet(_parameters, BuildData(_manufacturerId, _latestData), null, null, null, this);
 
-            await WaitForResultAsync(advertisingStarted, "starting the advertising set").ConfigureAwait(false);
+            await WaitForResultAsync(advertisingStarted, "starting the advertising set", _startTimeout).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -233,16 +237,17 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// Awaits a pending operation until its callback arrived or the timeout expired.
     /// </summary>
     /// <returns>false if the callback reported a failure, true on success or on timeout</returns>
-    private async Task<bool> WaitForResultAsync(TaskCompletionSource<bool> completionSource, string operation)
+    private async Task<bool> WaitForResultAsync(TaskCompletionSource<bool> completionSource, string operation, TimeSpan? timeout = null)
     {
+        TimeSpan wait = timeout ?? WaitAsyncTimeout;
         try
         {
-            return await completionSource.Task.WaitAsync(WaitAsyncTimeout).ConfigureAwait(false);
+            return await completionSource.Task.WaitAsync(wait).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
             // the callback may still arrive later, the state is then corrected by the callback
-            _logger.LogDebug("Advertising set {Index}: no callback within {Timeout} ms while {Operation}", _index, WaitAsyncTimeout.TotalMilliseconds, operation);
+            _logger.LogDebug("Advertising set {Index}: no callback within {Timeout} ms while {Operation}", _index, wait.TotalMilliseconds, operation);
             return true;
         }
     }
