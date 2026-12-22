@@ -105,30 +105,42 @@ namespace BrickController2.BusinessLogic
 
         private void ProcessSequences()
         {
+            // outputs of this tick, so each device gets them as one batch
+            var outputBatch = new OutputBatch();
+
             try
             {
                 lock (_sequences)
                 {
-                    IList<(string DeviceId, int Channel)> sequencesToRemove = new List<(string, int)>();
-
-                    foreach (var kvp in _sequences)
+                    // the outputs are set while the lock is held, so a stop or toggle of a sequence cannot be
+                    // overwritten by a stale value of this tick, and they are set even if a sequence failed
+                    try
                     {
-                        // Start the sequence "now" if it hasn't been started yet
-                        // (kvp is a copy taken before the start time was stored, so it is read back from the dictionary below)
-                        if (!kvp.Value.StartTimeMs.HasValue)
+                        IList<(string DeviceId, int Channel)> sequencesToRemove = new List<(string, int)>();
+
+                        foreach (var kvp in _sequences)
                         {
-                            _sequences[kvp.Key] = (kvp.Value.Sequence, kvp.Value.Invert, _timeSinceStartMs);
+                            // Start the sequence "now" if it hasn't been started yet
+                            // (kvp is a copy taken before the start time was stored, so it is read back from the dictionary below)
+                            if (!kvp.Value.StartTimeMs.HasValue)
+                            {
+                                _sequences[kvp.Key] = (kvp.Value.Sequence, kvp.Value.Invert, _timeSinceStartMs);
+                            }
+
+                            if (!ProcessSequence(kvp.Key.DeviceId, kvp.Key.Channel, kvp.Value.Sequence, kvp.Value.Invert, _sequences[kvp.Key].StartTimeMs!.Value, _timeSinceStartMs, outputBatch))
+                            {
+                                sequencesToRemove.Add((kvp.Key.DeviceId, kvp.Key.Channel));
+                            }
                         }
 
-                        if (!ProcessSequence(kvp.Key.DeviceId, kvp.Key.Channel, kvp.Value.Sequence, kvp.Value.Invert, _sequences[kvp.Key].StartTimeMs!.Value, _timeSinceStartMs))
+                        foreach (var key in sequencesToRemove)
                         {
-                            sequencesToRemove.Add((kvp.Key.DeviceId, kvp.Key.Channel));
+                            _sequences.Remove(key);
                         }
                     }
-
-                    foreach (var key in sequencesToRemove)
+                    finally
                     {
-                        _sequences.Remove(key);
+                        outputBatch.Apply();
                     }
                 }
             }
@@ -137,7 +149,7 @@ namespace BrickController2.BusinessLogic
             }
         }
 
-        private bool ProcessSequence(string deviceId, int channel, Sequence sequence, bool invert, int startTimeMs, int nowMs)
+        private bool ProcessSequence(string deviceId, int channel, Sequence sequence, bool invert, int startTimeMs, int nowMs, OutputBatch outputBatch)
         {
             if (sequence.ControlPoints.Count == 0)
             {
@@ -201,7 +213,10 @@ namespace BrickController2.BusinessLogic
 
             var device = _deviceManager.GetDeviceById(deviceId);
             value = invert ? -1 * value : value;
-            device?.SetOutput(channel, value);
+            if (device != null)
+            {
+                outputBatch.Add(device, channel, value);
+            }
 
             return true;
         }
