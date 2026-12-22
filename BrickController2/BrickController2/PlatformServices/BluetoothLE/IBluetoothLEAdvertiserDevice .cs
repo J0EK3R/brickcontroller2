@@ -58,5 +58,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
         Task StopAdvertiseAsync();
 
         Task UpdateAdvertisedDataAsync(ushort manufacturerId, byte[] rawData);
+
+        /// <summary>
+        /// Minimum time between two calls of <see cref="UpdateAdvertisedDataAsync"/>.
+        /// The default equals the fixed spacing used before this member existed, so platforms
+        /// that do not override it keep their behaviour.
+        /// </summary>
+        TimeSpan MinUpdateInterval => TimeSpan.FromMilliseconds(100);
     }
 }
