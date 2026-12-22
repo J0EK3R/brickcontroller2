@@ -114,12 +114,13 @@ namespace BrickController2.BusinessLogic
                     foreach (var kvp in _sequences)
                     {
                         // Start the sequence "now" if it hasn't been started yet
+                        // (kvp is a copy taken before the start time was stored, so it is read back from the dictionary below)
                         if (!kvp.Value.StartTimeMs.HasValue)
                         {
                             _sequences[kvp.Key] = (kvp.Value.Sequence, kvp.Value.Invert, _timeSinceStartMs);
                         }
 
-                        if (!ProcessSequence(kvp.Key.DeviceId, kvp.Key.Channel, kvp.Value.Sequence, kvp.Value.Invert, kvp.Value.StartTimeMs!.Value, _timeSinceStartMs))
+                        if (!ProcessSequence(kvp.Key.DeviceId, kvp.Key.Channel, kvp.Value.Sequence, kvp.Value.Invert, _sequences[kvp.Key].StartTimeMs!.Value, _timeSinceStartMs))
                         {
                             sequencesToRemove.Add((kvp.Key.DeviceId, kvp.Key.Channel));
                         }
