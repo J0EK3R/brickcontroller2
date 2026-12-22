@@ -74,6 +74,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private long _nextProbe;                    // earliest time for the next attempt to start a set
         private TimeSpan _probeDelay;               // current back-off of the probe attempts
         private int _setCount = -1;                 // number of running sets at the last log message
+        private bool _multiplexing;                 // true while there are more streams than sets
 
         /// <summary>
         /// Creates the shaper.
@@ -303,7 +304,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 int wanted = Math.Min(_streams.Count, _options.MaxSets);
                 int freeSlots = _slots.Count(s => s.Owner == null);
                 stream = _slots.Count < wanted && now >= _nextProbe && !_disposed
-                    ? OrderCandidates(_streams.Where(s => s.Slot == null), now).Skip(freeSlots).FirstOrDefault()
+                    ? OrderCandidates(_streams.Where(s => s.Slot == null), SelectPinned(now), now).Skip(freeSlots).FirstOrDefault()
                     : null;
                 if (stream == null)
                 {
@@ -362,9 +363,17 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     SetLimit(int.MaxValue); // more sets than assumed: the limit is not known any more
                 }
 
+                // initial stagger: the dwell ends of the sets are spread evenly over one dwell, so a waiting stream
+                // never has to wait for all sets at once
+                int index = _slots.Count;
+                int wanted = Math.Min(_streams.Count, _options.MaxSets);
                 _slots.Add(slotState);
                 LogSetCount();
                 Publish(new Operation(slotState, stream, version, data, manufacturerId, true, true), true, Now());
+                if (slotState.Owner != null)
+                {
+                    slotState.DwellEnd += Ticks(_options.Dwell) * index / Math.Max(wanted, 1);
+                }
             }
         }
 
@@ -455,6 +464,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
         /// <summary>
         /// Decides which data goes to which set in this round (pure, under the lock).
+        /// <list type="number">
+        /// <item>Pinned streams keep their set; a changed one is replaced in place at once.</item>
+        /// <item>All other sets rotate over the remaining streams. A set whose dwell has elapsed (or that is free)
+        /// takes the head of the queue (<see cref="OrderCandidates"/>).</item>
+        /// <item>The data of a stream that sits on a set whose dwell has not elapsed yet is replaced in place, but the
+        /// dwell is not restarted, so a changing stream cannot keep a set to itself.</item>
+        /// </list>
         /// </summary>
         private List<Operation> PlanOperations()
         {
@@ -462,23 +478,31 @@ namespace BrickController2.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 long now = Now();
+                HashSet<AdvertisingStream> pinned = SelectPinned(now);
+                LogMode();
 
-                // streams that own a set: replace the data in place if it changed
-                foreach (AdvertisingStream stream in _streams.Where(s => s.Slot != null && s.HandedVersion != s.Version))
+                foreach (AdvertisingStream stream in _streams.Where(s => s.Slot != null && pinned.Contains(s) && s.HandedVersion != s.Version))
                 {
                     operations.Add(new Operation(stream.Slot!, stream, stream.Version, stream.Data, stream.ManufacturerId, false, true));
                 }
 
-                // streams without a set take a free set
-                IEnumerator<SlotState> freeSlots = _slots.Where(s => s.Owner == null).GetEnumerator();
-                foreach (AdvertisingStream stream in OrderCandidates(_streams.Where(s => s.Slot == null), now))
-                {
-                    if (!freeSlots.MoveNext())
-                    {
-                        break;
-                    }
+                Queue<AdvertisingStream> queue = new(OrderCandidates(_streams.Where(s => s.Slot == null), pinned, now));
+                IEnumerable<SlotState> rotatingSlots = _slots
+                    .Where(s => s.Owner == null || !pinned.Contains(s.Owner))
+                    .OrderBy(s => s.Owner == null ? long.MinValue : s.DwellEnd);
 
-                    operations.Add(new Operation(freeSlots.Current, stream, stream.Version, stream.Data, stream.ManufacturerId, true, true));
+                foreach (SlotState slotState in rotatingSlots)
+                {
+                    AdvertisingStream? owner = slotState.Owner;
+                    if ((owner == null || now >= slotState.DwellEnd) && queue.Count > 0)
+                    {
+                        AdvertisingStream next = queue.Dequeue();
+                        operations.Add(new Operation(slotState, next, next.Version, next.Data, next.ManufacturerId, true, true));
+                    }
+                    else if (owner != null && owner.HandedVersion != owner.Version)
+                    {
+                        operations.Add(new Operation(slotState, owner, owner.Version, owner.Data, owner.ManufacturerId, false, false));
+                    }
                 }
             }
 
@@ -486,10 +510,51 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
-        /// Orders streams without a set: the one that should get a set first comes first.
+        /// Selects the streams that keep a set of their own (under the lock).
+        /// With not more streams than sets that is every stream. Otherwise it is the k most recently changed streams
+        /// (hot streams, changed within the hot window), with the largest k for which the remaining streams still meet the
+        /// repeat budget on the remaining sets: ceil((N-k)/(S-k)) dwells. At least one set always rotates.
+        /// If even k = 0 exceeds the budget the shaper is overloaded: it logs once and keeps the fair rotation.
         /// </summary>
-        private IEnumerable<AdvertisingStream> OrderCandidates(IEnumerable<AdvertisingStream> streams, long now)
-            => streams.OrderBy(s => s.ChangedAt);
+        private HashSet<AdvertisingStream> SelectPinned(long now)
+        {
+            int streams = _streams.Count;
+            int slots = _slots.Count;
+            if (streams <= slots)
+            {
+                return new HashSet<AdvertisingStream>(_streams);
+            }
+
+            return new HashSet<AdvertisingStream>();
+        }
+
+        /// <summary>
+        /// Logs a change between "one set per stream" and multiplexing (under the lock).
+        /// </summary>
+        private void LogMode()
+        {
+            bool multiplexing = _streams.Count > _slots.Count && _slots.Count > 0;
+            if (multiplexing != _multiplexing)
+            {
+                _multiplexing = multiplexing;
+                _logger.LogInformation("Advertising shaper: {Streams} stream(s) on {Sets} set(s): {Mode}", _streams.Count, _slots.Count, multiplexing ? "multiplexing" : "one set per stream");
+            }
+        }
+
+        /// <summary>
+        /// Orders the streams without a set: the one that should get a set first comes first.
+        /// Pinned streams first, then overdue streams (not on air for longer than the overdue time, oldest air first),
+        /// then changed streams (oldest change first), then the rest (oldest air first). The overdue rule prevents that
+        /// a stream that changes without end starves the others.
+        /// </summary>
+        private IEnumerable<AdvertisingStream> OrderCandidates(IEnumerable<AdvertisingStream> streams, HashSet<AdvertisingStream> pinned, long now)
+        {
+            long overdueAfter = Ticks(_options.OverdueAfter);
+
+            return streams.OrderBy(s => pinned.Contains(s) ? 0 : 1)
+                .ThenBy(s => now - s.LastAirStart > overdueAfter ? 0 : s.Version != s.SettledVersion ? 1 : 2)
+                .ThenBy(s => now - s.LastAirStart > overdueAfter || s.Version == s.SettledVersion ? s.LastAirStart : s.ChangedAt);
+        }
 
         // ------------------------------------------------------------------ execution
 
@@ -542,9 +607,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 return;
             }
 
-            if (operation.Takeover)
+            if (operation.Takeover && slotState.Owner != null)
             {
-                Detach(slotState);
+                // the previous owner had its dwell on the set; its data stays valid and it queues for its next turn
+                slotState.Owner.Slot = null;
+                slotState.Owner = null;
             }
 
             if (!stream.Registered)
@@ -563,6 +630,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
             if (operation.ResetDwell)
             {
                 slotState.DwellEnd = completedAt + Ticks(_options.Dwell);
+                stream.SettledVersion = operation.Version;
+            }
+            else if (completedAt + Ticks(_options.Dwell) <= slotState.DwellEnd)
+            {
+                // replaced in place without restarting the dwell: the new bytes only count as settled if the
+                // remaining dwell is long enough for them, otherwise the stream is queued again
                 stream.SettledVersion = operation.Version;
             }
         }
@@ -622,6 +695,16 @@ namespace BrickController2.PlatformServices.BluetoothLE
             if (streamWithoutSlot && _slots.Count < Math.Min(_streams.Count, _options.MaxSets))
             {
                 next = Math.Min(next, Math.Max(now, _nextProbe));
+            }
+
+            // multiplexing: the next set whose dwell ends
+            if (streamWithoutSlot)
+            {
+                HashSet<AdvertisingStream> pinned = SelectPinned(now);
+                foreach (SlotState slotState in _slots.Where(s => s.Owner != null && !pinned.Contains(s.Owner)))
+                {
+                    next = Math.Min(next, slotState.DwellEnd);
+                }
             }
 
             foreach (AdvertisingStream stream in _streams.Where(s => s.Stopping))
