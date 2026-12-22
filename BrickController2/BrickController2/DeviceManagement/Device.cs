@@ -111,6 +111,19 @@ namespace BrickController2.DeviceManagement
 
         public abstract void SetOutput(int channel, float value);
 
+        /// <summary>
+        /// Sets several outputs at once, in the given order (a later value of the same channel wins).
+        /// Devices that send all channels in one telegram override this to apply the batch atomically.
+        /// </summary>
+        /// <param name="outputs">The channel outputs to set.</param>
+        public virtual void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+        {
+            foreach (var output in outputs)
+            {
+                SetOutput(output.Channel, output.Value);
+            }
+        }
+
         public virtual bool CanSetOutputLevel => false;
         public virtual void SetOutputLevel(int value) { }
 
