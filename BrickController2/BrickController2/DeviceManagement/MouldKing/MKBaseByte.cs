@@ -1,4 +1,5 @@
-﻿using BrickController2.PlatformServices.BluetoothLE;
+﻿using BrickController2.DeviceManagement.IO;
+using BrickController2.PlatformServices.BluetoothLE;
 using System;
 
 namespace BrickController2.DeviceManagement.MouldKing;
@@ -25,9 +26,11 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
     protected readonly byte[] _telegram_Base;
 
     /// <summary>
-    /// array to hold the incoming output values for all channels.
+    /// group to hold the incoming output values for all channels.
+    /// Every value is the byte that is sent for that channel (0x80 is the neutral value of an analog channel).
+    /// The group is accessed under _outputLock whenever it must be consistent with the channel state or the telegram.
     /// </summary>
-    protected readonly float[] _storedValues;
+    private readonly OutputValuesGroup<byte> _outputValues;
 
     /// <summary>
     /// byte offset to first channel in _telegram_base
@@ -51,9 +54,9 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
         _telegram_Base[1] = appId[0];
         _telegram_Base[2] = appId[1];
 
-        _storedValues = new float[NumberOfChannels]; // initialize output values for all channels
+        _outputValues = new OutputValuesGroup<byte>(NumberOfChannels); // one slot per channel
 
-        // initialize all channels in _telegram_Base and _storedValues to zero value
+        // initialize all channels in _outputValues to zero value
         InitDevice();
     }
 
@@ -74,9 +77,6 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
     {
         CheckChannel(channelNo);
         value = CutOutputValue(value);
-
-        // store the incoming value in the stored values array
-        _storedValues[channelNo] = value;
 
         lock (_outputLock)
         {
@@ -99,32 +99,27 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
     /// <summary>
     /// Sets the output value for the specified channel.
     /// </summary>
-    /// <remarks>This method handles both virtual and real channels. For virtual channels, the value is
-    /// processed and the modification status is returned. For real channels, the method calculates the appropriate
-    /// byte offset and channel-specific parameters, processes the value, and updates  the channel state
-    /// accordingly.</remarks>
+    /// <remarks>The value is processed, the channel state is updated and the resulting byte is stored in the
+    /// output values group. The caller must hold <c>_outputLock</c>.</remarks>
     /// <param name="channelNo">The channel number for which the output value is to be set. Must be a valid channel identifier.</param>
     /// <param name="value">The output value to set for the specified channel. The value is processed before being applied.</param>
     /// <returns><see langword="true"/> if the channel's output value was modified; otherwise, <see langword="false"/>.</returns>
     protected bool SetChannelOutput(int channelNo, float value)
     {
-        if (IsVirtualChannel(channelNo))
-        {
-            // virtual channel
-            (byte _, bool isModified) = ProcessChannelValue(channelNo, value);
-            return isModified;
-        }
-        else
-        {
-            // real channel
-            int byteOffset = GetTargetPosition(channelNo);
+        (byte setValue_byte, bool zeroSet) = ProcessChannelValue(channelNo, value);
 
-            (byte setValue_byte, bool zeroSet) = ProcessChannelValue(channelNo, value);
-
-            _bluetoothAdvertisingDeviceHandler.SetChannelState(channelNo, zeroSet); // set global channel state
-            return SetChannelValue(byteOffset, setValue_byte);
-        }
+        UpdateChannelState(channelNo, zeroSet); // set global channel state
+        return _outputValues.SetOutput(channelNo, setValue_byte);
     }
+
+    /// <summary>
+    /// Updates the global channel state that tells whether the channel is at its zero value.
+    /// </summary>
+    /// <remarks>Can be overridden by devices where one telegram byte is shared by several channels.</remarks>
+    /// <param name="channelNo">The channel number.</param>
+    /// <param name="zeroSet"><see langword="true"/> if the channel is at its zero value.</param>
+    protected virtual void UpdateChannelState(int channelNo, bool zeroSet)
+        => _bluetoothAdvertisingDeviceHandler.SetChannelState(channelNo, zeroSet);
 
     /// <summary>
     /// Processes the specified channel value and returns a transformed result.
@@ -140,37 +135,14 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
     protected abstract (byte value, bool flag) ProcessChannelValue(int channelNo, float value);
 
     /// <summary>
-    /// Updates a specific nibble of a byte in the telegram buffer and returns whether the value was changed.
+    /// Writes the values of all channels into the telegram.
     /// </summary>
-    /// <remarks>This method modifies the telegram buffer by updating either the lower or upper nibble of the
-    /// specified byte. The operation is thread-safe and ensures exclusive access to the buffer during the
-    /// update.</remarks>
-    /// <param name="byteOffset">The zero-based index of the byte in the telegram buffer to modify.</param>
-    /// <param name="isLowerNibble">A value indicating whether the lower nibble of the byte should be updated.  <see langword="true"/> to update the
-    /// lower nibble; <see langword="false"/> to update the upper nibble.</param>
-    /// <param name="setValue">The new nibble value to set, represented as a byte (0-15).</param>
-    /// <returns><see langword="true"/> if the byte in the telegram buffer was modified;  otherwise, <see langword="false"/> if
-    /// the value remained unchanged.</returns>
-    protected bool SetChannelValue(int byteOffset, byte setValue)
-    {
-        lock (_outputLock)
-        {
-            byte originValue_byte = _telegram_Base[byteOffset];
-
-            _telegram_Base[byteOffset] = setValue;
-
-            return _telegram_Base[byteOffset] != originValue_byte;
-        }
-    }
-
-    /// <summary>
-    /// Determines whether the specified channel number represents a virtual channel.
-    /// </summary>
-    /// <remarks>This method can be overridden in a derived class to provide custom logic for identifying
-    /// virtual channels. By default, it always returns <see langword="false"/>.</remarks>
-    /// <param name="channelNo">The channel number to evaluate.</param>
-    /// <returns><see langword="true"/> if the specified channel number is a virtual channel; otherwise, <see langword="false"/>.</returns>
-    protected virtual bool IsVirtualChannel(int channelNo) => false;
+    /// <remarks>The default implementation copies one byte per channel, starting at the channel start offset.
+    /// Can be overridden by devices that derive the telegram bytes differently from the channel values.</remarks>
+    /// <param name="values">The values of all channels.</param>
+    /// <param name="telegram">The telegram to write to.</param>
+    protected virtual void WriteChannelBytes(ReadOnlySpan<byte> values, Span<byte> telegram)
+        => values.CopyTo(telegram[_channelStartOffset..]);
 
     /// <summary>
     /// This method sets the device to initial state before advertising starts
@@ -183,11 +155,6 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
     /// <remarks>This method iterates through all available channels and sets their state to inactive.  It
     /// ensures that the device is properly disconnected and all channels are reset.</remarks>
     protected override void DisconnectDevice() => ResetAllChannelsToZero();
-
-    /// <summary>
-    /// Calculates the target position of a channel within the current instance.
-    /// </summary>
-    protected virtual int GetTargetPosition(int channelNo) => _channelStartOffset + channelNo;
 
     /// <summary>
     /// Converts a floating-point value into a byte representation for an analog channel output.
@@ -240,21 +207,35 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
         }
         else
         {
-            return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
+            lock (_outputLock)
+            {
+                // The returned span is the group's shared working buffer, so it is copied into the
+                // telegram immediately and under the lock. The result is ignored: the telegram is always sent.
+                _outputValues.TryGetValues(out var values);
+                WriteChannelBytes(values, _telegram_Base);
+
+                return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
+            }
         }
     }
 
     /// <summary>
     /// Resets the value and the output state of all channels to zero.
     /// </summary>
+    /// <remarks>The group defaults to 0x00, which is not neutral for an analog channel (0x80). The reset is done
+    /// under the lock so that the telegram is never built from the group defaults.</remarks>
     protected void ResetAllChannelsToZero()
     {
         const float zeroValue = 0.0f;
 
-        for (int channelNo = 0; channelNo < NumberOfChannels; channelNo++)
+        lock (_outputLock)
         {
-            _storedValues[channelNo] = zeroValue;
-            SetChannelOutput(channelNo, zeroValue);
+            _outputValues.Initialize();
+
+            for (int channelNo = 0; channelNo < NumberOfChannels; channelNo++)
+            {
+                SetChannelOutput(channelNo, zeroValue);
+            }
         }
     }
 }

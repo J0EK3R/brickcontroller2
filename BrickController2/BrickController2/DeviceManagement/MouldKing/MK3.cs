@@ -53,21 +53,6 @@ internal class MK3 : MKBaseByte, IDeviceType<MK3>
     public override int NumberOfChannels => 4;
 
     /// <summary>
-    /// Determines whether the specified channel number corresponds to a virtual channel.
-    /// </summary>
-    /// <param name="channelNo">The channel number to evaluate.</param>
-    /// <returns><see langword="true"/> if the specified channel number is a virtual channel;  otherwise, <see
-    /// langword="false"/>. </returns>
-    protected override bool IsVirtualChannel(int channelNo) => channelNo switch
-    {
-        0 => false,
-        1 => false,
-        2 => true,
-        3 => true,
-        _ => throw new ArgumentException($"Illegal Argument \"{channelNo}\"", nameof(channelNo))
-    };
-
-    /// <summary>
     /// Processes the value for a specified channel and returns the processed result along with a status flag.
     /// </summary>
     /// <returns>A tuple containing the processed byte value and a boolean flag indicating the success or status of the
@@ -92,42 +77,60 @@ internal class MK3 : MKBaseByte, IDeviceType<MK3>
         return new BluetoothAdvertisingDeviceHandler(_bleService, ManufacturerId, TryGetTelegram, MK3.ReconnectTimeSpan);
     }
 
+    /// <summary>
+    /// Function 1 channel: stores 1 (enabled) or 0 (disabled) in the output values group.
+    /// </summary>
     private (byte setValue_Byte, bool zeroSet) SetOutput_Function1Channel(float value)
     {
         _function1Enabled = value != 0;
 
-        return SetOutput_Channel_3_4(value);
+        return (_function1Enabled ? (byte)1 : (byte)0, !(_function1Enabled || _function2Enabled));
     }
 
+    /// <summary>
+    /// Function 2 channel: stores 1 (enabled) or 0 (disabled) in the output values group.
+    /// </summary>
     private (byte setValue_Byte, bool zeroSet) SetOutput_Function2Channel(float value)
     {
         _function2Enabled = value != 0;
 
-        return SetOutput_Channel_3_4(value);
+        return (_function2Enabled ? (byte)1 : (byte)0, !(_function1Enabled || _function2Enabled));
     }
 
-    private (byte setValue_Byte, bool zeroSet) SetOutput_Channel_3_4(float value)
+    /// <summary>
+    /// Both function channels share the zero state, so it is set for both of them.
+    /// </summary>
+    protected override void UpdateChannelState(int channelNo, bool zeroSet)
     {
-        byte setValue_byte = 0x80;
-        bool zeroSet = true;
-
-        if (_function1Enabled || _function2Enabled)
+        if (channelNo >= 2)
         {
-            setValue_byte = (byte)((_function1Enabled ? (byte)0xf0 : (byte)0x00) | (_function2Enabled ? (byte)0x0f : (byte)0x00));
-            zeroSet = false;
+            _bluetoothAdvertisingDeviceHandler.SetChannelState(2, zeroSet);
+            _bluetoothAdvertisingDeviceHandler.SetChannelState(3, zeroSet);
+        }
+        else
+        {
+            base.UpdateChannelState(channelNo, zeroSet);
+        }
+    }
+
+    /// <summary>
+    /// Copies the two analog channels and derives the two function bytes from both function flags,
+    /// so that the function bytes always belong to the same snapshot of the values.
+    /// </summary>
+    protected override void WriteChannelBytes(ReadOnlySpan<byte> values, Span<byte> telegram)
+    {
+        values[..2].CopyTo(telegram[_channelStartOffset..]);
+
+        bool function1 = values[2] != 0;
+        bool function2 = values[3] != 0;
+
+        byte functionByte = 0x80;
+        if (function1 || function2)
+        {
+            functionByte = (byte)((function1 ? 0xf0 : 0x00) | (function2 ? 0x0f : 0x00));
         }
 
-        _bluetoothAdvertisingDeviceHandler.SetChannelState(2, zeroSet);
-        _bluetoothAdvertisingDeviceHandler.SetChannelState(3, zeroSet);
-
-        bool valueChanged = false;
-
-        lock (_outputLock) // ensure that the channel values are set atomically
-        {
-            valueChanged |= SetChannelValue(GetTargetPosition(2), setValue_byte);
-            valueChanged |= SetChannelValue(GetTargetPosition(3), setValue_byte);
-        }
-
-        return (0x00, valueChanged);
+        telegram[_channelStartOffset + 2] = functionByte;
+        telegram[_channelStartOffset + 3] = functionByte;
     }
 }

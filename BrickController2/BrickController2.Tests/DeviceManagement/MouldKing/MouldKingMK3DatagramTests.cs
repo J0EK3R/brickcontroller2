@@ -1,6 +1,7 @@
 ﻿using BrickController2.DeviceManagement.MouldKing;
 using FluentAssertions;
 using System;
+using System.Reflection;
 using Xunit;
 
 namespace BrickController2.Tests.DeviceManagement.MouldKing;
@@ -111,4 +112,92 @@ public sealed class MouldKingMK3DatagramTests : MouldKingDatagramTestsBase
 
         action.Should().Throw<ArgumentOutOfRangeException>();
     }
+
+    /// <summary>
+    /// A fresh device sends the neutral value 0x80 on all channels (the group default of 0x00 must not leak).
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_FreshDevice_AllChannelsNeutral()
+    {
+        MK3 device = new MK3("MK3", MK3.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..7].Should().Equal(0x80, 0x80, 0x80, 0x80);
+    }
+
+    /// <summary>
+    /// The function bytes are derived from both function flags: each intermediate and the final telegram is a valid combination.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_BothFunctions_BytesAlwaysConsistent()
+    {
+        MK3 device = new MK3("MK3", MK3.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.SetOutput(2, 1.0f);
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[5..7].Should().Equal(0xf0, 0xf0);
+
+        device.SetOutput(3, 1.0f);
+        device.TryGetTelegram(false, out payload).Should().BeTrue();
+        payload[5..7].Should().Equal(0xff, 0xff);
+
+        device.SetOutput(2, 0.0f);
+        device.TryGetTelegram(false, out payload).Should().BeTrue();
+        payload[5..7].Should().Equal(0x0f, 0x0f);
+    }
+
+    /// <summary>
+    /// Repeated calls without a change keep returning true with the same payload.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_RepeatedCalls_SamePayload()
+    {
+        MK3 device = new MK3("MK3", MK3.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        device.SetOutput(0, 1.0f);
+
+        for (int i = 0; i < 10; i++)
+        {
+            device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+            payload[3..7].Should().Equal(0xff, 0x80, 0x80, 0x80);
+        }
+    }
+
+    /// <summary>
+    /// Asking for the connect telegram does not disturb the base telegram.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_AfterConnectTelegram_BasePayloadUnchanged()
+    {
+        MK3 device = new MK3("MK3", MK3.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        device.SetOutput(1, -1.0f);
+
+        device.TryGetTelegram(true, out _).Should().BeTrue();
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..7].Should().Equal(0x80, 0x00, 0x80, 0x80);
+    }
+
+    /// <summary>
+    /// Disconnecting resets all channels to neutral (analog 0x80, functions 0x80 when none is enabled).
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_AfterDisconnect_AllChannelsNeutral()
+    {
+        MK3 device = new MK3("MK3", MK3.Device, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        for (int i = 0; i < 4; i++)
+        {
+            device.SetOutput(i, 1.0f);
+        }
+
+        Disconnect(device);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..7].Should().Equal(0x80, 0x80, 0x80, 0x80);
+    }
+
+    /// <summary>
+    /// Calls the protected DisconnectDevice method, which resets all channels.
+    /// </summary>
+    private static void Disconnect(object device) =>
+        device.GetType().GetMethod("DisconnectDevice", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(device, null);
+
 }
