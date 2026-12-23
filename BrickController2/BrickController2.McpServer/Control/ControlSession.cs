@@ -148,6 +148,12 @@ public sealed class ControlSession : IStartable, IDisposable
     public PendingConnects.Scope BeginConnect(Device device, CancellationToken token) => _pendingConnects.Begin(device.Id, token);
 
     /// <summary>
+    /// Whether a connect_device call of the device is still running.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    public bool HasPendingConnect(Device device) => _pendingConnects.IsRunning(device.Id);
+
+    /// <summary>
     /// Cancels the running connect_device call of a device and waits until it has cleaned up.
     /// </summary>
     /// <param name="device">The device.</param>
