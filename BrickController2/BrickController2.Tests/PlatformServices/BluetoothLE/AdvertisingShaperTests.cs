@@ -757,6 +757,97 @@ public class AdvertisingShaperTests
     }
 
     [Fact]
+    public async Task KeepOnAirWaitsUntilTheDataHasBeenOnItsSetForTheRequestedTime()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await Update(a, 0);
+        Task hold = a.KeepOnAirAsync(TimeSpan.FromMilliseconds(350));
+
+        await h.SettleAsync();
+        h.OnAir.Should().Equal(0);
+        hold.IsCompleted.Should().BeFalse();
+
+        h.Time.AdvanceMs(349);
+        await h.SettleAsync();
+        hold.IsCompleted.Should().BeFalse();
+
+        h.Time.AdvanceMs(1);
+        await h.SettleAsync();
+        hold.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task KeepOnAirOfDataThatHasBeenOnItsSetForLongCompletesAtOnce()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await Update(a, 0);
+        await h.SettleAsync();
+
+        // the time counts from the moment the data got on its set, not from the request
+        h.Time.AdvanceMs(5000);
+        await h.SettleAsync();
+        Task hold = a.KeepOnAirAsync(TimeSpan.FromMilliseconds(350));
+        await h.SettleAsync();
+
+        hold.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task KeepOnAirWithoutAnySetCompletesAtOnce()
+    {
+        using Harness h = new() { Limit = 0 };
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await Update(a, 2);
+
+        a.KeepOnAirAsync(TimeSpan.FromMilliseconds(350)).IsCompleted.Should().BeTrue("with no set nothing can get on air");
+    }
+
+    [Fact]
+    public async Task KeepOnAirOfAStreamThatIsNotRunningCompletesAtOnce()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = h.Shaper.CreateStream();
+
+        a.KeepOnAirAsync(TimeSpan.FromMilliseconds(350)).IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task KeepOnAirKeepsTheSetBeyondTheDwellWhileOtherStreamsWait()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 3, sets: 1);
+        using (h)
+        {
+            await h.RunAsync(200);
+            byte waiting = Enumerable.Range(1, 3).Select(i => (byte)i).First(id => !h.OnAir.Contains(id));
+            await Update(streams[waiting - 1], waiting, 9);
+            Task hold = streams[waiting - 1].KeepOnAirAsync(TimeSpan.FromMilliseconds(350));
+
+            // the data waits for its turn on the only set
+            while (!h.Aired.Any(a => a.Id == waiting && a.Revision == 9) && h.Elapsed < 2000)
+            {
+                await h.RunAsync(10);
+            }
+
+            int airedAt = h.Aired.First(a => a.Id == waiting && a.Revision == 9).Time;
+            while (!hold.IsCompleted && h.Elapsed < airedAt + 1000)
+            {
+                // the dwell (120 ms) is over long before, but the set must not go to another stream
+                if (h.Elapsed < airedAt + 340)
+                {
+                    h.OnAir.Should().Equal([waiting], "the data has to stay on its set for the whole hold");
+                }
+
+                await h.RunAsync(10);
+            }
+
+            hold.IsCompleted.Should().BeTrue();
+            (h.Elapsed - airedAt).Should().BeInRange(350, 370);
+        }
+    }
+
+    [Fact]
     public async Task StreamsLeavingMultiplexModeGetTheirOwnSetsAgain()
     {
         (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 3, sets: 2);
