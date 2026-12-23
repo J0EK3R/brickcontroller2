@@ -14,12 +14,12 @@ using Microsoft.Extensions.Logging;
 namespace BrickController2.Droid.PlatformServices.BluetoothLE;
 
 /// <summary>
-/// Owns ONE Android advertising set and its callback.
+/// Owns ONE Android advertising set and its callback and is the platform part of the advertising shaper.
 /// All asynchronous results of the Android API arrive through this callback; this class turns them into
 /// awaitable operations with a timeout and makes sure that failures are visible, that no set is leaked
 /// when a callback arrives late and that the loop never continues on the binder thread.
 /// </summary>
-internal class AdvertisingSetSlot : AdvertisingSetCallback
+internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 {
     /// <summary>
     /// A pending operation is awaited till this timespan expires
@@ -57,7 +57,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
 
     private volatile bool _disposed;
 
-    // parameters of the last start, kept to restart a failed set (self healing)
+    // parameters of the last start, kept to restart a failed set 
     private AdvertisingSetParameters? _parameters;
     private ushort _manufacturerId;
     private byte[] _latestData = Array.Empty<byte>();
@@ -80,15 +80,15 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
         _index = index;
     }
 
+    /// <inheritdoc />
+    public event Action<IAdvertisingSlot>? Lost;
+
     /// <summary>
     /// true if an advertising set is running
     /// </summary>
     public bool IsActive => _advertisingSet != null;
 
-    /// <summary>
-    /// Starts the advertising set.
-    /// </summary>
-    /// <returns>true if the set is running when the method returns</returns>
+    /// <inheritdoc />
     public Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
     {
         _parameters = new AdvertisingSetParameters.Builder()
@@ -107,9 +107,12 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
 
     /// <summary>
     /// Replaces the advertised data of the running set in place.
-    /// If no set is running (start failed or timed out) the set is started again with the newest data.
+    /// A slot never restarts itself: if no set is running the call fails and the owner (the shaper) decides how to
+    /// continue, so there is exactly one place that owns restart logic.
+    /// The data is remembered as the newest one even if the update fails, a start callback that arrives late then
+    /// carries the newest data (see <see cref="SendNewestDataIfChanged"/>) or is stopped.
     /// </summary>
-    /// <returns>false if the set could not be updated or started; a timeout of the callback is not a failure</returns>
+    /// <returns>false if the set could not be updated; a timeout of the callback is not a failure</returns>
     public async Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData)
     {
         _manufacturerId = manufacturerId;
@@ -123,8 +126,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
         AdvertisingSet? advertisingSet = _advertisingSet;
         if (advertisingSet == null)
         {
-            // self healing: a start that failed earlier is retried, the retry rate is bounded by the update pacing
-            return !_startPending && await StartCoreAsync().ConfigureAwait(false);
+            return false;
         }
 
         TaskCompletionSource<bool> advertisingUpdated = NewCompletionSource();
@@ -144,9 +146,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
         }
     }
 
-    /// <summary>
-    /// Stops the advertising set. Safe to call several times.
-    /// </summary>
+    /// <inheritdoc />
     public async Task StopAsync()
     {
         // a start callback that arrives after this point stops its set at once
@@ -342,11 +342,18 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback
     {
         base.OnAdvertisingSetStopped(advertisingSet);
 
+        bool wasRunning = _advertisingSet != null;
         _advertisingSet = null;
 
         if (!_disposed)
         {
             Interlocked.Exchange(ref _advertisingStopped, null)?.TrySetResult(true);
+
+            // a set that disappears although nobody asked for it is reported to the owner
+            if (wasRunning && !_stopRequested)
+            {
+                Lost?.Invoke(this);
+            }
         }
     }
 }
