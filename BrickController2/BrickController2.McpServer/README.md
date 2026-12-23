@@ -41,7 +41,7 @@ Nothing in the core project is changed and the block has no compile-time referen
 `DeviceType.ToString()` at runtime (`MKH4` today, so raw works only in channels that contain that device).
 
 ### Switches (settings page, group MCP, both off by default, both ask for confirmation when switched on)
-* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`. While off every call answers `control_disabled`.
+* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`, `scan_devices`, `rename_device`, `delete_device`. While off every call answers `control_disabled`.
 * **MCP allow raw send** (persisted, off by default, switching *allow control* off clears it; it may be switched on while control is off and then stays on, but is only effective together with *allow control*): `send_raw`, answers `raw_disabled` otherwise. The row title carries a warning sign (⚠).
 
 Anyone with the token can move your models while *allow control* is on: enable it only on a trusted network and regenerate the token afterwards.
@@ -78,6 +78,16 @@ Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
   (`set_output 0` or `stop_all` first), during connect/disconnect and while another calibration runs; `set_output`, `send_raw` and `set_device_settings` answer `device_busy` during a calibration. `device_in_use` when the app uses the device, `unsupported` for a motor channel or a device without calibration.
   Answer: `deviceId channel action success baseAngle previousBaseAngle message`. `auto`: `baseAngle` = `(int)(angle*180)` reported by the device, `success:false` when the device did not confirm (nothing changed). `previousBaseAngle` is the angle the connection was set up with.
   The centre is **not** stored in any creation; to keep it connect again with `servoBaseAngle=baseAngle`. Codes: `control_disabled unknown_device unsupported not_connected not_owned device_in_use device_busy calibrate_timeout calibrate_failed cancelled`. Start, result and failures are written to the audit trace.
+* `scan_devices {durationSeconds?}`: scans like the devices page and stores new devices (`durationSeconds` 1..30, default 8; out of range is an argument error, not clamped). The core skips devices that are already stored,
+  so the answer lists only `added[]` (`deviceId name deviceType address`) plus `knownBefore`, `total`, `scanOk` (`false` = the scan reported an error like the app's "error during scanning"; `added` is kept and a `warning` is set).
+  Needs no UI thread. Refused with `scan_busy` (the devices page or another `scan_devices` scans), `bluetooth_off` and `advertise_busy` (an `advertise_raw` runs: scanning next to advertising may disturb both). Connected devices are not touched.
+  Codes: `control_disabled scan_busy bluetooth_off advertise_busy cancelled`.
+* `rename_device {deviceId, name}`: renames a stored device (`Device.RenameDeviceAsync`). The name is trimmed, 1..100 characters (the cap is an MCP side sanity limit, the app has none), no control characters; duplicate names are allowed like in the app.
+  Answer: `deviceId oldName name changed` (`changed:false` and no write when the trimmed name is the same). Codes: `control_disabled unknown_device device_in_use device_busy scan_busy rename_failed`.
+* `delete_device {deviceId}`: deletes a stored device (`IDeviceManager.DeleteDeviceAsync`, on the UI thread). **No cascade, like the app**: creations keep the device id and show it as Missing; the answer lists them in `referencedBy[]` (`creation`, `profile`, distinct)
+  and adds a `note` when there are any. Answer: `deviceId name deleted referencedBy[] note?`. A deleted device appears again with `scan_devices`. Codes: `control_disabled unknown_device device_in_use device_busy scan_busy ui_unavailable delete_failed`.
+  `rename_device` and `delete_device` are refused for **every** connected device (also an MCP connection: `disconnect_device` first, `device_in_use`), for a device that is connecting, disconnecting, calibrating, driven (raw hold / raw write, `device_busy`),
+  open on a page or used by a running creation (`device_in_use`), and while a scan runs (`scan_busy`). They run one at a time.
 * `get_ui_state {}` (read-only, no *allow control* needed): the open pages, top first: `pages[]` (`page`, `viewModel`, `modal`, `index` and the context that is known: `deviceId`, `channel`, `creation`, `creationId`, `profile`, `deviceIds`),
   `depth`, `isHome`, `topPage` and `devicesInUse` (`null` when the page probe cannot tell). Code: `ui_unavailable`.
 * `navigate {action, page?, deviceId?, channel?, creation?, profile?, timeoutMs?, watchMs?}`: steers the page navigation of the app (needs *allow control*). `home` closes all pages down to the start page, **page by page** (modal pages first), so every page runs its own
