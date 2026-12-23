@@ -36,6 +36,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private readonly TimeProvider _time;
         private readonly ILogger _logger;
         private readonly bool _runPump;
+        private readonly bool _offloadSlotCalls;
 
         /// <summary>
         /// protects all fields below and the state of the streams and slots
@@ -91,13 +92,17 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <param name="logger">logger; only changes (set limit, mode, overload) are logged, never single telegrams</param>
         /// <param name="timeProvider">time source, the system time if null</param>
         /// <param name="runPump">false in tests that drive <see cref="TickAsync"/> themselves</param>
-        public AdvertisingShaper(Func<IAdvertisingSlot?> slotFactory, AdvertisingShaperOptions options, ILogger logger, TimeProvider? timeProvider = null, bool runPump = true)
+        /// <param name="offloadSlotCalls">true (production): every call of a slot starts on a thread-pool thread, because its synchronous part
+        /// (a binder call on Android) can block and must never hold up the scheduling round of the other sets;
+        /// false in tests that need the fake sets to complete inside the round</param>
+        public AdvertisingShaper(Func<IAdvertisingSlot?> slotFactory, AdvertisingShaperOptions options, ILogger logger, TimeProvider? timeProvider = null, bool runPump = true, bool offloadSlotCalls = true)
         {
             _slotFactory = slotFactory;
             _options = options;
             _logger = logger;
             _time = timeProvider ?? TimeProvider.System;
             _runPump = runPump;
+            _offloadSlotCalls = offloadSlotCalls;
             _probeDelay = options.InitialProbeDelay;
             _noSetDelay = options.RestartDelay;
         }
@@ -404,7 +409,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
             bool started = false;
             try
             {
-                slot = _slotFactory();
+                // creating the slot may already talk to the platform: off the scheduling round
+                slot = _offloadSlotCalls ? await Task.Run(_slotFactory).ConfigureAwait(false) : _slotFactory();
                 if (slot != null)
                 {
                     lock (_lock)
@@ -580,7 +586,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
         {
             try
             {
-                return await operation().WaitAsync(timeout ?? _options.SlotOperationTimeout, _time).ConfigureAwait(false);
+                // the synchronous part of the call runs on a pool thread, so a blocking call holds up nothing but its own set
+                Task<bool> call = _offloadSlotCalls ? Task.Run(operation) : operation();
+                return await call.WaitAsync(timeout ?? _options.SlotOperationTimeout, _time).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
