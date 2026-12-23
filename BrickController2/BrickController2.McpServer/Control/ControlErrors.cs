@@ -176,6 +176,26 @@ public static class ControlErrors
     public const string DeviceOwnedByMcp = "device_owned_by_mcp";
 
     /// <summary>
+    /// A device scan is running (page or another call), so scanning, renaming and deleting devices are refused.
+    /// </summary>
+    public const string ScanBusy = "scan_busy";
+
+    /// <summary>
+    /// Bluetooth is switched off, so a scan cannot run.
+    /// </summary>
+    public const string BluetoothOff = "bluetooth_off";
+
+    /// <summary>
+    /// Storing the new device name failed (the name is unchanged).
+    /// </summary>
+    public const string RenameFailed = "rename_failed";
+
+    /// <summary>
+    /// Deleting the device failed (the device is still listed).
+    /// </summary>
+    public const string DeleteFailed = "delete_failed";
+
+    /// <summary>
     /// Creates the tool exception for a code.
     /// </summary>
     /// <param name="code">One of the constants of this class.</param>
