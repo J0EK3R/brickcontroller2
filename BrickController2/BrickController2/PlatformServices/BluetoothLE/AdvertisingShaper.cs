@@ -382,34 +382,32 @@ namespace BrickController2.PlatformServices.BluetoothLE
             byte[] data;
             ushort manufacturerId;
             long changedAt;
+            bool probe;
             lock (_lock)
             {
                 long now = Now();
                 int wanted = Math.Min(_streams.Count, _options.MaxSets);
                 int freeSlots = _slots.Count(s => s.Owner == null && !s.Busy);
-                AdvertisingStream? candidate = null;
-                if (!_startInFlight && !_disposed && _slots.Count < wanted && now >= _nextProbe)
-                {
-                    IEnumerable<AdvertisingStream> waiting = OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), SelectPinned(now), now).Skip(freeSlots);
-
-                    // While the set limit is known the start is a probe that is likely to fail, perhaps slowly. The stream
-                    // used for it is out of the rotation until the answer arrives, so it must be the one that can wait
-                    // longest: the last in the queue. Otherwise the most urgent stream gets the new set.
-                    candidate = _limit == int.MaxValue ? waiting.FirstOrDefault() : waiting.LastOrDefault();
-                }
-
+                AdvertisingStream? candidate = !_startInFlight && !_disposed && _slots.Count < wanted && now >= _nextProbe
+                    ? OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), SelectPinned(now), now).Skip(freeSlots).FirstOrDefault()
+                    : null;
                 if (candidate == null)
                 {
                     return;
                 }
 
                 stream = candidate;
-                stream.Assigning = true;
+
+                // While the set limit is known the start is a probe that is likely to fail, perhaps slowly. The stream it
+                // is made for stays in the rotation meanwhile (it is not "assigning"), otherwise it would be silent for
+                // the whole answer time, which is dangerous when it is the only stream that waits for a set.
+                probe = _limit != int.MaxValue;
+                stream.Assigning = !probe;
                 (version, data, manufacturerId, changedAt) = (stream.Version, stream.Data, stream.ManufacturerId, stream.ChangedAt);
                 _startInFlight = true;
             }
 
-            _ = StartSlotAsync(stream, version, data, manufacturerId, changedAt);
+            _ = StartSlotAsync(stream, version, data, manufacturerId, changedAt, probe);
         }
 
         /// <summary>
@@ -417,7 +415,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// (nothing to protect, the limit is not worth learning); a failed start with running sets is the discovery of the
         /// set limit and backs off.
         /// </summary>
-        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, long changedAt)
+        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, long changedAt, bool probe)
         {
             IAdvertisingSlot? slot = null;
             bool started = false;
@@ -454,7 +452,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 _pendingStartSlot = null;
                 _startInFlight = false;
-                stream.Assigning = false;
+
+                // a probe did not take the stream out of the rotation, so a takeover may be running for it now
+                if (!probe)
+                {
+                    stream.Assigning = false;
+                }
 
                 if (_disposed)
                 {
@@ -733,7 +736,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
         {
             int streams = _streams.Count;
             int slots = _slots.Count;
-            bool final = slots >= Math.Min(streams, _options.MaxSets) || now < _nextProbe;
+            // final: all wanted sets run, a probe is not due yet, or the limit of the platform is known (a probe may then fail again)
+            bool final = slots >= Math.Min(streams, _options.MaxSets) || now < _nextProbe || _limit != int.MaxValue;
 
             return pinned.Count == 0 && streams > slots && slots > 0 && final && !MeetsBudget(streams, slots);
         }
