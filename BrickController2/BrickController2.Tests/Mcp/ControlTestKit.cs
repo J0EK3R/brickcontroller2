@@ -753,6 +753,12 @@ public sealed class ControlHarness : IDisposable
         Settings = new FakeControlSettings { AllowControl = control };
         Settings.AllowRaw = raw;
         DeviceManager.SetupGet(m => m.Devices).Returns(Devices);
+        DeviceManager.Setup(m => m.IsBluetoothOnAsync()).ReturnsAsync(true);
+        DeviceManager.Setup(m => m.DeleteDeviceAsync(It.IsAny<Device>())).Returns<Device>(d =>
+        {
+            Devices.Remove(d);
+            return Task.CompletedTask;
+        });
         Server.SetupGet(s => s.Status).Returns(new McpServerStatus(McpServerState.Running, "http://x", null));
         Leases = new OutputLeaseManager(Clock, Outputs, Audit);
         Raw = new RawSender(Registry, Audit, Clock);
@@ -764,12 +770,17 @@ public sealed class ControlHarness : IDisposable
         Connect = new ConnectDeviceTool(Gate, DeviceManager.Object, Session, Registry, Audit, Clock);
         Disconnect = new DisconnectDeviceTool(Gate, DeviceManager.Object, Session, Clock);
         Guard = new CalibrationGuard();
+        StateGuard = new DeviceStateGuard(Session, Leases, Raw, Guard);
+        Management = new DeviceManagementGate();
         Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock, Guard);
         SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock, Guard);
         AdvertiseRaw = new AdvertiseRawTool(Gate, DeviceManager.Object, Session, Advertiser, Traffic, Audit, Clock);
-        SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Leases, Raw, Audit, Guard);
+        SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Audit, StateGuard);
         Calibrate = new CalibrateOutputTool(Gate, DeviceManager.Object, Session, Leases, Raw, Guard, Audit, Clock);
         Creations.SetupGet(c => c.Creations).Returns(CreationList);
+        ScanDevices = new ScanDevicesTool(Gate, DeviceManager.Object, Session, Management, Advertiser, Audit, Clock);
+        RenameDevice = new RenameDeviceTool(Gate, DeviceManager.Object, Session, Management, StateGuard, Audit);
+        DeleteDevice = new DeleteDeviceTool(Gate, DeviceManager.Object, Session, Management, StateGuard, Leases, new Lazy<ICreationManager>(() => Creations.Object), Audit);
         GetUiState = new GetUiStateTool(Navigator, Session, Clock);
         Navigate = new NavigateTool(Gate, DeviceManager.Object, Session, Navigator, Creations.Object, Audit, Clock);
     }
@@ -803,6 +814,11 @@ public sealed class ControlHarness : IDisposable
     public SetDeviceSettingsTool SetSettings { get; }
     public CalibrationGuard Guard { get; }
     public CalibrateOutputTool Calibrate { get; }
+    public DeviceStateGuard StateGuard { get; }
+    public DeviceManagementGate Management { get; }
+    public ScanDevicesTool ScanDevices { get; }
+    public RenameDeviceTool RenameDevice { get; }
+    public DeleteDeviceTool DeleteDevice { get; }
     public FakeNavigator Navigator { get; } = new();
     public Mock<ICreationManager> Creations { get; } = new();
     public ObservableCollection<Creation> CreationList { get; } = [];
