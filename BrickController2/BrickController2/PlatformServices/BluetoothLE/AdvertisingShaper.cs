@@ -1211,6 +1211,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             public long HandedAt;           // time the current version was handed to a set
             public long LastAirStart;       // time the stream got on a set last
             public SlotState? Slot;
+            public long CountedVersion;     // newest version whose first hand-over is in the delay statistics (not reset with the counters)
             public long HandedCount;        // changed values that were handed to a set
             public long DelaySum;           // sum of the delays between a change and its hand-over (timestamp units)
             public long DelayMax;
@@ -1359,8 +1360,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
             /// </summary>
             public void RecordHandOver(Operation operation, long completedAt, TimeProvider time)
             {
-                if (operation.Version != HandedVersion)
+                // only the first hand-over of a changed value is a delay of that change: the same data handed over again
+                // (after a lost or failed set) has been on air before and is not measured from its old change time
+                if (operation.Version > CountedVersion)
                 {
+                    CountedVersion = operation.Version;
                     long delay = Math.Max(completedAt - operation.ChangedAt, 0);
                     HandedCount++;
                     DelaySum += delay;

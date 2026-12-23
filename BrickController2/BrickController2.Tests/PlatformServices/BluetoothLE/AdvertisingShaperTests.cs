@@ -1324,4 +1324,23 @@ public class AdvertisingShaperTests
         AdvertisingShaperCounters reset = h.Shaper.GetSnapshot().Counters;
         (reset.SetsStarted, reset.StartFailures, reset.UpdatesDone, reset.LastStartFailure).Should().Be((0L, 0L, 0L, (string?)null));
     }
+
+    [Fact]
+    public async Task UnchangedDataThatIsHandedToANewSetIsNoDelayOfAChange()
+    {
+        // the value of the stream never changes; after 100 s its set is lost and the data goes to a new set
+        using Harness h = new(new AdvertisingShaperOptions());
+        await h.StartStreamAsync(1);
+        await h.RunAsync(100000, step: 1000);
+        h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
+
+        h.Active.Single().RaiseLost();
+        await h.RunAsync(1000);
+
+        h.Active.Should().HaveCount(1, "the lost set was created again");
+        AdvertisingStreamInfo info = h.Shaper.GetSnapshot().StreamInfos.Single();
+        info.HandedCount.Should().Be(0, "no changed value was handed over, only the same data again");
+        info.LongestDelayMs.Should().Be(0);
+        info.AverageDelayMs.Should().Be(0);
+    }
 }
