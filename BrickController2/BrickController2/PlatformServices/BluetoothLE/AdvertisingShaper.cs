@@ -1198,7 +1198,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             public TxPowerLevel TxPower;
             public long Version;            // counts the changes of the data
             public long HandedVersion;      // version that was handed to a set (operation completed)
-            public long SettledVersion;     // version that is guaranteed to have had a full dwell on a set
+            public long SettledVersion;     // version that had a full dwell on a set (not a guarantee that an advertising event happened)
             public long ChangedAt;          // time of the last change
             public long HandedAt;           // time the current version was handed to a set
             public long LastAirStart;       // time the stream got on a set last
@@ -1294,7 +1294,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                         return _stopSignal?.Task ?? Task.CompletedTask;
                     }
 
-                    // the last telegram has to stay on a set for a full dwell, the round releases the stream
+                    // the last telegram has to stay on a set for a full dwell (the handler holds it longer before), the round releases the stream
                     Stopping = true;
                     StopDeadline = shaper.Now() + shaper.Ticks(shaper._options.StopFlushTimeout);
                     _stopSignal = NewSignal();

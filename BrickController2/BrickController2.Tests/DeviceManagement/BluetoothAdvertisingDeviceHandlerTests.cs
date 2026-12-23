@@ -263,8 +263,8 @@ public class BluetoothAdvertisingDeviceHandlerTests
 
         advertiser.Updates[^1].Data[0].Should().Be(0);
         advertiser.Updates.Should().HaveCount(2);
-        // the neutral telegram gets about one advertising interval on air before the sets stop
-        (advertiser.StopTime - advertiser.Updates[^1].Time).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(100));
+        // the neutral telegram gets a hold of several advertising intervals on air before the sets stop
+        (advertiser.StopTime - advertiser.Updates[^1].Time).Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(340));
         advertiser.StopCount.Should().Be(1);
     }
 

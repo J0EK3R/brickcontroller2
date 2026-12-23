@@ -4,15 +4,17 @@ namespace BrickController2.PlatformServices.BluetoothLE
 {
     /// <summary>
     /// All tunable values of the advertising shaper in one place.
-    /// The defaults are derived from the advertising interval of 100 ms plus a random delay of 0-10 ms per
-    /// advertising event and from the receivers, which stop after about 2 s without a telegram.
+    /// The defaults are derived from the time between two advertising events of a set (the nominal interval is 100 ms
+    /// plus a random delay of 0-10 ms, but about 136 ms were measured on a phone, single gaps up to 400 ms) and from
+    /// the receivers, which stop after about 2 s without a telegram.
     /// </summary>
     public sealed class AdvertisingShaperOptions
     {
         /// <summary>
         /// Time a telegram stays on a set before the set may be given to another stream (multiplexing).
-        /// One advertising interval (100 ms) + random delay (10 ms) + margin (10 ms), so at least one advertising
-        /// event surely happens while the telegram is on the set.
+        /// A little more than the nominal advertising interval (100 ms + random delay of up to 10 ms). The real time between
+        /// two events is longer (about 136 ms measured), so a telegram that stays for one dwell is often, but not always
+        /// sent; the repeated rotation and the receiver timeout of about 2 s are what makes the telegrams arrive.
         /// </summary>
         public TimeSpan Dwell { get; set; } = TimeSpan.FromMilliseconds(120);
 
