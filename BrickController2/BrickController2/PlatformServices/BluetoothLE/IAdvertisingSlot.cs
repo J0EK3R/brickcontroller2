@@ -23,6 +23,16 @@ namespace BrickController2.PlatformServices.BluetoothLE
         event Action<IAdvertisingSlot>? Lost;
 
         /// <summary>
+        /// Name of the last failure status reported by the platform (null if none); diagnostics only.
+        /// </summary>
+        string? LastFailure => null;
+
+        /// <summary>
+        /// Number of callbacks that did not arrive in time (counted since the slot was created); diagnostics only.
+        /// </summary>
+        int CallbackTimeouts => 0;
+
+        /// <summary>
         /// Starts the set.
         /// </summary>
         /// <returns>true if the set is running when the method returns</returns>

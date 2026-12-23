@@ -1033,6 +1033,7 @@ public class AdvertisingShaperTests
         // settle: no more chaos, everything pending succeeds, enough time for the probes and the stop deadlines
         chaos = false;
         h.Limit = int.MaxValue;
+        h.Shaper.Apply(new AdvertisingShaperChange(MaxSets: 8));
         for (int i = 0; i < 700; i++)
         {
             foreach (TaskCompletionSource<bool> gate in pendingGates)
@@ -1094,5 +1095,95 @@ public class AdvertisingShaperTests
 
         h.Slots[0].OnAir.Should().BeNull();
         h.Slots[0].Disposed.Should().BeTrue();
+    }
+
+    // ------------------------------------------------------------------ diagnostics and runtime tuning
+
+    [Fact]
+    public async Task LoweringTheMaximumStopsSurplusSetsAndForcesMultiplexing()
+    {
+        (Harness h, _) = await MultiplexAsync(streams: 3, sets: 8, NoPins);
+        using (h)
+        {
+            h.Active.Should().HaveCount(3);
+
+            h.Shaper.Apply(new AdvertisingShaperChange(MaxSets: 1));
+            await h.RunAsync(1000);
+
+            h.Active.Should().HaveCount(1);
+            h.Shaper.GetSnapshot().Mode.Should().Be("multiplexing");
+            for (byte id = 1; id <= 3; id++)
+            {
+                h.MaxGap(id, 300, 1000).Should().BeLessThan(500, $"stream {id} still gets on air");
+            }
+
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task RaisingTheMaximumAllowsGrowthAtOnce()
+    {
+        using Harness h = new(new AdvertisingShaperOptions { MaxSets = 1 });
+        for (byte id = 1; id <= 3; id++)
+        {
+            await h.StartStreamAsync(id);
+        }
+
+        h.Active.Should().HaveCount(1);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(MaxSets: 3));
+        await h.SettleAsync(); // no time passes: no probe delay is waited for
+
+        h.Active.Should().HaveCount(3);
+        h.Shaper.GetSnapshot().Mode.Should().Be("one set per stream");
+    }
+
+    [Fact]
+    public async Task CountersAndStreamDiagnosticsAreRecordedAndCanBeReset()
+    {
+        using Harness h = new(new AdvertisingShaperOptions());
+        h.OnCreate = slot => slot.LastFailure = "starting: AdvertiseFailedTooManyAdvertisers";
+        h.Limit = 1;
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await h.StartStreamAsync(2); // the second set cannot be started
+
+        h.Time.AdvanceMs(50);
+        await Update(a, 5);
+        h.Time.AdvanceMs(50); // the change waits 50 ms before the next round
+        await h.SettleAsync();
+
+        AdvertisingShaperSnapshot snapshot = h.Shaper.GetSnapshot();
+        snapshot.Counters.SetsStarted.Should().Be(1);
+        snapshot.Counters.StartFailures.Should().Be(1);
+        snapshot.Counters.LastStartFailure.Should().Contain("TooManyAdvertisers");
+        snapshot.Counters.UpdatesDone.Should().BeGreaterThan(0);
+        snapshot.SetLimit.Should().Be(1);
+        snapshot.Streams.Should().Be(2);
+        snapshot.Sets.Should().Be(1);
+        AdvertisingStreamInfo info = snapshot.StreamInfos.Single(i => i.LastBytesHex == "05");
+        info.HandedCount.Should().BeGreaterThan(0);
+        info.LongestDelayMs.Should().BeGreaterThanOrEqualTo(0);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
+        AdvertisingShaperCounters reset = h.Shaper.GetSnapshot().Counters;
+        (reset.SetsStarted, reset.StartFailures, reset.UpdatesDone, reset.LastStartFailure).Should().Be((0L, 0L, 0L, (string?)null));
+    }
+
+    [Fact]
+    public async Task KickCounterAndRuntimeSwitchOfTheKick()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(UseKick: true, DwellMs: 200));
+        await Update(a, 2);
+        await h.SettleAsync();
+
+        AdvertisingShaperSnapshot snapshot = h.Shaper.GetSnapshot();
+        snapshot.Settings.UseKick.Should().BeTrue();
+        snapshot.Settings.DwellMs.Should().Be(200);
+        snapshot.Counters.KicksDone.Should().Be(1);
+        h.Slots.Single().Calls.Select(c => c.Operation).Should().Contain("kick");
     }
 }

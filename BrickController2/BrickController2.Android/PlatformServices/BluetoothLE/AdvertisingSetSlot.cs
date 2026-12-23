@@ -88,6 +88,15 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// <inheritdoc />
     public event Action<IAdvertisingSlot>? Lost;
 
+    /// <inheritdoc />
+    public string? LastFailure => _lastFailure;
+
+    /// <inheritdoc />
+    public int CallbackTimeouts => _callbackTimeouts;
+
+    private volatile string? _lastFailure;
+    private int _callbackTimeouts;
+
     /// <summary>
     /// true if an advertising set is running
     /// </summary>
@@ -287,6 +296,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         }
         catch (TimeoutException)
         {
+            Interlocked.Increment(ref _callbackTimeouts);
             // the callback may still arrive later, the state is then corrected by the callback
             _logger.LogDebug("Advertising set {Index}: no callback within {Timeout} ms while {Operation}", _index, wait.TotalMilliseconds, operation);
             return true;
@@ -340,6 +350,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         bool success = status == AdvertiseResult.Success;
         if (!success)
         {
+            _lastFailure = $"{operation}: {status}";
             _logger.LogWarning("Advertising set {Index}: {Operation} failed with status {Status}", _index, operation, status);
         }
 

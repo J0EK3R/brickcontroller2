@@ -29,7 +29,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// A set that has no owner any more is given to another stream or stopped.
     /// </para>
     /// </summary>
-    public sealed class AdvertisingShaper : IDisposable
+    public sealed class AdvertisingShaper : IDisposable, IAdvertisingShaperDiagnostics
     {
         private readonly Func<IAdvertisingSlot?> _slotFactory;
         private readonly AdvertisingShaperOptions _options;
@@ -81,6 +81,18 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private int _setCount = -1;                 // number of running sets at the last log message
         private bool _multiplexing;                 // true while there are more streams than sets
         private bool _overloaded;                   // true while even fair rotation exceeds the repeat budget
+
+        // diagnostics counters (under the lock)
+        private long _setsStarted;
+        private long _startFailures;
+        private string? _lastStartFailure;
+        private DateTimeOffset? _lastStartFailureAt;
+        private long _setsLost;
+        private long _updatesDone;
+        private long _updatesFailed;
+        private long _kicksDone;
+        private long _timeoutsOfRemovedSlots;       // callback timeouts of sets that do not exist any more
+        private long _timeoutBaseline;              // value of the timeout total at the last counter reset
 
         /// <summary>
         /// Creates the shaper.
@@ -307,6 +319,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     _slots.Remove(slotState);
                     removed.Add(slotState);
                     _nextProbe = Math.Max(_nextProbe, Now() + Ticks(_options.RestartDelay));
+                    _setsLost++;
                     _logger.LogWarning("Advertising shaper: an advertising set was lost");
                 }
 
@@ -318,6 +331,29 @@ namespace BrickController2.PlatformServices.BluetoothLE
                         break;
                     }
 
+                    _slots.Remove(slotState);
+                    removed.Add(slotState);
+                }
+
+                // fewer sets allowed than running (the maximum was lowered): take sets away from their streams, the ones whose
+                // dwell ended first; a stream that did not have its dwell yet is queued again
+                long now = Now();
+                foreach (SlotState slotState in _slots.Where(s => s.Owner != null && !s.Busy).OrderBy(s => s.DwellEnd).ToList())
+                {
+                    if (_slots.Count <= wanted)
+                    {
+                        break;
+                    }
+
+                    AdvertisingStream owner = slotState.Owner!;
+                    owner.Slot = null;
+                    owner.WithoutSlotSince = now;
+                    if (now < slotState.DwellEnd)
+                    {
+                        owner.SettledVersion = -1;
+                    }
+
+                    slotState.Owner = null;
                     _slots.Remove(slotState);
                     removed.Add(slotState);
                 }
@@ -342,6 +378,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             long version;
             byte[] data;
             ushort manufacturerId;
+            long changedAt;
             lock (_lock)
             {
                 long now = Now();
@@ -357,11 +394,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
                 stream = candidate;
                 stream.Assigning = true;
-                (version, data, manufacturerId) = (stream.Version, stream.Data, stream.ManufacturerId);
+                (version, data, manufacturerId, changedAt) = (stream.Version, stream.Data, stream.ManufacturerId, stream.ChangedAt);
                 _startInFlight = true;
             }
 
-            _ = StartSlotAsync(stream, version, data, manufacturerId);
+            _ = StartSlotAsync(stream, version, data, manufacturerId, changedAt);
         }
 
         /// <summary>
@@ -369,7 +406,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// (nothing to protect, the limit is not worth learning); a failed start with running sets is the discovery of the
         /// set limit and backs off.
         /// </summary>
-        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId)
+        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, long changedAt)
         {
             IAdvertisingSlot? slot = null;
             bool started = false;
@@ -395,6 +432,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 _logger.LogWarning(ex, "Advertising shaper: creating an advertising set failed");
             }
 
+            string? failure = started ? null : slot?.LastFailure ?? (slot == null ? "no set could be created" : "no start callback in time");
             if (!started && slot != null)
             {
                 // also stops a start callback that arrives late
@@ -418,7 +456,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 {
                     try
                     {
-                        AddStartedSlot(slot!, stream, version, data, manufacturerId);
+                        AddStartedSlot(slot!, stream, version, data, manufacturerId, changedAt);
                     }
                     catch (Exception ex)
                     {
@@ -430,6 +468,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 }
                 else
                 {
+                    _startFailures++;
+                    _lastStartFailure = failure;
+                    _lastStartFailureAt = _time.GetUtcNow();
                     OnStartFailed();
                 }
             }
@@ -441,9 +482,10 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// Books a started set and gives it to the stream it was started for (under the lock).
         /// </summary>
-        private void AddStartedSlot(IAdvertisingSlot slot, AdvertisingStream stream, long version, byte[] data, ushort manufacturerId)
+        private void AddStartedSlot(IAdvertisingSlot slot, AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, long changedAt)
         {
             SlotState slotState = new(slot);
+            _setsStarted++;
             slot.Lost += _ =>
             {
                 slotState.Lost = true;
@@ -463,7 +505,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             int wanted = Math.Min(_streams.Count, _options.MaxSets);
             _slots.Add(slotState);
             LogSetCount();
-            Publish(new Operation(slotState, stream, version, data, manufacturerId, OperationKind.Takeover | OperationKind.ResetDwell), true, Now());
+            Publish(new Operation(slotState, stream, version, data, manufacturerId, changedAt, OperationKind.Takeover | OperationKind.ResetDwell), true, Now());
             if (slotState.Owner != null)
             {
                 slotState.DwellEnd += Ticks(Dwell) * index / Math.Max(wanted, 1);
@@ -492,6 +534,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// </summary>
         private async Task DiscardSlotAsync(IAdvertisingSlot slot)
         {
+            lock (_lock)
+            {
+                _timeoutsOfRemovedSlots += slot.CallbackTimeouts;
+            }
+
             await TryAsync(async () =>
             {
                 await slot.StopAsync().ConfigureAwait(false);
@@ -559,13 +606,14 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// Takes the set away from its owner, which has to be queued again (its data is not on air any more).
         /// </summary>
-        private static void Detach(SlotState slotState)
+        private void Detach(SlotState slotState)
         {
             AdvertisingStream? owner = slotState.Owner;
             slotState.Owner = null;
             if (owner != null)
             {
                 owner.Slot = null;
+                owner.WithoutSlotSince = Now();
                 owner.HandedVersion = owner.SettledVersion = -1;
             }
         }
@@ -595,7 +643,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
                 foreach (AdvertisingStream stream in _streams.Where(s => s.Slot != null && !s.Slot.Busy && pinned.Contains(s) && s.HandedVersion != s.Version))
                 {
-                    operations.Add(new Operation(stream.Slot!, stream, stream.Version, stream.Data, stream.ManufacturerId, OperationKind.ResetDwell));
+                    operations.Add(new Operation(stream.Slot!, stream, stream.Version, stream.Data, stream.ManufacturerId, stream.ChangedAt, OperationKind.ResetDwell));
                 }
 
                 Queue<AdvertisingStream> queue = new(OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), pinned, now));
@@ -609,11 +657,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     if ((owner == null || now >= slotState.DwellEnd) && queue.Count > 0)
                     {
                         AdvertisingStream next = queue.Dequeue();
-                        operations.Add(new Operation(slotState, next, next.Version, next.Data, next.ManufacturerId, OperationKind.Takeover | OperationKind.ResetDwell));
+                        operations.Add(new Operation(slotState, next, next.Version, next.Data, next.ManufacturerId, next.ChangedAt, OperationKind.Takeover | OperationKind.ResetDwell));
                     }
                     else if (owner != null && owner.HandedVersion != owner.Version)
                     {
-                        operations.Add(new Operation(slotState, owner, owner.Version, owner.Data, owner.ManufacturerId, OperationKind.InPlace));
+                        operations.Add(new Operation(slotState, owner, owner.Version, owner.Data, owner.ManufacturerId, owner.ChangedAt, OperationKind.InPlace));
                     }
                 }
 
@@ -742,6 +790,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private async Task RunOperationAsync(Operation operation)
         {
             IAdvertisingSlot slot = operation.Slot.Slot;
+            bool kick = _options.UseKick;
             bool success = await TryAsync(
                 () => _options.UseKick
                     ? slot.KickAsync(operation.ManufacturerId, operation.Data)
@@ -760,6 +809,19 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 operation.Slot.Busy = false;
                 operation.Stream.Assigning = false;
+                if (!success)
+                {
+                    _updatesFailed++;
+                }
+                else if (kick)
+                {
+                    _kicksDone++;
+                }
+                else
+                {
+                    _updatesDone++;
+                }
+
                 Publish(operation, success, completedAt);
             }
 
@@ -793,6 +855,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 // the previous owner had its dwell on the set; its data stays valid and it queues for its next turn
                 slotState.Owner.Slot = null;
+                slotState.Owner.WithoutSlotSince = completedAt;
                 slotState.Owner = null;
             }
 
@@ -807,8 +870,10 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 // never leave a second set owned by the stream: the old set is freed and given away or stopped
                 stream.Slot.Owner = null;
+                stream.Slot = null;
             }
 
+            stream.RecordHandOver(operation, completedAt, _time);
             slotState.Owner = stream;
             stream.Slot = slotState;
             stream.HandedVersion = operation.Version;
@@ -914,6 +979,118 @@ namespace BrickController2.PlatformServices.BluetoothLE
             return next == long.MaxValue ? Timeout.InfiniteTimeSpan : _time.GetElapsedTime(now, Math.Max(now, next));
         }
 
+        // ------------------------------------------------------------------ diagnostics
+
+        /// <inheritdoc />
+        public AdvertisingShaperSnapshot GetSnapshot()
+        {
+            lock (_lock)
+            {
+                long now = Now();
+                HashSet<AdvertisingStream> pinned = SelectPinned(now);
+                bool multiplexing = _streams.Count > _slots.Count && _slots.Count > 0;
+                long timeouts = _timeoutsOfRemovedSlots + _slots.Sum(s => (long)s.Slot.CallbackTimeouts) - _timeoutBaseline;
+
+                List<AdvertisingStreamInfo> streams = _streams.Select((stream, index) => new AdvertisingStreamInfo(
+                    index,
+                    stream.ManufacturerId,
+                    Convert.ToHexString(stream.Data),
+                    stream.Slot == null ? null : _slots.IndexOf(stream.Slot),
+                    multiplexing && pinned.Contains(stream),
+                    stream.HandedCount,
+                    Milliseconds(stream.DelayMax),
+                    stream.HandedCount == 0 ? 0 : Milliseconds(stream.DelaySum) / stream.HandedCount,
+                    Milliseconds(stream.Slot == null ? Math.Max(stream.WithoutSlotMax, now - stream.WithoutSlotSince) : stream.WithoutSlotMax))).ToList();
+
+                return new AdvertisingShaperSnapshot(
+                    _streams.Count,
+                    _slots.Count,
+                    _limit == int.MaxValue ? null : _limit,
+                    _startInFlight,
+                    multiplexing ? "multiplexing" : "one set per stream",
+                    _overloaded,
+                    multiplexing ? pinned.Count : 0,
+                    new AdvertisingShaperSettings(
+                        _options.UseKick,
+                        _options.MaxSets,
+                        (int)_options.Dwell.TotalMilliseconds,
+                        (int)_options.KickDwell.TotalMilliseconds,
+                        (int)_options.RepeatBudget.TotalMilliseconds,
+                        (int)_options.OverdueAfter.TotalMilliseconds,
+                        (int)_options.HotWindow.TotalMilliseconds,
+                        (int)_options.StartTimeout.TotalMilliseconds),
+                    new AdvertisingShaperCounters(_setsStarted, _startFailures, _lastStartFailure, _lastStartFailureAt, _setsLost, _updatesDone, _updatesFailed, timeouts, _kicksDone),
+                    streams);
+            }
+        }
+
+        /// <inheritdoc />
+        public void Apply(AdvertisingShaperChange change)
+        {
+            lock (_lock)
+            {
+                if (change.UseKick is { } useKick)
+                {
+                    _options.UseKick = useKick;
+                }
+
+                if (change.DwellMs is { } dwell)
+                {
+                    _options.Dwell = TimeSpan.FromMilliseconds(dwell);
+                }
+
+                if (change.KickDwellMs is { } kickDwell)
+                {
+                    _options.KickDwell = TimeSpan.FromMilliseconds(kickDwell);
+                }
+
+                if (change.RepeatBudgetMs is { } budget)
+                {
+                    _options.RepeatBudget = TimeSpan.FromMilliseconds(budget);
+                }
+
+                if (change.MaxSets is { } maxSets)
+                {
+                    bool raised = maxSets > _options.MaxSets;
+                    _options.MaxSets = maxSets;
+                    if (raised)
+                    {
+                        // growth is allowed again: forget the limit and the back-off and probe at once
+                        _nextProbe = 0;
+                        _probeDelay = _options.InitialProbeDelay;
+                        _noSetDelay = _options.RestartDelay;
+                        SetLimit(int.MaxValue);
+                    }
+                }
+
+                if (change.ResetCounters)
+                {
+                    ResetCounters();
+                }
+            }
+
+            Wake();
+        }
+
+        /// <summary>
+        /// Sets all counters to zero (under the lock).
+        /// </summary>
+        private void ResetCounters()
+        {
+            _setsStarted = _startFailures = _setsLost = _updatesDone = _updatesFailed = _kicksDone = 0;
+            _lastStartFailure = null;
+            _lastStartFailureAt = null;
+            _timeoutsOfRemovedSlots = 0;
+            _timeoutBaseline = _slots.Sum(s => (long)s.Slot.CallbackTimeouts);
+            foreach (AdvertisingStream stream in _streams)
+            {
+                stream.HandedCount = stream.DelaySum = stream.DelayMax = stream.WithoutSlotMax = 0;
+                stream.WithoutSlotSince = Now();
+            }
+        }
+
+        private double Milliseconds(long timestampUnits) => _time.GetElapsedTime(0, timestampUnits).TotalMilliseconds;
+
         /// <summary>
         /// Checks the bookkeeping for the tests: a stream owns at most one set and owner and set agree.
         /// </summary>
@@ -996,7 +1173,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// One planned hand-over of data to a set (<paramref name="Version"/> is the version of the data at planning time).
         /// </summary>
-        private sealed record Operation(SlotState Slot, AdvertisingStream Stream, long Version, byte[] Data, ushort ManufacturerId, OperationKind Kind);
+        private sealed record Operation(SlotState Slot, AdvertisingStream Stream, long Version, byte[] Data, ushort ManufacturerId, long ChangedAt, OperationKind Kind);
 
         /// <summary>
         /// The advertiser of one device. Calls only change the state and wake the pump, they never wait for
@@ -1016,6 +1193,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
             public long HandedAt;           // time the current version was handed to a set
             public long LastAirStart;       // time the stream got on a set last
             public SlotState? Slot;
+            public long HandedCount;        // changed values that were handed to a set
+            public long DelaySum;           // sum of the delays between a change and its hand-over (timestamp units)
+            public long DelayMax;
+            public long WithoutSlotSince;   // time the stream lost its set (or was started)
+            public long WithoutSlotMax;     // longest time without a set
             public bool Assigning;          // a takeover or start for this stream is in flight (it is not queued again)
             public bool Registered;         // started and not yet released
             public bool Stopping;
@@ -1049,6 +1231,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     {
                         Registered = true;
                         LastAirStart = shaper.Now();
+                        WithoutSlotSince = LastAirStart;
                         shaper._streams.Add(this);
                     }
 
@@ -1113,6 +1296,25 @@ namespace BrickController2.PlatformServices.BluetoothLE
                         shaper.Unregister(this);
                         shaper.Wake();
                     }
+                }
+            }
+
+            /// <summary>
+            /// Updates the diagnostics of the stream when data was handed to a set (under the lock of the shaper).
+            /// </summary>
+            public void RecordHandOver(Operation operation, long completedAt, TimeProvider time)
+            {
+                if (operation.Version != HandedVersion)
+                {
+                    long delay = Math.Max(completedAt - operation.ChangedAt, 0);
+                    HandedCount++;
+                    DelaySum += delay;
+                    DelayMax = Math.Max(DelayMax, delay);
+                }
+
+                if (Slot == null)
+                {
+                    WithoutSlotMax = Math.Max(WithoutSlotMax, completedAt - WithoutSlotSince);
                 }
             }
 

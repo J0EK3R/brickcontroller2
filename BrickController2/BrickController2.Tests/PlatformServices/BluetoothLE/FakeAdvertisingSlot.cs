@@ -40,6 +40,9 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// <summary>raised after every recorded operation (used by the tests that run the real pump)</summary>
     public event Action? Changed;
 
+    /// <inheritdoc />
+    public string? LastFailure { get; set; }
+
     /// <summary>true after Dispose</summary>
     public bool Disposed { get; private set; }
 

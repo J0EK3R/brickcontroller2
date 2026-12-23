@@ -14,7 +14,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// One advertising interval (100 ms) + random delay (10 ms) + margin (10 ms), so at least one advertising
         /// event surely happens while the telegram is on the set.
         /// </summary>
-        public TimeSpan Dwell { get; init; } = TimeSpan.FromMilliseconds(120);
+        public TimeSpan Dwell { get; set; } = TimeSpan.FromMilliseconds(120);
 
         /// <summary>
         /// Switch the advertising of a set off and on again when its data is replaced ("kick", see
@@ -22,19 +22,19 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <see cref="KickDwell"/> is enough. It costs three controller commands per replacement and is not proven on
         /// every phone, therefore it is off by default.
         /// </summary>
-        public bool UseKick { get; init; }
+        public bool UseKick { get; set; }
 
         /// <summary>
         /// The <see cref="Dwell"/> used instead when <see cref="UseKick"/> is on: no wait for the next advertising event,
         /// only the time for the commands plus the first event.
         /// </summary>
-        public TimeSpan KickDwell { get; init; } = TimeSpan.FromMilliseconds(50);
+        public TimeSpan KickDwell { get; set; } = TimeSpan.FromMilliseconds(50);
 
         /// <summary>
         /// Time within which every stream should get a set at least once while multiplexing (about four chances
         /// inside the 2 s receiver timeout). Decides how many streams may be pinned to a set, see <see cref="HotWindow"/>.
         /// </summary>
-        public TimeSpan RepeatBudget { get; init; } = TimeSpan.FromMilliseconds(500);
+        public TimeSpan RepeatBudget { get; set; } = TimeSpan.FromMilliseconds(500);
 
         /// <summary>
         /// A stream that was not on air for this long goes first in the queue. Half of the receiver timeout, clearly
@@ -51,7 +51,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// Upper limit for the number of sets the shaper tries to start (the real limit is found at runtime).
         /// </summary>
-        public int MaxSets { get; init; } = 8;
+        public int MaxSets { get; set; } = 8;
 
         /// <summary>
         /// Delay before the first attempt to start another set after a start failed while other sets run (set limit reached).

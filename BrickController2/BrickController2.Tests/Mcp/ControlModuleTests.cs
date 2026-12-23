@@ -106,7 +106,7 @@ public class ControlModuleTests
         var names = container.Resolve<McpToolRegistry>().Tools.Select(t => t.Name).ToArray();
 
         names.Should().Equal(
-            "advertise_raw", "app_info", "calibrate_output", "clear_trace", "connect_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace", "get_ui_state",
+            "advertise_raw", "advertising_shaper", "app_info", "calibrate_output", "clear_trace", "connect_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace", "get_ui_state",
             "list_devices", "navigate", "send_raw", "set_device_settings", "set_output", "stop_all");
     }
 

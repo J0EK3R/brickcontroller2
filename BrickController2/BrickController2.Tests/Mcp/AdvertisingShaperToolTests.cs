@@ -1,0 +1,108 @@
+// Tests of the MCP tool advertising_shaper (read, change, refusal without allow control, not supported).
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Tools;
+using BrickController2.PlatformServices.BluetoothLE;
+using FluentAssertions;
+using Moq;
+using Xunit;
+
+namespace BrickController2.Tests.Mcp;
+
+/// <summary>
+/// The tool on a mocked shaper: nothing of the scheduling is tested here, only the tool contract.
+/// </summary>
+public class AdvertisingShaperToolTests
+{
+    private static AdvertisingShaperSnapshot Snapshot() => new(
+        Streams: 2,
+        Sets: 1,
+        SetLimit: null,
+        StartInFlight: false,
+        Mode: "multiplexing",
+        Overloaded: false,
+        PinnedStreams: 0,
+        new AdvertisingShaperSettings(false, 8, 120, 50, 500, 1000, 1000, 1000),
+        new AdvertisingShaperCounters(3, 1, "starting: Failed", null, 0, 10, 1, 2, 0),
+        [new AdvertisingStreamInfo(0, 2000, "AABB", 0, false, 4, 120.34, 60.0, 0)]);
+
+    private static (AdvertisingShaperTool Tool, Mock<IAdvertisingShaperDiagnostics> Shaper, ControlHarness Harness) Create(bool control = true)
+    {
+        var harness = new ControlHarness(control);
+        var shaper = new Mock<IAdvertisingShaperDiagnostics>();
+        shaper.Setup(s => s.GetSnapshot()).Returns(Snapshot());
+        return (new AdvertisingShaperTool(harness.Gate, shaper.Object), shaper, harness);
+    }
+
+    [Fact]
+    public async Task ReadWithoutArguments_ReturnsStateAndCountersAndNeverNeedsControl()
+    {
+        var (tool, shaper, harness) = Create(control: false);
+        using (harness)
+        {
+            var json = await ControlHarness.Run(tool, "{}");
+
+            json["supported"]!.GetValue<bool>().Should().BeTrue();
+            json["mode"]!.GetValue<string>().Should().Be("multiplexing");
+            json["setLimit"].Should().BeNull();
+            json["counters"]!["updatesDone"]!.GetValue<long>().Should().Be(10);
+            json["streamList"]!.AsArray().Should().ContainSingle().Which!["lastBytes"]!.GetValue<string>().Should().Be("AABB");
+            shaper.Verify(s => s.Apply(It.IsAny<AdvertisingShaperChange>()), Times.Never);
+        }
+    }
+
+    [Fact]
+    public async Task Change_IsAppliedWithTheValidatedValues()
+    {
+        var (tool, shaper, harness) = Create();
+        using (harness)
+        {
+            await ControlHarness.Run(tool, """{"maxSets":2,"useKick":true,"dwellMs":150,"resetCounters":true}""");
+
+            var expected = new AdvertisingShaperChange(UseKick: true, MaxSets: 2, DwellMs: 150, ResetCounters: true);
+            shaper.Verify(s => s.Apply(expected), Times.Once);
+        }
+    }
+
+    [Fact]
+    public async Task Change_WithoutAllowControl_IsRefusedAndNothingIsApplied()
+    {
+        var (tool, shaper, harness) = Create(control: false);
+        using (harness)
+        {
+            (await ControlHarness.Fail(tool, """{"maxSets":2}""")).Should().StartWith("control_disabled");
+
+            shaper.Verify(s => s.Apply(It.IsAny<AdvertisingShaperChange>()), Times.Never);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"maxSets":0}""")]
+    [InlineData("""{"maxSets":9}""")]
+    [InlineData("""{"dwellMs":5}""")]
+    [InlineData("""{"useKick":"yes"}""")]
+    [InlineData("""{"unknown":1}""")]
+    public async Task InvalidArguments_AreRejectedBeforeAnythingIsApplied(string json)
+    {
+        var (tool, shaper, harness) = Create();
+        using (harness)
+        {
+            await ControlHarness.Fail(tool, json);
+
+            shaper.Verify(s => s.Apply(It.IsAny<AdvertisingShaperChange>()), Times.Never);
+        }
+    }
+
+    [Fact]
+    public async Task PlatformWithoutShaper_AnswersNotSupported()
+    {
+        using var harness = new ControlHarness();
+        var tool = new AdvertisingShaperTool(harness.Gate);
+
+        var json = await ControlHarness.Run(tool, """{"maxSets":2}""");
+
+        json["supported"]!.GetValue<bool>().Should().BeFalse();
+        json["message"]!.GetValue<string>().Should().Contain("Not supported");
+    }
+}
