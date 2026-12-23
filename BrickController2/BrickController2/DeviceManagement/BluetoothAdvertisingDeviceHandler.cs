@@ -50,16 +50,19 @@ namespace BrickController2.DeviceManagement
         private static readonly TimeSpan DefaultMinUpdateInterval = TimeSpan.FromMilliseconds(100);
 
         /// <summary>
-        /// Time the last telegram is kept on air after the flush on stop. An advertising event comes only every
-        /// 100 ms plus up to 10 ms random delay, so a little more than that gives the telegram a realistic chance
-        /// to be sent at least once before the advertising sets are stopped.
+        /// Time the last telegram is kept on air after the flush on stop. A set sends an advertising event only every
+        /// 100 - 150 ms (about 136 ms measured on a phone, single gaps up to 400 ms), so the time has to cover
+        /// at least two to three events to give the telegram a good chance to be sent before the advertising is stopped.
         /// </summary>
-        private static readonly TimeSpan FlushHoldTimeSpan = TimeSpan.FromMilliseconds(120);
+        private static readonly TimeSpan FlushHoldTimeSpan = TimeSpan.FromMilliseconds(350);
 
         /// <summary>
-        /// Upper limit for the whole flush on stop (update call and hold). Stopping never takes longer because of it.
+        /// Upper limit for the whole flush on stop (update call, wait for a free advertising set and hold). It has to be
+        /// clearly longer than <see cref="FlushHoldTimeSpan"/>: when the advertising sets are shared between devices the
+        /// telegram first waits for its turn on a set (a few dwell times of about 120 ms) and then stays there for the hold.
+        /// Stopping never takes longer because of it; the advertiser then still gets its own, bounded stop.
         /// </summary>
-        private static readonly TimeSpan FlushTimeout = TimeSpan.FromMilliseconds(500);
+        private static readonly TimeSpan FlushTimeout = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>
         /// timespan after TryGetTelegram is called from output loop to refresh data
@@ -107,6 +110,13 @@ namespace BrickController2.DeviceManagement
         /// The telegram that was handed to the advertiser last, used to find out whether a change is still pending on stop
         /// </summary>
         private volatile byte[]? _lastSentData;
+
+        /// <summary>
+        /// <see cref="Stopwatch.GetTimestamp"/> of the moment <see cref="_lastSentData"/> was handed to the advertiser as a
+        /// changed telegram (a repeated, identical telegram does not move it). Only used for advertisers that cannot tell
+        /// on their own how long the telegram has been on air.
+        /// </summary>
+        private long _lastChangeTimestamp;
 
         /// <summary>
         /// BluetoothLEAdvertiserDevice created in ConnectAsync
@@ -319,7 +329,7 @@ namespace BrickController2.DeviceManagement
                        _tryGetTelegram(true, out byte[] currentData))
                     {
                         await _bleAdvertiserDevice.StartAdvertiseAsync(AdvertisingInterval, TxPowerLevel, _manufacturerId, currentData);
-                        _lastSentData = currentData;
+                        RememberSentData(currentData);
 
                         _waitForNewData = new(false);
                         startupCompletionSource.TrySetResult(true);
@@ -404,22 +414,64 @@ namespace BrickController2.DeviceManagement
         }
 
         /// <summary>
-        /// Updates the advertiser with the current telegram if it differs from the last sent one, then waits
-        /// <see cref="FlushHoldTimeSpan"/> so the telegram can be on air before the advertising is stopped.
+        /// Brings the current telegram on its way (if it differs from the last sent one) and then waits until it has been
+        /// on air for <see cref="FlushHoldTimeSpan"/>, so it can be sent before the advertising is stopped.
+        /// The wait is needed even when the output loop already sent the telegram (usual on disconnect: the loop sends the
+        /// neutral telegram just before it is cancelled), so only the update is skipped when nothing is pending.
         /// </summary>
         private async Task FlushCoreAsync(IBluetoothLEAdvertiserDevice advertiserDevice)
         {
             // the connect telegram is not wanted when the device is going away: ask for the normal (neutral) telegram
-            if (!_tryGetTelegram(false, out byte[] currentData) ||
-                (_lastSentData?.AsSpan().SequenceEqual(currentData) ?? false))
+            if (!_tryGetTelegram(false, out byte[] currentData))
             {
-                return; // nothing pending
+                return;
             }
 
-            await advertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData).ConfigureAwait(false);
-            _lastSentData = currentData;
+            // a pending change (also the switch from the connect telegram to the normal one) is sent first
+            if (!(_lastSentData?.AsSpan().SequenceEqual(currentData) ?? false))
+            {
+                await advertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData).ConfigureAwait(false);
+                RememberSentData(currentData);
+            }
 
-            await Task.Delay(FlushHoldTimeSpan).ConfigureAwait(false);
+            TimeSpan hold = GetRemainingHold(advertiserDevice);
+            if (hold > TimeSpan.Zero)
+            {
+                // the advertiser knows when the telegram is really on air (it may have to wait for a shared advertising set first)
+                await advertiserDevice.KeepOnAirAsync(hold).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Stores the telegram handed to the advertiser and, if it is a change, the time of the handover.
+        /// </summary>
+        private void RememberSentData(byte[] data)
+        {
+            if (!(_lastSentData?.AsSpan().SequenceEqual(data) ?? false))
+            {
+                Volatile.Write(ref _lastChangeTimestamp, Stopwatch.GetTimestamp());
+            }
+
+            _lastSentData = data;
+        }
+
+        /// <summary>
+        /// Time the last telegram still has to stay on air before the advertising may be stopped.
+        /// An advertiser that tracks the real time on air (<see cref="IBluetoothLEAdvertiserDevice.TracksTimeOnAir"/>)
+        /// always gets the full hold and completes it at once if the telegram has been on air long enough; the time since
+        /// the handover is no proof there, because the telegram may have waited for a shared advertising set.
+        /// For all others the handover is the moment the telegram goes on air, so the time already passed is deducted
+        /// and a telegram sent minutes ago does not delay the disconnect.
+        /// </summary>
+        private TimeSpan GetRemainingHold(IBluetoothLEAdvertiserDevice advertiserDevice)
+        {
+            if (advertiserDevice.TracksTimeOnAir)
+            {
+                return FlushHoldTimeSpan;
+            }
+
+            TimeSpan sinceChange = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastChangeTimestamp));
+            return FlushHoldTimeSpan - sinceChange;
         }
 
         /// <summary>
@@ -453,7 +505,7 @@ namespace BrickController2.DeviceManagement
                     _tryGetTelegram(inConnectMode, out byte[] currentData))
                 {
                     await _bleAdvertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData);
-                    _lastSentData = currentData;
+                    RememberSentData(currentData);
                     inConnectModePrevious = inConnectMode;
                 }
 
