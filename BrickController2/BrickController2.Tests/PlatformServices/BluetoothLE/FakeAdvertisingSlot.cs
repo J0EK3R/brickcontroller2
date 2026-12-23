@@ -17,10 +17,17 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     public record Call(string Operation, byte[]? Data);
 
     /// <summary>all operations in order</summary>
-    public List<Call> Calls { get; } = new();
+    public SynchronizedList<Call> Calls { get; } = new();
 
     /// <summary>the payload the set currently advertises, null if no set is running</summary>
-    public byte[]? OnAir { get; private set; }
+    public byte[]? OnAir
+    {
+        get => _onAir;
+        private set => _onAir = value;
+    }
+
+    // written by the pool threads that run the operations, read by the test thread
+    private volatile byte[]? _onAir;
 
     /// <summary>result of the next start (false = start fails)</summary>
     public bool StartSucceeds { get; set; } = true;
