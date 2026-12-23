@@ -37,9 +37,10 @@ namespace BrickController2.PlatformServices.BluetoothLE
         public TimeSpan HotWindow { get; init; } = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>
-        /// Upper limit for the number of sets the shaper tries to start (the real limit is found at runtime).
+        /// Upper limit for the number of sets the shaper tries to start. It is only a cap: the real limit of the phone
+        /// (16 sets and more were measured) is found at runtime from a failed start, so the value can be generous.
         /// </summary>
-        public int MaxSets { get; init; } = 8;
+        public int MaxSets { get; init; } = 32;
 
         /// <summary>
         /// Delay before the first attempt to start another set after a start failed while other sets run (set limit reached).

@@ -1026,6 +1026,56 @@ public class AdvertisingShaperTests
         }
     }
 
+    // ------------------------------------------------------------------ set limit
+
+    [Fact]
+    public async Task DefaultLimitOfSetsIsHighEnoughForManyStreams()
+    {
+        new AdvertisingShaperOptions().MaxSets.Should().Be(32);
+
+        // 16 streams and a platform without a limit: every stream gets a set of its own, nobody multiplexes
+        using Harness h = new();
+        for (byte id = 1; id <= 16; id++)
+        {
+            await h.StartStreamAsync(id, 1);
+        }
+
+        await h.RunAsync(3000);
+
+        h.Active.Should().HaveCount(16);
+        h.OnAir.Should().Equal(Enumerable.Range(1, 16).Select(i => (byte)i));
+        h.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task StreamsBeyondTheMaximumShareTheSetsOfTheMaximum()
+    {
+        AdvertisingShaperOptions options = new() { MaxSets = 4 };
+        (Harness h, _) = await MultiplexAsync(streams: 9, sets: int.MaxValue, options);
+        using (h)
+        {
+            await h.RunAsync(5000);
+
+            h.Active.Should().HaveCount(4, "the configured maximum is never exceeded");
+        }
+    }
+
+    [Fact]
+    public async Task WithLimitFiveAndSixteenStreamsEveryStreamStaysWithinTheOverdueBound()
+    {
+        (Harness h, _) = await MultiplexAsync(streams: 16, sets: 5);
+        using (h)
+        {
+            await h.RunAsync(20000);
+
+            // 16 streams on 5 sets: one cycle is ceil(16 / 5) * 120 ms
+            for (byte id = 1; id <= 16; id++)
+            {
+                h.MaxGap(id, 2000, 20000).Should().BeLessThan(1000, $"stream {id}");
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ randomised invariants
 
     [Theory]
