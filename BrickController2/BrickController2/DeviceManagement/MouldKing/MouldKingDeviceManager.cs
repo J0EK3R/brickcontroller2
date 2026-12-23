@@ -54,7 +54,7 @@ public class MouldKingDeviceManager : BluetoothDeviceManagerBase,
             // MouldKing MKH4.0 / MKH6.0
             // (the name is required: see the doc comment, the UUID alone does not identify the hub type)
             { } when serviceGuid == MKControlPlusBase.MOULD_KING_HUB_SCAN_SERVICE_UUID && !string.IsNullOrEmpty(template.DeviceName)
-                => template with { DeviceType = IsMKH6Name(Encoding.UTF8.GetBytes(template.DeviceName)) ? DeviceType.MKH6 : DeviceType.MKH4 },
+                => CreateHubDevice(template, IsMKH6Name(Encoding.UTF8.GetBytes(template.DeviceName)) ? DeviceType.MKH6 : DeviceType.MKH4),
 
             _ => default
         };
@@ -77,19 +77,34 @@ public class MouldKingDeviceManager : BluetoothDeviceManagerBase,
         {
             if (IsMKH4Name(localName))
             {
-                device = template with { DeviceType = DeviceType.MKH4 };
+                device = CreateHubDevice(template, DeviceType.MKH4);
                 return true;
             }
 
             if (IsMKH6Name(localName))
             {
-                device = template with { DeviceType = DeviceType.MKH6 };
+                device = CreateHubDevice(template, DeviceType.MKH6);
                 return true;
             }
         }
 
         device = default;
         return false;
+    }
+
+    /// <summary>
+    /// Builds the found device of an MKH4.0 / MKH6.0 module: the device type is set and the name shown in the app gets
+    /// the type in front of the advertised name (for example "MKH6.0 - YX-0227X6"). Only the stored name changes, the
+    /// detection and the connection use the address, never the stored name. Devices that were stored earlier keep their
+    /// name, because a rescan does not touch an already known device (same type and address).
+    /// </summary>
+    /// <param name="template">Device template filled from the scan result; it must carry the advertised name.</param>
+    /// <param name="deviceType">Detected type, <see cref="DeviceType.MKH4"/> or <see cref="DeviceType.MKH6"/>.</param>
+    /// <returns>The found device with type and display name.</returns>
+    private static FoundDevice CreateHubDevice(FoundDevice template, DeviceType deviceType)
+    {
+        var typeLabel = deviceType == DeviceType.MKH6 ? "MKH6.0" : "MKH4.0";
+        return template with { DeviceType = deviceType, DeviceName = $"{typeLabel} - {template.DeviceName}" };
     }
 
     /// <summary>
