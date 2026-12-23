@@ -42,6 +42,8 @@ public sealed class McpControlModule : Module
         builder.RegisterType<RawSender>().AsSelf().SingleInstance();
         builder.RegisterType<RawAdvertiser>().AsSelf().SingleInstance();
         builder.RegisterType<CalibrationGuard>().AsSelf().SingleInstance();
+        builder.RegisterType<DeviceStateGuard>().AsSelf().SingleInstance();
+        builder.RegisterType<DeviceManagementGate>().AsSelf().SingleInstance();
         builder.RegisterType<ControlGate>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceManagerRawProfileLookup>().As<IRawProfileLookup>().SingleInstance();
         builder.RegisterType<MauiUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
@@ -70,6 +72,9 @@ public sealed class McpControlModule : Module
         builder.RegisterType<CalibrateOutputTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<GetUiStateTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<NavigateTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ScanDevicesTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<RenameDeviceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<DeleteDeviceTool>().As<IMcpTool>().SingleInstance();
 
         builder.RegisterDecorator<ControlAppInfoToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(AppInfoTool));
         builder.RegisterDecorator<ControlStopAllToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(StopAllTool));
