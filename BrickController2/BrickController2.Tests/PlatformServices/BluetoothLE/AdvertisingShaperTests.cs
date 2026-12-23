@@ -1584,4 +1584,29 @@ public class AdvertisingShaperTests
         info.LongestDelayMs.Should().Be(0);
         info.AverageDelayMs.Should().Be(0);
     }
+
+    [Fact]
+    public async Task TimingsRecordTheSynchronousPartOfSlotCallsAndAreReset()
+    {
+        using Harness h = new(offloadSlotCalls: true);
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await h.WaitUntilIdleAsync();
+        FakeAdvertisingSlot slot = h.Slots.Single();
+        using ManualResetEventSlim stuck = new(false);
+        slot.SyncBlock = stuck;
+        await Update(a, 1, 9);
+        _ = Task.Run(() => h.SettleAsync());
+        await Task.Delay(150);
+        stuck.Set();
+        await h.WaitUntilIdleAsync();
+
+        AdvertisingShaperTimings timings = h.Shaper.GetSnapshot().Timings;
+        timings.SyncUpdate.MaxMs.Should().BeGreaterThan(100, "the update call blocked for about 150 ms");
+        timings.SyncUpdate.At.Should().NotBeNull();
+        timings.SyncStart.Count.Should().BeGreaterThan(0);
+        timings.Round.Count.Should().BeGreaterThan(0);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
+        h.Shaper.GetSnapshot().Timings.SyncUpdate.Should().Be(new AdvertisingTimingMax(0, 0, null));
+    }
 }

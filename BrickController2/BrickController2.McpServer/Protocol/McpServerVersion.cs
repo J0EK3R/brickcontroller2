@@ -11,5 +11,5 @@ public static class McpServerVersion
     /// <summary>
     /// Semantic version: MAJOR = breaking tool change, MINOR = new tool/argument/result field, PATCH = behaviour fix.
     /// </summary>
-    public const string Current = "2.1.0";
+    public const string Current = "2.2.0";
 }

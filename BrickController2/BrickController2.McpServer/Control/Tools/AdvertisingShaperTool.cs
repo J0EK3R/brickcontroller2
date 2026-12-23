@@ -36,7 +36,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
     /// <inheritdoc />
     public string Description =>
         "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
-        + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set. "
+        + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC; reset by resetCounters). "
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
         + "dwellMs, repeatBudgetMs, resetCounters.";
 
@@ -126,9 +126,29 @@ public sealed class AdvertisingShaperTool : IMcpTool
                 ["updatesFailed"] = s.Counters.UpdatesFailed,
                 ["updateCallbackTimeouts"] = s.Counters.UpdateCallbackTimeouts,
             },
+            ["timings"] = DescribeTimings(s.Timings),
             ["streamList"] = streams,
         };
     }
+
+    // The longest values with the time they happened: where does a delay of the scheduling come from?
+    private static JsonObject DescribeTimings(AdvertisingShaperTimings t) => new()
+    {
+        ["syncUpdateMs"] = Max(t.SyncUpdate),
+        ["syncStartMs"] = Max(t.SyncStart),
+        ["syncStopMs"] = Max(t.SyncStop),
+        ["roundMs"] = Max(t.Round),
+        ["timerLatenessMs"] = Max(t.TimerLateness),
+        ["heartbeatLatenessMs"] = Max(t.HeartbeatLateness),
+        ["gc"] = new JsonObject { ["gen0"] = t.GcGen0, ["gen1"] = t.GcGen1, ["gen2"] = t.GcGen2, ["pauseMs"] = Round(t.GcPauseMs) },
+    };
+
+    private static JsonObject Max(AdvertisingTimingMax m) => new()
+    {
+        ["count"] = m.Count,
+        ["maxMs"] = Round(m.MaxMs),
+        ["at"] = m.At is { } at ? ToolJson.Timestamp(at) : null,
+    };
 
     private static double Round(double value) => System.Math.Round(value, 1);
 }

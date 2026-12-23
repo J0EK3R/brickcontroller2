@@ -48,6 +48,39 @@ namespace BrickController2.PlatformServices.BluetoothLE
         long UpdateCallbackTimeouts);
 
     /// <summary>
+    /// Longest value of one timing measurement since the start of the app or the last reset.
+    /// </summary>
+    /// <param name="Count">number of measurements</param>
+    /// <param name="MaxMs">longest duration (or lateness) in milliseconds</param>
+    /// <param name="At">time of the longest value, null if nothing was measured</param>
+    public sealed record AdvertisingTimingMax(long Count, double MaxMs, DateTimeOffset? At);
+
+    /// <summary>
+    /// Timing diagnostics: where can a delay of the scheduling come from?
+    /// </summary>
+    /// <param name="SyncUpdate">duration of the synchronous part of a set update call (before it returns its task)</param>
+    /// <param name="SyncStart">same for a set start</param>
+    /// <param name="SyncStop">same for a set stop</param>
+    /// <param name="Round">duration of one scheduling round</param>
+    /// <param name="TimerLateness">time the scheduler timer fired later than requested</param>
+    /// <param name="HeartbeatLateness">time a small periodic task (every 100 ms) ran later than requested: thread-pool and timer delay of the process</param>
+    /// <param name="GcGen0">garbage collections of generation 0 since the reset</param>
+    /// <param name="GcGen1">generation 1</param>
+    /// <param name="GcGen2">generation 2</param>
+    /// <param name="GcPauseMs">total pause of the garbage collections since the reset in milliseconds</param>
+    public sealed record AdvertisingShaperTimings(
+        AdvertisingTimingMax SyncUpdate,
+        AdvertisingTimingMax SyncStart,
+        AdvertisingTimingMax SyncStop,
+        AdvertisingTimingMax Round,
+        AdvertisingTimingMax TimerLateness,
+        AdvertisingTimingMax HeartbeatLateness,
+        int GcGen0,
+        int GcGen1,
+        int GcGen2,
+        double GcPauseMs);
+
+    /// <summary>
     /// State of one stream (one advertising device handler).
     /// </summary>
     /// <param name="Index">position in the list of started streams</param>
@@ -74,5 +107,6 @@ namespace BrickController2.PlatformServices.BluetoothLE
         int PinnedStreams,
         AdvertisingShaperSettings Settings,
         AdvertisingShaperCounters Counters,
+        AdvertisingShaperTimings Timings,
         IReadOnlyList<AdvertisingStreamInfo> StreamInfos);
 }

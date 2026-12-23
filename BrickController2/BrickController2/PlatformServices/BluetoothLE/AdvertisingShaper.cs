@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -93,6 +94,10 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private long _updatesDone;
         private long _updatesFailed;
         private long _timeoutsOfRemovedSlots;       // callback timeouts of sets that do not exist any more
+        private readonly MaxTimer _syncUpdate = new(), _syncStart = new(), _syncStop = new(), _round = new(), _timerLateness = new(), _heartbeatLateness = new();
+        private bool _heartbeatRunning;             // the heartbeat task runs (one at most)
+        private int _gcBase0, _gcBase1, _gcBase2;   // garbage collection counts at the last counter reset
+        private TimeSpan _gcPauseBase;              // total garbage collection pause at the last counter reset
         private long _timeoutBaseline;              // value of the timeout total at the last counter reset
 
         /// <summary>
@@ -114,6 +119,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             _time = timeProvider ?? TimeProvider.System;
             _runPump = runPump;
             _offloadSlotCalls = offloadSlotCalls;
+            (_gcBase0, _gcBase1, _gcBase2, _gcPauseBase) = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
             _probeDelay = options.InitialProbeDelay;
             _noSetDelay = options.RestartDelay;
         }
@@ -172,6 +178,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         public async Task<TimeSpan> TickAsync()
         {
             await _tickGate.WaitAsync().ConfigureAwait(false);
+            long roundStart = Stopwatch.GetTimestamp();
             try
             {
                 RemoveLostAndSurplusSlots();
@@ -198,6 +205,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
             finally
             {
+                RecordTiming(_round, roundStart);
                 _tickGate.Release();
             }
         }
@@ -230,6 +238,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
 
             _pumpRunning = true;
+            if (!_heartbeatRunning)
+            {
+                _heartbeatRunning = true;
+                _ = Task.Run(() => HeartbeatAsync(_pumpCancellation.Token));
+            }
+
             Task previous = _pumpTask;
             CancellationToken token = _pumpCancellation.Token;
             _pumpTask = Task.Run(() => PumpAsync(previous, token));
@@ -267,7 +281,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
                 try
                 {
-                    await _wake.WaitAsync(delay, token).ConfigureAwait(false);
+                    long waitStart = Stopwatch.GetTimestamp();
+                    bool woken = await _wake.WaitAsync(delay, token).ConfigureAwait(false);
+                    if (!woken && delay != Timeout.InfiniteTimeSpan)
+                    {
+                        // the timer ran out: how much later than requested?
+                        RecordValue(_timerLateness, Math.Max(Stopwatch.GetElapsedTime(waitStart).TotalMilliseconds - delay.TotalMilliseconds, 0));
+                    }
                 }
                 catch (OperationCanceledException)
                 {
@@ -278,6 +298,43 @@ namespace BrickController2.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 _pumpRunning = false;
+            }
+        }
+
+        /// <summary>
+        /// Diagnostics: a small periodic task whose lateness shows how long the timer and the thread pool of the process
+        /// delay a continuation. Runs as long as the pump runs.
+        /// </summary>
+        private async Task HeartbeatAsync(CancellationToken token)
+        {
+            const int PeriodMs = 100;
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    await Task.Delay(PeriodMs, token).ConfigureAwait(false);
+                    RecordValue(_heartbeatLateness, Math.Max(Stopwatch.GetElapsedTime(start).TotalMilliseconds - PeriodMs, 0));
+
+                    lock (_lock)
+                    {
+                        if (!_pumpRunning)
+                        {
+                            return;
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // the shaper is disposed
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    _heartbeatRunning = false;
+                }
             }
         }
 
@@ -626,6 +683,38 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
+        /// Calls a slot operation and measures how long its synchronous part takes (until it returns its task).
+        /// </summary>
+        private Task<bool> Timed(Func<Task<bool>> operation, string name)
+        {
+            long start = Stopwatch.GetTimestamp();
+            try
+            {
+                return operation();
+            }
+            finally
+            {
+                RecordTiming(name switch { "update" => _syncUpdate, "start" => _syncStart, _ => _syncStop }, start);
+            }
+        }
+
+        /// <summary>
+        /// Records the time since <paramref name="start"/> (a Stopwatch timestamp) in a maximum timer.
+        /// </summary>
+        private void RecordTiming(MaxTimer timer, long start) => RecordValue(timer, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+        /// <summary>
+        /// Records a value in a maximum timer.
+        /// </summary>
+        private void RecordValue(MaxTimer timer, double milliseconds)
+        {
+            lock (_lock)
+            {
+                timer.Record(milliseconds, _time.GetUtcNow());
+            }
+        }
+
+        /// <summary>
         /// Runs a slot operation with a timeout and turns every failure into false.
         /// </summary>
         private async Task<bool> TryAsync(Func<Task<bool>> operation, string name, TimeSpan? timeout = null)
@@ -633,7 +722,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             try
             {
                 // the synchronous part of the call runs on a pool thread, so a blocking call holds up nothing but its own set
-                Task<bool> call = _offloadSlotCalls ? Task.Run(operation) : operation();
+                Task<bool> call = _offloadSlotCalls ? Task.Run(() => Timed(operation, name)) : Timed(operation, name);
                 return await call.WaitAsync(timeout ?? _options.SlotOperationTimeout, _time).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -1102,6 +1191,10 @@ namespace BrickController2.PlatformServices.BluetoothLE
                         (int)_options.HotWindow.TotalMilliseconds,
                         (int)_options.StartTimeout.TotalMilliseconds),
                     new AdvertisingShaperCounters(_setsStarted, _startFailures, _lastStartFailure, _lastStartFailureAt, _setsLost, _updatesDone, _updatesFailed, timeouts),
+                    new AdvertisingShaperTimings(
+                        _syncUpdate.ToRecord(), _syncStart.ToRecord(), _syncStop.ToRecord(), _round.ToRecord(), _timerLateness.ToRecord(), _heartbeatLateness.ToRecord(),
+                        GC.CollectionCount(0) - _gcBase0, GC.CollectionCount(1) - _gcBase1, GC.CollectionCount(2) - _gcBase2,
+                        (GC.GetTotalPauseDuration() - _gcPauseBase).TotalMilliseconds),
                     streams);
             }
         }
@@ -1154,6 +1247,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
             _lastStartFailureAt = null;
             _timeoutsOfRemovedSlots = 0;
             _timeoutBaseline = _slots.Sum(s => (long)s.Slot.CallbackTimeouts);
+            foreach (MaxTimer timer in new[] { _syncUpdate, _syncStart, _syncStop, _round, _timerLateness, _heartbeatLateness })
+            {
+                timer.Reset();
+            }
+
+            (_gcBase0, _gcBase1, _gcBase2, _gcPauseBase) = (GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), GC.GetTotalPauseDuration());
             foreach (AdvertisingStream stream in _streams)
             {
                 stream.HandedCount = stream.DelaySum = stream.DelayMax = stream.WithoutSlotMax = 0;
@@ -1230,6 +1329,32 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // ------------------------------------------------------------------ state classes
+
+        /// <summary>
+        /// Remembers the longest of many measured values and when it happened (under the lock of the shaper).
+        /// </summary>
+        private sealed class MaxTimer
+        {
+            private long _count;
+            private double _maxMs;
+            private DateTimeOffset? _at;
+
+            /// <summary>Takes a value.</summary>
+            public void Record(double milliseconds, DateTimeOffset at)
+            {
+                _count++;
+                if (milliseconds > _maxMs)
+                {
+                    (_maxMs, _at) = (milliseconds, at);
+                }
+            }
+
+            /// <summary>Forgets all values.</summary>
+            public void Reset() => (_count, _maxMs, _at) = (0, 0, null);
+
+            /// <summary>The state as a result record.</summary>
+            public AdvertisingTimingMax ToRecord() => new(_count, _maxMs, _at);
+        }
 
         /// <summary>
         /// A running set with its current owner. All fields are protected by the lock of the shaper.
