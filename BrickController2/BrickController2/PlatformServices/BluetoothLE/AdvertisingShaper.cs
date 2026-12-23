@@ -75,7 +75,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private bool _startInFlight;                // a set is being started (at most one)
         private IAdvertisingSlot? _pendingStartSlot; // the set that is being started, so Dispose can stop it
         private int _limit = int.MaxValue;          // number of sets that could be started at most (unknown = max)
-        private long _nextProbe;                    // earliest time for the next attempt to start a set
+        private long _nextStart;                    // earliest time for the next start of a set (short delays after a lost or failed set)
+        private long _nextProbe;                    // earliest time for the next start ABOVE the known limit (back-off of the probes)
         private TimeSpan _probeDelay;               // current back-off of the probe attempts (at least one set runs)
         private TimeSpan _noSetDelay;               // current retry delay while no set runs at all
         private int _setCount = -1;                 // number of running sets at the last log message
@@ -186,12 +187,28 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
                 lock (_lock)
                 {
+                    ResetIdleState();
                     return NextDelay();
                 }
             }
             finally
             {
                 _tickGate.Release();
+            }
+        }
+
+        /// <summary>
+        /// Forgets the delays of the last session when nothing is left (no stream, no set, no start): a new session must
+        /// not wait for a back-off that earlier failures have grown. The learned set limit is kept, it is a property of
+        /// the phone (under the lock).
+        /// </summary>
+        private void ResetIdleState()
+        {
+            if (_streams.Count == 0 && _slots.Count == 0 && !_startInFlight)
+            {
+                _nextStart = _nextProbe = 0;
+                _probeDelay = _options.InitialProbeDelay;
+                _noSetDelay = _options.RestartDelay;
             }
         }
 
@@ -321,7 +338,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     Detach(slotState);
                     _slots.Remove(slotState);
                     removed.Add(slotState);
-                    _nextProbe = Math.Max(_nextProbe, Now() + Ticks(_options.RestartDelay));
+                    _nextStart = Math.Max(_nextStart, Now() + Ticks(_options.RestartDelay));
                     _setsLost++;
                     _logger.LogWarning("Advertising shaper: an advertising set was lost");
                 }
@@ -383,12 +400,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
             ushort manufacturerId;
             long changedAt;
             bool probe;
+            int runningSets;
             lock (_lock)
             {
                 long now = Now();
                 int wanted = Math.Min(_streams.Count, _options.MaxSets);
                 int freeSlots = _slots.Count(s => s.Owner == null && !s.Busy);
-                AdvertisingStream? candidate = !_startInFlight && !_disposed && _slots.Count < wanted && now >= _nextProbe
+                AdvertisingStream? candidate = !_startInFlight && !_disposed && _slots.Count < wanted && now >= StartDue()
                     ? OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), SelectPinned(now), now).Skip(freeSlots).FirstOrDefault()
                     : null;
                 if (candidate == null)
@@ -401,13 +419,14 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 // While the set limit is known the start is a probe that is likely to fail, perhaps slowly. The stream it
                 // is made for stays in the rotation meanwhile (it is not "assigning"), otherwise it would be silent for
                 // the whole answer time, which is dangerous when it is the only stream that waits for a set.
-                probe = _limit != int.MaxValue;
+                probe = IsProbe();
+                runningSets = _slots.Count;
                 stream.Assigning = !probe;
                 (version, data, manufacturerId, changedAt) = (stream.Version, stream.Data, stream.ManufacturerId, stream.ChangedAt);
                 _startInFlight = true;
             }
 
-            _ = StartSlotAsync(stream, version, data, manufacturerId, changedAt, probe);
+            _ = StartSlotAsync(stream, version, data, manufacturerId, changedAt, probe, runningSets);
         }
 
         /// <summary>
@@ -415,7 +434,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// (nothing to protect, the limit is not worth learning); a failed start with running sets is the discovery of the
         /// set limit and backs off.
         /// </summary>
-        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, long changedAt, bool probe)
+        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, long changedAt, bool probe, int runningSets)
         {
             IAdvertisingSlot? slot = null;
             bool started = false;
@@ -485,7 +504,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     _startFailures++;
                     _lastStartFailure = failure;
                     _lastStartFailureAt = _time.GetUtcNow();
-                    OnStartFailed();
+                    OnStartFailed(probe, runningSets);
                 }
             }
 
@@ -527,18 +546,41 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
+        /// true if a start now would create a set above the known limit (a probe, which follows the probe back-off).
+        /// A start below the limit only follows the short restart delays (under the lock).
+        /// </summary>
+        private bool IsProbe() => _slots.Count >= _limit;
+
+        /// <summary>
+        /// Earliest time for the next start of a set: the short delays always apply, the probe back-off only to a probe
+        /// (under the lock).
+        /// </summary>
+        private long StartDue() => IsProbe() ? Math.Max(_nextStart, _nextProbe) : _nextStart;
+
+        /// <summary>
         /// Sets the time of the next attempt after a failed start (under the lock).
         /// </summary>
-        private void OnStartFailed()
+        /// <param name="probe">true if the failed start was above the known limit</param>
+        /// <param name="runningSets">number of sets that ran when the start began: the platform refused set number
+        /// runningSets + 1, even if sets were lost while the start was waiting for its answer</param>
+        private void OnStartFailed(bool probe, int runningSets)
         {
             if (_slots.Count == 0)
             {
-                _nextProbe = Now() + Ticks(_noSetDelay);
+                _nextStart = Now() + Ticks(_noSetDelay);
                 _noSetDelay = TimeSpan.FromTicks(Math.Min(_noSetDelay.Ticks * 2, _options.MaxNoSetRetryDelay.Ticks));
                 return;
             }
 
-            SetLimit(_slots.Count);
+            // A start below the limit that fails (the platform has not released the old sets yet, another app uses sets)
+            // lowers the limit to the running sets. The next start is then a probe; it starts with the short back-off,
+            // not with the one that earlier failed probes have grown.
+            if (!probe)
+            {
+                _probeDelay = _options.InitialProbeDelay;
+            }
+
+            SetLimit(runningSets);
             _nextProbe = Now() + Ticks(_probeDelay);
             _probeDelay = TimeSpan.FromTicks(Math.Min(_probeDelay.Ticks * 2, _options.MaxProbeDelay.Ticks));
         }
@@ -737,7 +779,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             int streams = _streams.Count;
             int slots = _slots.Count;
             // final: all wanted sets run, a probe is not due yet, or the limit of the platform is known (a probe may then fail again)
-            bool final = slots >= Math.Min(streams, _options.MaxSets) || now < _nextProbe || _limit != int.MaxValue;
+            bool final = slots >= Math.Min(streams, _options.MaxSets) || now < StartDue() || _limit != int.MaxValue;
 
             return pinned.Count == 0 && streams > slots && slots > 0 && final && !MeetsBudget(streams, slots);
         }
@@ -853,7 +895,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 Detach(slotState);
                 _slots.Remove(slotState);
                 stream.HandedVersion = stream.SettledVersion = -1;
-                _nextProbe = Math.Max(_nextProbe, completedAt + Ticks(_options.RestartDelay));
+                _nextStart = Math.Max(_nextStart, completedAt + Ticks(_options.RestartDelay));
                 LogSetCount();
                 return;
             }
@@ -976,7 +1018,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
             if (streamWithoutSlot && !_startInFlight && _slots.Count < Math.Min(_streams.Count, _options.MaxSets))
             {
-                next = Math.Min(next, Math.Max(now, _nextProbe));
+                next = Math.Min(next, Math.Max(now, StartDue()));
             }
 
             // multiplexing: the next set whose dwell ends
@@ -1078,7 +1120,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     if (raised)
                     {
                         // growth is allowed again: forget the limit and the back-off and probe at once
-                        _nextProbe = 0;
+                        _nextStart = _nextProbe = 0;
                         _probeDelay = _options.InitialProbeDelay;
                         _noSetDelay = _options.RestartDelay;
                         SetLimit(int.MaxValue);
@@ -1112,6 +1154,17 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         private double Milliseconds(long timestampUnits) => _time.GetElapsedTime(0, timestampUnits).TotalMilliseconds;
+
+        /// <summary>
+        /// number of streams that are started and not yet released (for the tests)
+        /// </summary>
+        internal int StreamCount()
+        {
+            lock (_lock)
+            {
+                return _streams.Count;
+            }
+        }
 
         /// <summary>
         /// true while a start or an operation on a set is running or planned (for the tests, to wait for the end of all work)

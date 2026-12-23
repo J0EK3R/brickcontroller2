@@ -44,6 +44,9 @@ public class AdvertisingShaperTests
         public ManualTimeProvider Time { get; } = new();
         public SynchronizedList<FakeAdvertisingSlot> Slots { get; } = new();
         public int Limit { get; set; } = int.MaxValue;
+
+        /// <summary>time in ms the fake platform needs to release a stopped set; until then it still counts for the limit</summary>
+        public int ReleaseDelayMs { get; set; }
         public int FactoryCalls { get; private set; }
 
         /// <summary>called for every new set before it is handed to the shaper (to install gates)</summary>
@@ -113,7 +116,8 @@ public class AdvertisingShaperTests
         private IAdvertisingSlot CreateSlot()
         {
             FactoryCalls++;
-            FakeAdvertisingSlot slot = new() { StartSucceeds = Slots.Count(s => s.IsActive) < Limit };
+            FakeAdvertisingSlot slot = new() { Clock = () => Elapsed };
+            slot.StartSucceeds = Slots.Count(s => s.IsActive || (s.StoppedAtMs >= 0 && Elapsed < s.StoppedAtMs + ReleaseDelayMs)) < Limit;
             OnCreate?.Invoke(slot);
             Slots.Add(slot);
             return slot;
@@ -1048,7 +1052,7 @@ public class AdvertisingShaperTests
     /// Runs the rounds for the given time; a start that is doomed to fail reports its failure only after
     /// <paramref name="failAfterMs"/> (a platform that answers a refused start slowly).
     /// </summary>
-    private static async Task RunWithSlowFailuresAsync(Harness h, int milliseconds, int failAfterMs)
+    private static async Task RunWithSlowFailuresAsync(Harness h, int milliseconds, int failAfterMs, Func<bool>? stopWhen = null)
     {
         List<(int Due, TaskCompletionSource Gate)> gates = new();
         h.OnCreate = slot =>
@@ -1063,7 +1067,7 @@ public class AdvertisingShaperTests
             gates.Add((h.Elapsed + failAfterMs, gate));
         };
 
-        for (int elapsed = 0; elapsed < milliseconds; elapsed += 10)
+        for (int elapsed = 0; elapsed < milliseconds && stopWhen?.Invoke() != true; elapsed += 10)
         {
             foreach ((int due, TaskCompletionSource gate) in gates.Where(g => g.Due <= h.Elapsed).ToList())
             {
@@ -1162,6 +1166,128 @@ public class AdvertisingShaperTests
             {
                 h.MaxGap(id, 2000, 20000).Should().BeLessThan(1000, $"stream {id}");
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ a new session after a learned limit
+
+    /// <summary>
+    /// Runs the rounds until at least <paramref name="sets"/> sets are on air.
+    /// </summary>
+    /// <returns>the time in ms it took, -1 if it did not happen within <paramref name="maxMs"/></returns>
+    private static async Task<int> TimeUntilSetsAsync(Harness h, int sets, int maxMs)
+    {
+        int start = h.Elapsed;
+        while (h.Elapsed - start < maxMs)
+        {
+            if (h.Active.Count >= sets)
+            {
+                return h.Elapsed - start;
+            }
+
+            await Task.Yield();
+            h.Time.AdvanceMs(10);
+            await h.SettleAsync();
+            await h.WaitUntilIdleAsync();
+        }
+
+        return h.Active.Count >= sets ? h.Elapsed - start : -1;
+    }
+
+    /// <summary>
+    /// Stops all streams, waits until every set is gone and starts the same number of streams again.
+    /// </summary>
+    private static async Task<List<IBluetoothLEAdvertiserDevice>> RestartAllStreamsAsync(Harness h, List<IBluetoothLEAdvertiserDevice> streams)
+    {
+        foreach (IBluetoothLEAdvertiserDevice stream in streams)
+        {
+            _ = stream.StopAdvertiseAsync();
+        }
+
+        for (int i = 0; i < 100 && (h.Active.Count > 0 || h.Shaper.StreamCount() > 0); i++)
+        {
+            h.Time.AdvanceMs(10);
+            await h.SettleAsync();
+            await h.WaitUntilIdleAsync();
+        }
+
+        h.Active.Should().BeEmpty("all streams stopped");
+        List<IBluetoothLEAdvertiserDevice> started = new();
+        for (byte id = 1; id <= streams.Count; id++)
+        {
+            IBluetoothLEAdvertiserDevice stream = h.Shaper.CreateStream();
+            _ = stream.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, [id, 2]);
+            started.Add(stream);
+        }
+
+        return started;
+    }
+
+    [Fact]
+    public async Task ANewSessionStartsItsSetsAtOnceAfterTheProbeBackOffHasGrown()
+    {
+        // limit 5 with 12 streams; the failed probes let the back-off grow to 30 s
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 12, sets: 5);
+        using (h)
+        {
+            await RunWithSlowFailuresAsync(h, 80000, failAfterMs: 50);
+            h.Active.Should().HaveCount(5);
+
+            List<IBluetoothLEAdvertiserDevice> again = await RestartAllStreamsAsync(h, streams);
+            int begin = h.Elapsed;
+            int first = await TimeUntilSetsAsync(h, 1, 20000);
+            int all = await TimeUntilSetsAsync(h, 5, 20000) < 0 ? -1 : h.Elapsed - begin; // all sets, counted from the restart
+
+            first.Should().BeInRange(0, 500, "nothing holds back the first set of a new session");
+            all.Should().BeInRange(0, 2000, "the sets below the known limit are started one after the other without a back-off");
+            again.Should().HaveCount(12);
+        }
+    }
+
+    [Fact]
+    public async Task SetsThatFailedAreCreatedAgainAfterTheShortDelayWhileTheLimitIsKnown()
+    {
+        (Harness h, _) = await MultiplexAsync(streams: 12, sets: 5);
+        using (h)
+        {
+            await RunWithSlowFailuresAsync(h, 80000, failAfterMs: 50); // the probe back-off is long now
+            h.Active.Should().HaveCount(5);
+
+            // wait for the next probe; two sets fail while it waits for its (slow) answer
+            int calls = h.FactoryCalls;
+            await RunWithSlowFailuresAsync(h, 60000, failAfterMs: 900, stopWhen: () => h.FactoryCalls > calls);
+            foreach (FakeAdvertisingSlot slot in h.Active.Take(2))
+            {
+                slot.UpdateSucceeds = false;
+            }
+
+            // the rounds go on with the probe still waiting, the fake answers it after 900 ms
+            await RunWithSlowFailuresAsync(h, 60000, failAfterMs: 900, stopWhen: () => h.Active.Count < 5);
+
+            h.Active.Count.Should().BeLessThan(5, "the failed sets were dropped");
+            int back = await TimeUntilSetsAsync(h, 5, 40000);
+            h.Active.Should().HaveCount(5);
+            back.Should().BeInRange(0, 3000, "failed sets are replaced after the restart delay, not after the probe back-off; a probe that fails after sets were lost does not lower the limit");
+        }
+    }
+
+    [Fact]
+    public async Task SlowlyReleasedSetsDoNotKeepTheNewSessionSilentForLong()
+    {
+        // the platform needs 700 ms to release a stopped set: the first starts of the new session are refused
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 12, sets: 5);
+        using (h)
+        {
+            h.ReleaseDelayMs = 700;
+            await RunWithSlowFailuresAsync(h, 40000, failAfterMs: 50);
+
+            await RestartAllStreamsAsync(h, streams);
+            int begin = h.Elapsed;
+            int first = await TimeUntilSetsAsync(h, 1, 20000);
+            int all = await TimeUntilSetsAsync(h, 5, 20000) < 0 ? -1 : h.Elapsed - begin; // all sets, counted from the restart
+
+            first.Should().BeInRange(0, 2500);
+            all.Should().BeInRange(0, 6000, "the limit is not lowered for good by starts that failed because sets were not released yet");
         }
     }
 
