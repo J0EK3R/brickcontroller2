@@ -55,6 +55,18 @@ public sealed class PendingConnects
     }
 
     /// <summary>
+    /// Whether a connect_device call of this device is running right now.
+    /// </summary>
+    /// <param name="deviceId">Device id.</param>
+    public bool IsRunning(string deviceId)
+    {
+        lock (_lock)
+        {
+            return _running.ContainsKey(deviceId);
+        }
+    }
+
+    /// <summary>
     /// Cancels the running connect of a device and waits until it has finished.
     /// </summary>
     /// <param name="deviceId">Id of the device.</param>
