@@ -20,6 +20,7 @@ using BrickController2.Droid.PlatformServices.DI;
 using BrickController2.Droid.UI.Services.DI;
 using BrickController2.UI.Controls;
 using BrickController2.UI.DI;
+using Microsoft.Extensions.Logging;
 using ZXing.Net.Maui.Controls;
 
 namespace BrickController2.Droid
@@ -40,6 +41,13 @@ namespace BrickController2.Droid
         protected override MauiApp CreateMauiApp()
         {
             var builder = MauiApp.CreateBuilder();
+
+            // Without this MAUI registers null loggers (MauiAppBuilder.ConfigureDefaultLogging only adds NullLoggerFactory
+            // and NullLogger<T> when the logging was never touched), so ILogger<T> output would never reach the
+            // ILoggerProvider registrations of the container (MCP trace, MQTT). Reading builder.Logging adds the real
+            // logging services; information level and above is passed on.
+            builder.Logging.SetMinimumLevel(LogLevel.Information);
+
             builder
                 .UseMauiApp<App>()
                 .ConfigureSymbolFonts()
