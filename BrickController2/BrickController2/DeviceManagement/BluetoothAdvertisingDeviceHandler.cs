@@ -50,16 +50,19 @@ namespace BrickController2.DeviceManagement
         private static readonly TimeSpan DefaultMinUpdateInterval = TimeSpan.FromMilliseconds(100);
 
         /// <summary>
-        /// Time the last telegram is kept on air after the flush on stop. An advertising event comes only every
-        /// 100 ms plus up to 10 ms random delay, so a little more than that gives the telegram a realistic chance
-        /// to be sent at least once before the advertising sets are stopped.
+        /// Time the last telegram is kept on air after the flush on stop. A set sends an advertising event only every
+        /// 100 - 150 ms (about 136 ms measured on a phone, single gaps up to 400 ms), so the time has to cover
+        /// at least two to three events to give the telegram a good chance to be sent before the advertising is stopped.
         /// </summary>
-        private static readonly TimeSpan FlushHoldTimeSpan = TimeSpan.FromMilliseconds(120);
+        private static readonly TimeSpan FlushHoldTimeSpan = TimeSpan.FromMilliseconds(350);
 
         /// <summary>
-        /// Upper limit for the whole flush on stop (update call and hold). Stopping never takes longer because of it.
+        /// Upper limit for the whole flush on stop (update call, wait for a free advertising set and hold). It has to be
+        /// clearly longer than <see cref="FlushHoldTimeSpan"/>: when the advertising sets are shared between devices the
+        /// telegram first waits for its turn on a set (a few dwell times of about 120 ms) and then stays there for the hold.
+        /// Stopping never takes longer because of it; the advertiser then still gets its own, bounded stop.
         /// </summary>
-        private static readonly TimeSpan FlushTimeout = TimeSpan.FromMilliseconds(500);
+        private static readonly TimeSpan FlushTimeout = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>
         /// timespan after TryGetTelegram is called from output loop to refresh data
@@ -404,8 +407,9 @@ namespace BrickController2.DeviceManagement
         }
 
         /// <summary>
-        /// Updates the advertiser with the current telegram if it differs from the last sent one, then waits
-        /// <see cref="FlushHoldTimeSpan"/> so the telegram can be on air before the advertising is stopped.
+        /// Updates the advertiser with the current telegram if it differs from the last sent one, then waits until the
+        /// advertiser reports that the telegram was on air for <see cref="FlushHoldTimeSpan"/>, so it can be sent
+        /// before the advertising is stopped.
         /// </summary>
         private async Task FlushCoreAsync(IBluetoothLEAdvertiserDevice advertiserDevice)
         {
@@ -419,7 +423,8 @@ namespace BrickController2.DeviceManagement
             await advertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData).ConfigureAwait(false);
             _lastSentData = currentData;
 
-            await Task.Delay(FlushHoldTimeSpan).ConfigureAwait(false);
+            // the advertiser knows when the telegram is really on air (it may have to wait for a shared advertising set first)
+            await advertiserDevice.KeepOnAirAsync(FlushHoldTimeSpan).ConfigureAwait(false);
         }
 
         /// <summary>

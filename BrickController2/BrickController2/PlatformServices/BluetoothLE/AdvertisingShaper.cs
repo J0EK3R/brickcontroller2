@@ -143,6 +143,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 {
                     stream.Slot = null;
                     stream.CompleteStop();
+                    stream.CompleteHold();
                 }
 
                 _streams.Clear();
@@ -170,6 +171,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 RemoveLostAndSurplusSlots();
                 BeginStartIfNeeded();
+
+                // before the planning: a set whose hold is over may be given away in this very round
+                CompleteFinishedHolds();
 
                 // launch the operations outside the lock; each one publishes its own result
                 foreach (Operation operation in PlanOperations())
@@ -625,7 +629,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <list type="number">
         /// <item>Pinned streams keep their set; a changed one is replaced in place at once.</item>
         /// <item>All other sets rotate over the remaining streams. A set whose dwell has elapsed (or that is free)
-        /// takes the head of the queue (<see cref="OrderCandidates"/>).</item>
+        /// takes the head of the queue (<see cref="OrderCandidates"/>). A set whose owner waits for
+        /// <see cref="IBluetoothLEAdvertiserDevice.KeepOnAirAsync"/> is not taken away before that time is over.</item>
         /// <item>The data of a stream that sits on a set whose dwell has not elapsed yet is replaced in place, but the
         /// dwell is not restarted, so a changing stream cannot keep a set to itself.</item>
         /// </list>
@@ -654,7 +659,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 foreach (SlotState slotState in rotatingSlots)
                 {
                     AdvertisingStream? owner = slotState.Owner;
-                    if ((owner == null || now >= slotState.DwellEnd) && queue.Count > 0)
+                    if ((owner == null || (now >= slotState.DwellEnd && !owner.IsHolding(now))) && queue.Count > 0)
                     {
                         AdvertisingStream next = queue.Dequeue();
                         operations.Add(new Operation(slotState, next, next.Version, next.Data, next.ManufacturerId, next.ChangedAt, OperationKind.Takeover | OperationKind.ResetDwell));
@@ -915,6 +920,26 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
+        /// Completes the waits of <see cref="IBluetoothLEAdvertiserDevice.KeepOnAirAsync"/> whose data has been on a set
+        /// long enough, and those that can never be satisfied because no set exists (under the lock).
+        /// </summary>
+        private void CompleteFinishedHolds()
+        {
+            lock (_lock)
+            {
+                long now = Now();
+                bool noSetToWaitFor = _slots.Count == 0 && !_startInFlight;
+                foreach (AdvertisingStream stream in _streams.Where(s => s.HasHold))
+                {
+                    if (noSetToWaitFor || stream.HoldIsOver(now))
+                    {
+                        stream.CompleteHold();
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Removes a stream, frees its set and completes a waiting stop (under the lock).
         /// </summary>
         private void Unregister(AdvertisingStream stream)
@@ -929,6 +954,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             stream.Registered = false;
             stream.Stopping = false;
             stream.CompleteStop();
+            stream.CompleteHold();
         }
 
         /// <summary>
@@ -965,6 +991,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 {
                     next = Math.Min(next, stream.ChangedAt + Ticks(_options.HotWindow));
                 }
+            }
+
+            // a wait for the data to stay on air ends when the data has been on its set long enough
+            foreach (AdvertisingStream stream in _streams.Where(s => s.HasHold && s.Slot != null && s.HandedVersion == s.Version))
+            {
+                next = Math.Min(next, stream.HandedAt + stream.HoldTicks);
             }
 
             foreach (AdvertisingStream stream in _streams.Where(s => s.Stopping))
@@ -1204,6 +1236,21 @@ namespace BrickController2.PlatformServices.BluetoothLE
             public long StopDeadline;
             public bool Disposed;
             private TaskCompletionSource? _stopSignal;
+            private TaskCompletionSource? _holdSignal;
+            public long HoldTicks;          // time the data has to stay on air for the pending wait of KeepOnAirAsync
+
+            /// <summary>true while a <see cref="KeepOnAirAsync"/> call waits</summary>
+            public bool HasHold => _holdSignal != null;
+
+            /// <summary>
+            /// true if the current data is on a set and has been there for the requested time (under the lock)
+            /// </summary>
+            public bool HoldIsOver(long now) => Slot != null && HandedVersion == Version && now >= HandedAt + HoldTicks;
+
+            /// <summary>
+            /// true while the set of this stream must not be given to another stream (under the lock)
+            /// </summary>
+            public bool IsHolding(long now) => HasHold && HandedVersion == Version && now < HandedAt + HoldTicks;
 
             /// <inheritdoc />
             public TimeSpan MinUpdateInterval => shaper._options.MinUpdateInterval;
@@ -1279,6 +1326,25 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
 
             /// <inheritdoc />
+            public Task KeepOnAirAsync(TimeSpan duration)
+            {
+                lock (shaper._lock)
+                {
+                    // nothing is on air for a stream that is not running; without any set it never will be
+                    if (!Registered || Stopping || Disposed || (shaper._slots.Count == 0 && !shaper._startInFlight))
+                    {
+                        return Task.CompletedTask;
+                    }
+
+                    // the longest request wins, the round completes the wait and keeps the set from rotating meanwhile
+                    HoldTicks = Math.Max(_holdSignal == null ? 0 : HoldTicks, shaper.Ticks(duration));
+                    _holdSignal ??= NewSignal();
+                    shaper.Wake();
+                    return _holdSignal.Task;
+                }
+            }
+
+            /// <inheritdoc />
             public void Dispose()
             {
                 lock (shaper._lock)
@@ -1316,6 +1382,15 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 {
                     WithoutSlotMax = Math.Max(WithoutSlotMax, completedAt - WithoutSlotSince);
                 }
+            }
+
+            /// <summary>
+            /// Completes a waiting <see cref="KeepOnAirAsync"/> (under the lock of the shaper).
+            /// </summary>
+            public void CompleteHold()
+            {
+                _holdSignal?.TrySetResult();
+                _holdSignal = null;
             }
 
             /// <summary>

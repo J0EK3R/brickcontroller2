@@ -93,6 +93,20 @@ public class BluetoothAdvertisingDeviceHandlerTests
             }
         }
 
+        /// <summary>durations the handler asked for with KeepOnAirAsync</summary>
+        public List<TimeSpan> KeepOnAirRequests { get; } = new();
+
+        /// <summary>remembers the request and waits like the default implementation</summary>
+        public Task KeepOnAirAsync(TimeSpan duration)
+        {
+            lock (_lock)
+            {
+                KeepOnAirRequests.Add(duration);
+            }
+
+            return Task.Delay(duration);
+        }
+
         public void Dispose() { }
     }
 
@@ -287,6 +301,25 @@ public class BluetoothAdvertisingDeviceHandlerTests
         advertiser.OverlapDetected.Should().BeFalse();
         advertiser.Updates[^1].Data[0].Should().Be(0);
         advertiser.StopCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Stop_Flush_KeepsTheLastTelegramOnAirFor350Ms()
+    {
+        var advertiser = new FastAdvertiser(TimeSpan.FromSeconds(30));
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        Volatile.Write(ref value[0], 0);
+        var before = DateTime.UtcNow;
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.KeepOnAirRequests.Should().Equal(TimeSpan.FromMilliseconds(350));
+        advertiser.StopTime.Should().BeOnOrAfter(before + TimeSpan.FromMilliseconds(340));
+        (advertiser.StopTime - before).Should().BeLessThan(TimeSpan.FromMilliseconds(900));
     }
 
     [Fact]
