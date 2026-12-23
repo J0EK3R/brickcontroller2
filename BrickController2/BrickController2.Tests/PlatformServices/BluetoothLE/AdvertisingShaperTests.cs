@@ -1028,6 +1028,39 @@ public class AdvertisingShaperTests
 
     // ------------------------------------------------------------------ set limit
 
+    /// <summary>
+    /// Runs the rounds for the given time; a start that is doomed to fail reports its failure only after
+    /// <paramref name="failAfterMs"/> (a platform that answers a refused start slowly).
+    /// </summary>
+    private static async Task RunWithSlowFailuresAsync(Harness h, int milliseconds, int failAfterMs)
+    {
+        List<(int Due, TaskCompletionSource Gate)> gates = new();
+        h.OnCreate = slot =>
+        {
+            if (slot.StartSucceeds)
+            {
+                return;
+            }
+
+            TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            slot.StartGate = gate.Task;
+            gates.Add((h.Elapsed + failAfterMs, gate));
+        };
+
+        for (int elapsed = 0; elapsed < milliseconds; elapsed += 10)
+        {
+            foreach ((int due, TaskCompletionSource gate) in gates.Where(g => g.Due <= h.Elapsed).ToList())
+            {
+                gate.TrySetResult();
+                gates.Remove((due, gate));
+            }
+
+            await Task.Yield();
+            h.Time.AdvanceMs(10);
+            await h.SettleAsync();
+        }
+    }
+
     [Fact]
     public async Task DefaultLimitOfSetsIsHighEnoughForManyStreams()
     {
@@ -1057,6 +1090,25 @@ public class AdvertisingShaperTests
             await h.RunAsync(5000);
 
             h.Active.Should().HaveCount(4, "the configured maximum is never exceeded");
+        }
+    }
+
+    [Fact]
+    public async Task SmallPhoneLimitIsLearnedAndNoStreamIsOverdueWhileProbing()
+    {
+        // 16 streams on a phone that allows 5 sets: the sixth start fails (slowly, worst case) and is probed again
+        // 5 s, 10 s, 20 s, 30 s later. The probes must not take a stream out of the rotation for long.
+        (Harness h, _) = await MultiplexAsync(streams: 16, sets: 5);
+        using (h)
+        {
+            await RunWithSlowFailuresAsync(h, 70000, failAfterMs: 900);
+
+            h.Active.Should().HaveCount(5);
+            h.FactoryCalls.Should().BeLessThan(5 + 8, "the limit is learned, the probes are rare");
+            for (byte id = 1; id <= 16; id++)
+            {
+                h.MaxGap(id, 5000, 70000).Should().BeLessThan(1200, $"stream {id} must stay clearly below the 2 s receiver timeout while probing");
+            }
         }
     }
 

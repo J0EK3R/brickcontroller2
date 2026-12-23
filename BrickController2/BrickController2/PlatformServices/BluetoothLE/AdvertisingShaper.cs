@@ -387,9 +387,17 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 long now = Now();
                 int wanted = Math.Min(_streams.Count, _options.MaxSets);
                 int freeSlots = _slots.Count(s => s.Owner == null && !s.Busy);
-                AdvertisingStream? candidate = !_startInFlight && !_disposed && _slots.Count < wanted && now >= _nextProbe
-                    ? OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), SelectPinned(now), now).Skip(freeSlots).FirstOrDefault()
-                    : null;
+                AdvertisingStream? candidate = null;
+                if (!_startInFlight && !_disposed && _slots.Count < wanted && now >= _nextProbe)
+                {
+                    IEnumerable<AdvertisingStream> waiting = OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), SelectPinned(now), now).Skip(freeSlots);
+
+                    // While the set limit is known the start is a probe that is likely to fail, perhaps slowly. The stream
+                    // used for it is out of the rotation until the answer arrives, so it must be the one that can wait
+                    // longest: the last in the queue. Otherwise the most urgent stream gets the new set.
+                    candidate = _limit == int.MaxValue ? waiting.FirstOrDefault() : waiting.LastOrDefault();
+                }
+
                 if (candidate == null)
                 {
                     return;
