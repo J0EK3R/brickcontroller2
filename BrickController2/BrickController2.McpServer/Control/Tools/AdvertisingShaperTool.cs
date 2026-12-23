@@ -15,7 +15,7 @@ namespace BrickController2.McpServer.Control.Tools;
 /// </summary>
 public sealed class AdvertisingShaperTool : IMcpTool
 {
-    private static readonly string[] Properties = ["useKick", "maxSets", "dwellMs", "kickDwellMs", "repeatBudgetMs", "resetCounters"];
+    private static readonly string[] Properties = ["maxSets", "dwellMs", "repeatBudgetMs", "resetCounters"];
     private readonly ControlGate _gate;
     private readonly IAdvertisingShaperDiagnostics? _diagnostics;
 
@@ -37,8 +37,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
     public string Description =>
         "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
         + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set. "
-        + "Optional arguments change values at runtime and need 'allow control' (not persisted): useKick, maxSets 1..8 (lowering below the stream count forces multiplexing), "
-        + "dwellMs, kickDwellMs, repeatBudgetMs, resetCounters.";
+        + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..8 (lowering below the stream count forces multiplexing), "
+        + "dwellMs, repeatBudgetMs, resetCounters.";
 
     /// <inheritdoc />
     public bool IsReadOnly => false;
@@ -46,10 +46,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
     /// <inheritdoc />
     public JsonObject CreateInputSchema() => ControlSchema.Object(
         [],
-        ("useKick", ControlSchema.Boolean("Switch the kick (advertising off, data, on) on or off.", false)),
         ("maxSets", ControlSchema.Integer("Largest number of advertising sets to use.", 1, 8, 8)),
         ("dwellMs", ControlSchema.Integer("Time a telegram stays on a set when multiplexing.", 20, 1000, 120)),
-        ("kickDwellMs", ControlSchema.Integer("Dwell used with the kick.", 10, 1000, 50)),
         ("repeatBudgetMs", ControlSchema.Integer("Time within which every stream should be repeated when multiplexing.", 100, 2000, 500)),
         ("resetCounters", ControlSchema.Boolean("Set all counters to zero.", false)));
 
@@ -74,10 +72,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
 
     // Validates every argument before anything is applied.
     private static AdvertisingShaperChange Parse(ControlArgs args) => new(
-        args.Has("useKick") ? args.GetBool("useKick", false) : null,
         args.Has("maxSets") ? args.GetInt("maxSets", 8, 1, 8) : null,
         args.Has("dwellMs") ? args.GetInt("dwellMs", 120, 20, 1000) : null,
-        args.Has("kickDwellMs") ? args.GetInt("kickDwellMs", 50, 10, 1000) : null,
         args.Has("repeatBudgetMs") ? args.GetInt("repeatBudgetMs", 500, 100, 2000) : null,
         args.GetBool("resetCounters", false));
 
@@ -112,10 +108,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
             ["pinnedStreams"] = s.PinnedStreams,
             ["settings"] = new JsonObject
             {
-                ["useKick"] = s.Settings.UseKick,
                 ["maxSets"] = s.Settings.MaxSets,
                 ["dwellMs"] = s.Settings.DwellMs,
-                ["kickDwellMs"] = s.Settings.KickDwellMs,
                 ["repeatBudgetMs"] = s.Settings.RepeatBudgetMs,
                 ["overdueAfterMs"] = s.Settings.OverdueAfterMs,
                 ["hotWindowMs"] = s.Settings.HotWindowMs,
@@ -131,7 +125,6 @@ public sealed class AdvertisingShaperTool : IMcpTool
                 ["updatesDone"] = s.Counters.UpdatesDone,
                 ["updatesFailed"] = s.Counters.UpdatesFailed,
                 ["updateCallbackTimeouts"] = s.Counters.UpdateCallbackTimeouts,
-                ["kicksDone"] = s.Counters.KicksDone,
             },
             ["streamList"] = streams,
         };

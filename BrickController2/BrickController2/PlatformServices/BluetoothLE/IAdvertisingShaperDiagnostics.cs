@@ -23,18 +23,16 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// <summary>
     /// Runtime changes of the shaper; null leaves a value as it is.
     /// </summary>
-    /// <param name="UseKick">switch the kick on or off</param>
     /// <param name="MaxSets">upper limit for the number of sets (lowering stops surplus sets, raising allows growth at once)</param>
     /// <param name="DwellMs">dwell in milliseconds</param>
-    /// <param name="KickDwellMs">dwell with kick in milliseconds</param>
     /// <param name="RepeatBudgetMs">repeat budget in milliseconds</param>
     /// <param name="ResetCounters">set all counters to zero</param>
-    public sealed record AdvertisingShaperChange(bool? UseKick = null, int? MaxSets = null, int? DwellMs = null, int? KickDwellMs = null, int? RepeatBudgetMs = null, bool ResetCounters = false);
+    public sealed record AdvertisingShaperChange(int? MaxSets = null, int? DwellMs = null, int? RepeatBudgetMs = null, bool ResetCounters = false);
 
     /// <summary>
     /// The tuning values that can change at runtime.
     /// </summary>
-    public sealed record AdvertisingShaperSettings(bool UseKick, int MaxSets, int DwellMs, int KickDwellMs, int RepeatBudgetMs, int OverdueAfterMs, int HotWindowMs, int StartTimeoutMs);
+    public sealed record AdvertisingShaperSettings(int MaxSets, int DwellMs, int RepeatBudgetMs, int OverdueAfterMs, int HotWindowMs, int StartTimeoutMs);
 
     /// <summary>
     /// Cumulative counters since the start of the app or the last reset.
@@ -47,8 +45,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         long SetsLost,
         long UpdatesDone,
         long UpdatesFailed,
-        long UpdateCallbackTimeouts,
-        long KicksDone);
+        long UpdateCallbackTimeouts);
 
     /// <summary>
     /// State of one stream (one advertising device handler).

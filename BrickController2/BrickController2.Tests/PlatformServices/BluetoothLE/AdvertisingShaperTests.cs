@@ -1024,21 +1024,17 @@ public class AdvertisingShaperTests
     [InlineData(10)]
     [InlineData(11)]
     [InlineData(12)]
-    public async Task RandomisedScenarioKeepsTheInvariants(int seed)
-    {
-        await RunRandomScenarioAsync(seed, useKick: false);
-        await RunRandomScenarioAsync(seed, useKick: true);
-    }
+    public Task RandomisedScenarioKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed);
 
     /// <summary>
     /// Random connect, change, stop, restart and dispose of streams on fake sets with random latency, failures, late
     /// starts, lost sets and a changing set limit, with a fixed seed and manual time. After every step the bookkeeping
     /// is checked, at the end everything is settled and the sets are compared with the newest data of the live streams.
     /// </summary>
-    private static async Task RunRandomScenarioAsync(int seed, bool useKick)
+    private static async Task RunRandomScenarioAsync(int seed)
     {
         Random random = new(seed);
-        using Harness h = new(new AdvertisingShaperOptions { UseKick = useKick }) { Limit = random.Next(1, 4) };
+        using Harness h = new() { Limit = random.Next(1, 4) };
         List<TaskCompletionSource<bool>> pendingGates = new();
         bool chaos = true;
 
@@ -1048,7 +1044,7 @@ public class AdvertisingShaperTests
             int dice = chaos ? random.Next(10) : 9;
             if (dice < 3)
             {
-                TaskCompletionSource<bool> gate = new(); // continuations run inline: the test stays deterministic
+                TaskCompletionSource<bool> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 pendingGates.Add(gate);
                 return gate.Task;
             }
@@ -1100,8 +1096,8 @@ public class AdvertisingShaperTests
             }
 
             await h.SettleAsync();
-            h.Shaper.FindInvariantViolation().Should().BeNull($"seed {seed}, kick {useKick}, step {step}");
-            h.MaxOperationsPerSet.Should().BeLessThanOrEqualTo(1, $"seed {seed}, kick {useKick}, step {step}");
+            h.Shaper.FindInvariantViolation().Should().BeNull($"seed {seed}, step {step}");
+            h.MaxOperationsPerSet.Should().BeLessThanOrEqualTo(1, $"seed {seed}, step {step}");
         }
 
         // settle: no more chaos, everything pending succeeds, enough time for the probes and the stop deadlines
@@ -1122,8 +1118,8 @@ public class AdvertisingShaperTests
 
         h.Shaper.FindInvariantViolation().Should().BeNull();
         List<byte[]> live = newest.Where(n => n != null).Select(n => n!).ToList();
-        h.Active.Select(s => s.OnAir!).Should().BeEquivalentTo(live, $"seed {seed}, kick {useKick}: every set carries the newest data of a live stream and no stopped stream is on air");
-        h.Active.Should().HaveCount(live.Count, $"seed {seed}, kick {useKick}: every live stream is on air");
+        h.Active.Select(s => s.OnAir!).Should().BeEquivalentTo(live, $"seed {seed}: every set carries the newest data of a live stream and no stopped stream is on air");
+        h.Active.Should().HaveCount(live.Count, $"seed {seed}: every live stream is on air");
 
         // dispose everything: no set stays active, also not one that is still starting
         h.Limit = int.MaxValue;
@@ -1135,40 +1131,6 @@ public class AdvertisingShaperTests
         h.Shaper.Dispose();
         await h.SettleAsync();
         h.Active.Should().BeEmpty();
-    }
-
-    // ------------------------------------------------------------------ kick
-
-    [Fact]
-    public async Task KickModeUsesKickInsteadOfUpdateAndTheShorterDwell()
-    {
-        AdvertisingShaperOptions options = new() { UseKick = true, HotWindow = TimeSpan.Zero };
-        (Harness h, List<IBluetoothLEAdvertiserDevice> streams) = await MultiplexAsync(streams: 4, sets: 2, options);
-        using (h)
-        {
-            await h.RunAsync(1000);
-
-            h.Slots.SelectMany(s => s.Calls).Select(c => c.Operation).Should().NotContain("update");
-            h.Slots.SelectMany(s => s.Calls).Select(c => c.Operation).Should().Contain("kick");
-
-            // the sets rotate every 50 ms instead of every 120 ms
-            h.Aired.Where(a => a.Time > 200).GroupBy(a => a.Slot).Select(g => g.Select(a => a.Time).ToList())
-                .Select(times => times.Zip(times.Skip(1), (a, b) => b - a).Min()).Should().OnlyContain(gap => gap >= 50 && gap < 120);
-        }
-    }
-
-    [Fact]
-    public async Task FailedKickStopsTheSet()
-    {
-        using Harness h = new(new AdvertisingShaperOptions { UseKick = true });
-        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
-        h.Slots.Single().UpdateSucceeds = false;
-
-        await Update(a, 2);
-        await h.SettleAsync();
-
-        h.Slots[0].OnAir.Should().BeNull();
-        h.Slots[0].Disposed.Should().BeTrue();
     }
 
     // ------------------------------------------------------------------ diagnostics and runtime tuning
@@ -1242,22 +1204,5 @@ public class AdvertisingShaperTests
         h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
         AdvertisingShaperCounters reset = h.Shaper.GetSnapshot().Counters;
         (reset.SetsStarted, reset.StartFailures, reset.UpdatesDone, reset.LastStartFailure).Should().Be((0L, 0L, 0L, (string?)null));
-    }
-
-    [Fact]
-    public async Task KickCounterAndRuntimeSwitchOfTheKick()
-    {
-        using Harness h = new();
-        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
-
-        h.Shaper.Apply(new AdvertisingShaperChange(UseKick: true, DwellMs: 200));
-        await Update(a, 2);
-        await h.SettleAsync();
-
-        AdvertisingShaperSnapshot snapshot = h.Shaper.GetSnapshot();
-        snapshot.Settings.UseKick.Should().BeTrue();
-        snapshot.Settings.DwellMs.Should().Be(200);
-        snapshot.Counters.KicksDone.Should().Be(1);
-        h.Slots.Single().Calls.Select(c => c.Operation).Should().Contain("kick");
     }
 }

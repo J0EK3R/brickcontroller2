@@ -90,7 +90,6 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private long _setsLost;
         private long _updatesDone;
         private long _updatesFailed;
-        private long _kicksDone;
         private long _timeoutsOfRemovedSlots;       // callback timeouts of sets that do not exist any more
         private long _timeoutBaseline;              // value of the timeout total at the last counter reset
 
@@ -795,12 +794,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private async Task RunOperationAsync(Operation operation)
         {
             IAdvertisingSlot slot = operation.Slot.Slot;
-            bool kick = _options.UseKick;
-            bool success = await TryAsync(
-                () => _options.UseKick
-                    ? slot.KickAsync(operation.ManufacturerId, operation.Data)
-                    : slot.UpdateAsync(operation.ManufacturerId, operation.Data),
-                "update").ConfigureAwait(false);
+            bool success = await TryAsync(() => slot.UpdateAsync(operation.ManufacturerId, operation.Data), "update").ConfigureAwait(false);
 
             // the dwell starts now, when the operation is complete, not when it was requested
             long completedAt = Now();
@@ -817,10 +811,6 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 if (!success)
                 {
                     _updatesFailed++;
-                }
-                else if (kick)
-                {
-                    _kicksDone++;
                 }
                 else
                 {
@@ -1043,15 +1033,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     _overloaded,
                     multiplexing ? pinned.Count : 0,
                     new AdvertisingShaperSettings(
-                        _options.UseKick,
                         _options.MaxSets,
                         (int)_options.Dwell.TotalMilliseconds,
-                        (int)_options.KickDwell.TotalMilliseconds,
                         (int)_options.RepeatBudget.TotalMilliseconds,
                         (int)_options.OverdueAfter.TotalMilliseconds,
                         (int)_options.HotWindow.TotalMilliseconds,
                         (int)_options.StartTimeout.TotalMilliseconds),
-                    new AdvertisingShaperCounters(_setsStarted, _startFailures, _lastStartFailure, _lastStartFailureAt, _setsLost, _updatesDone, _updatesFailed, timeouts, _kicksDone),
+                    new AdvertisingShaperCounters(_setsStarted, _startFailures, _lastStartFailure, _lastStartFailureAt, _setsLost, _updatesDone, _updatesFailed, timeouts),
                     streams);
             }
         }
@@ -1061,19 +1049,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
         {
             lock (_lock)
             {
-                if (change.UseKick is { } useKick)
-                {
-                    _options.UseKick = useKick;
-                }
-
                 if (change.DwellMs is { } dwell)
                 {
                     _options.Dwell = TimeSpan.FromMilliseconds(dwell);
-                }
-
-                if (change.KickDwellMs is { } kickDwell)
-                {
-                    _options.KickDwell = TimeSpan.FromMilliseconds(kickDwell);
                 }
 
                 if (change.RepeatBudgetMs is { } budget)
@@ -1109,7 +1087,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// </summary>
         private void ResetCounters()
         {
-            _setsStarted = _startFailures = _setsLost = _updatesDone = _updatesFailed = _kicksDone = 0;
+            _setsStarted = _startFailures = _setsLost = _updatesDone = _updatesFailed = 0;
             _lastStartFailure = null;
             _lastStartFailureAt = null;
             _timeoutsOfRemovedSlots = 0;
@@ -1153,9 +1131,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private long Now() => _time.GetTimestamp();
 
         /// <summary>
-        /// The dwell that applies: shorter if the sets are kicked.
+        /// The dwell that applies.
         /// </summary>
-        private TimeSpan Dwell => _options.UseKick ? _options.KickDwell : _options.Dwell;
+        private TimeSpan Dwell => _options.Dwell;
 
         /// <summary>
         /// Converts a timespan into timestamp units of the time provider.

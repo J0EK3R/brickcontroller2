@@ -23,8 +23,8 @@ public class AdvertisingShaperToolTests
         Mode: "multiplexing",
         Overloaded: false,
         PinnedStreams: 0,
-        new AdvertisingShaperSettings(false, 8, 120, 50, 500, 1000, 1000, 1000),
-        new AdvertisingShaperCounters(3, 1, "starting: Failed", null, 0, 10, 1, 2, 0),
+        new AdvertisingShaperSettings(8, 120, 500, 1000, 1000, 1000),
+        new AdvertisingShaperCounters(3, 1, "starting: Failed", null, 0, 10, 1, 2),
         [new AdvertisingStreamInfo(0, 2000, "AABB", 0, false, 4, 120.34, 60.0, 0)]);
 
     private static (AdvertisingShaperTool Tool, Mock<IAdvertisingShaperDiagnostics> Shaper, ControlHarness Harness) Create(bool control = true)
@@ -58,9 +58,9 @@ public class AdvertisingShaperToolTests
         var (tool, shaper, harness) = Create();
         using (harness)
         {
-            await ControlHarness.Run(tool, """{"maxSets":2,"useKick":true,"dwellMs":150,"resetCounters":true}""");
+            await ControlHarness.Run(tool, """{"maxSets":2,"dwellMs":150,"resetCounters":true}""");
 
-            var expected = new AdvertisingShaperChange(UseKick: true, MaxSets: 2, DwellMs: 150, ResetCounters: true);
+            var expected = new AdvertisingShaperChange(MaxSets: 2, DwellMs: 150, ResetCounters: true);
             shaper.Verify(s => s.Apply(expected), Times.Once);
         }
     }
@@ -81,7 +81,7 @@ public class AdvertisingShaperToolTests
     [InlineData("""{"maxSets":0}""")]
     [InlineData("""{"maxSets":9}""")]
     [InlineData("""{"dwellMs":5}""")]
-    [InlineData("""{"useKick":"yes"}""")]
+    [InlineData("""{"maxSets":"yes"}""")]
     [InlineData("""{"unknown":1}""")]
     public async Task InvalidArguments_AreRejectedBeforeAnythingIsApplied(string json)
     {
