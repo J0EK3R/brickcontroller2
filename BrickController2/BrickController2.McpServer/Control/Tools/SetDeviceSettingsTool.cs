@@ -23,10 +23,8 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
     private const int MaxEntries = 32;
     private static readonly string[] Properties = ["deviceId", "settings"];
 
-    private readonly OutputLeaseManager _leases;
-    private readonly RawSender _raw;
     private readonly ControlAudit _audit;
-    private readonly CalibrationGuard _guard;
+    private readonly DeviceStateGuard _stateGuard;
 
     // Read-validate-write is one unit: the device lock of the core only covers the write itself.
     private readonly SemaphoreSlim _serial = new(1, 1);
@@ -34,13 +32,11 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
     /// <summary>
     /// Creates the tool.
     /// </summary>
-    public SetDeviceSettingsTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, RawSender raw, ControlAudit audit, CalibrationGuard guard)
+    public SetDeviceSettingsTool(ControlGate gate, IDeviceManager devices, ControlSession session, ControlAudit audit, DeviceStateGuard stateGuard)
         : base(gate, devices, session)
     {
-        _leases = leases;
-        _raw = raw;
         _audit = audit;
-        _guard = guard;
+        _stateGuard = stateGuard;
     }
 
     /// <inheritdoc />
@@ -87,7 +83,7 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
         try
         {
             var plan = BuildPlan(device, requested);
-            await CheckDeviceStateAsync(device, cancellationToken);
+            await _stateGuard.CheckAsync(device, allowMcpConnected: true, cancellationToken);
             var applied = await WriteAsync(device, plan);
             return Describe(device, plan, applied);
         }
@@ -136,37 +132,6 @@ public sealed class SetDeviceSettingsTool : ControlToolBase
         }
 
         return plan;
-    }
-
-    // Applies the state rules: no connect/disconnect in flight, the app does not use the device, no running motion.
-    private async Task CheckDeviceStateAsync(Device device, CancellationToken token)
-    {
-        var state = device.DeviceState;
-        if (state is not (DeviceState.Connected or DeviceState.Disconnected))
-        {
-            throw ControlErrors.Make(ControlErrors.DeviceBusy, $"Device '{device.Id}' is {state}; try again in a moment.");
-        }
-
-        if (state == DeviceState.Connected && Session.GetOwned(device) is null)
-        {
-            throw ControlErrors.Make(ControlErrors.DeviceInUse, $"Device '{device.Id}' is connected by the app, not by MCP; its settings are left alone.");
-        }
-
-        if (_guard.IsCalibrating(device.Id))
-        {
-            throw ControlErrors.Make(ControlErrors.DeviceBusy, $"Device '{device.Id}' is being calibrated; try again in a moment.");
-        }
-
-        if (_leases.GetLeases(device.Id).Count > 0 || _leases.GetRawHold(device.Id) is not null || _raw.IsBusy(device))
-        {
-            throw ControlErrors.Make(ControlErrors.DeviceBusy, $"Device '{device.Id}' is being driven (set_output lease or raw hold); set_output 0 or stop_all first.");
-        }
-
-        var inUse = await Session.DevicesInUseAsync(token);
-        if (inUse.Contains(device.Id))
-        {
-            throw ControlErrors.Make(ControlErrors.DeviceInUse, $"Device '{device.Id}' is open on a page or used by a creation in the app.");
-        }
     }
 
     // Step B: one core call with the changed entries only; on failure the in-memory values are put back.
