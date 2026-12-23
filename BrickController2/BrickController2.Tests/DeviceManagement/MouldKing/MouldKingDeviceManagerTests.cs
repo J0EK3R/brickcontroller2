@@ -93,7 +93,7 @@ public class MouldKingDeviceManagerTests
 
         result.Should().BeTrue();
         device.DeviceType.Should().Be(DeviceType.MKH4);
-        device.DeviceName.Should().Be(name);
+        device.DeviceName.Should().Be($"MKH4.0 - {name}");
     }
 
     [Theory]
@@ -123,13 +123,25 @@ public class MouldKingDeviceManagerTests
 
         result.Should().BeTrue();
         device.DeviceType.Should().Be(DeviceType.MKH6);
-        device.DeviceName.Should().Be(name);
+        device.DeviceName.Should().Be($"MKH6.0 - {name}");
     }
 
     [Fact]
     public void TryGetDevice_MKH4LocalNameWithoutDeviceName_ReturnsFalse()
     {
         var scanResult = CreateNameScanResult(string.Empty, "YX-01-1234");
+
+        _manager.TryGetDevice(scanResult, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryGetDevice_ServiceUuidWithoutDeviceName_ReturnsFalse()
+    {
+        // unchanged behaviour: a nameless UUID match is not a device
+        var scanResult = new ScanResult(string.Empty, "address", new Dictionary<byte, byte[]>()
+        {
+            { 0x06, BluetoothLowEnergy.GetGuid(0xaf30).To128BitByteArray() }
+        });
 
         _manager.TryGetDevice(scanResult, out _).Should().BeFalse();
     }
@@ -146,6 +158,7 @@ public class MouldKingDeviceManagerTests
 
         result.Should().BeTrue();
         device.DeviceType.Should().Be(DeviceType.MKH4);
+        device.DeviceName.Should().Be("MKH4.0 - Module");
     }
 
     [Theory]
@@ -165,6 +178,9 @@ public class MouldKingDeviceManagerTests
 
         result.Should().BeTrue();
         device.DeviceType.Should().Be(expected);
+        // the display name carries the type in front of the advertised name
+        var label = expected == DeviceType.MKH6 ? "MKH6.0" : "MKH4.0";
+        device.DeviceName.Should().Be($"{label} - {deviceName}");
     }
 
     [Fact]
