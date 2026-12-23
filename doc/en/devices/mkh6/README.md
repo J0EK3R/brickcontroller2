@@ -22,6 +22,8 @@ The device exposes 6 channels:
 
 The module is found by its Bluetooth name (starting with `YX-02` or `YX-06` (for example `YX-0227X6`)) or by its service, so it is also detected on platforms that do not report the service of an advertisement.
 
+A newly found module is listed as `MKH6.0 - <Bluetooth name>` (for example `MKH6.0 - YX-0227X6`). Modules that were added earlier keep their name; rename them in the device settings if you like.
+
 ## Connection
 
 - While connected, the module is queried about once per second to keep the session alive.
