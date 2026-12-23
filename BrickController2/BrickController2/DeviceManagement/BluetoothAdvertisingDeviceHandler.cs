@@ -444,6 +444,8 @@ namespace BrickController2.DeviceManagement
 
         /// <summary>
         /// Stores the telegram handed to the advertiser and, if it is a change, the time of the handover.
+        /// The output loop and the flush may call it at nearly the same time without a common lock; the worst case is a
+        /// hold that is off by one write (the timestamp is written before the data), which is harmless.
         /// </summary>
         private void RememberSentData(byte[] data)
         {
