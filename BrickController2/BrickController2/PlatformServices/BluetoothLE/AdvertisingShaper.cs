@@ -1304,6 +1304,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
 
             /// <inheritdoc />
+            public bool TracksTimeOnAir => true;
+
+            /// <inheritdoc />
             public Task KeepOnAirAsync(TimeSpan duration)
             {
                 lock (shaper._lock)

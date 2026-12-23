@@ -74,5 +74,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// The wait can end early if advertising is stopped or the data cannot get on air at all.
         /// </summary>
         Task KeepOnAirAsync(TimeSpan duration) => Task.Delay(duration);
+
+        /// <summary>
+        /// true if <see cref="KeepOnAirAsync"/> knows how long the data has really been on air (and completes at once if
+        /// that was long enough). The default is false: the data is on air since the update call, so the caller shortens
+        /// the wait by the time that has passed since then instead of waiting the full duration every time.
+        /// </summary>
+        bool TracksTimeOnAir => false;
     }
 }

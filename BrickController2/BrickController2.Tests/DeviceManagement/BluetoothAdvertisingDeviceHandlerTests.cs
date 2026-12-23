@@ -96,7 +96,13 @@ public class BluetoothAdvertisingDeviceHandlerTests
         /// <summary>durations the handler asked for with KeepOnAirAsync</summary>
         public List<TimeSpan> KeepOnAirRequests { get; } = new();
 
-        /// <summary>remembers the request and waits like the default implementation</summary>
+        /// <summary>true = behaves like the advertising shaper of Android, which knows the real time on air</summary>
+        public bool TracksTimeOnAir { get; set; }
+
+        /// <summary>a tracking advertiser reports that the telegram has been on air long enough already</summary>
+        public bool OnAirLongEnough { get; set; }
+
+        /// <summary>remembers the request and waits like the default implementation (or not at all if on air long enough)</summary>
         public Task KeepOnAirAsync(TimeSpan duration)
         {
             lock (_lock)
@@ -104,7 +110,7 @@ public class BluetoothAdvertisingDeviceHandlerTests
                 KeepOnAirRequests.Add(duration);
             }
 
-            return Task.Delay(duration);
+            return TracksTimeOnAir && OnAirLongEnough ? Task.CompletedTask : Task.Delay(duration);
         }
 
         public void Dispose() { }
@@ -278,11 +284,86 @@ public class BluetoothAdvertisingDeviceHandlerTests
         await handler.StartOutputTaskAsync(device);
         await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
 
-        var before = DateTime.UtcNow;
         await handler.StopOutputTaskAsync(device);
 
         advertiser.Updates.Should().HaveCount(1);
-        (DateTime.UtcNow - before).Should().BeLessThan(TimeSpan.FromMilliseconds(100)); // no hold without a flush
+    }
+
+    [Fact]
+    public async Task Stop_LoopSentTheStopTelegramBeforeTheFlush_StillHoldsIt()
+    {
+        // the usual case on disconnect: the loop picks up the neutral telegram, the flush finds nothing pending
+        var advertiser = new FastAdvertiser(TimeSpan.FromMilliseconds(10)) { TracksTimeOnAir = true };
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        Volatile.Write(ref value[0], 0);
+        handler.NotifyDataChanged();
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 2);
+        var before = DateTime.UtcNow;
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.Updates.Should().HaveCount(2, "the flush has nothing new to send");
+        advertiser.KeepOnAirRequests.Should().Equal(TimeSpan.FromMilliseconds(350));
+        advertiser.StopTime.Should().BeOnOrAfter(before + TimeSpan.FromMilliseconds(340));
+    }
+
+    [Fact]
+    public async Task Stop_TelegramOnAirForLong_DoesNotWaitNeedlessly()
+    {
+        // an advertiser that tracks the time on air decides itself: here it reports "long enough"
+        var advertiser = new FastAdvertiser(TimeSpan.FromMilliseconds(10)) { TracksTimeOnAir = true, OnAirLongEnough = true };
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+
+        var before = DateTime.UtcNow;
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.KeepOnAirRequests.Should().Equal(TimeSpan.FromMilliseconds(350));
+        (advertiser.StopTime - before).Should().BeLessThan(TimeSpan.FromMilliseconds(200));
+    }
+
+    [Fact]
+    public async Task Stop_PlatformWithoutTracking_WaitsOnlyTheRemainingTime()
+    {
+        // iOS / WinUI: the time since the telegram was handed over counts
+        var advertiser = new FastAdvertiser(TimeSpan.FromMilliseconds(10));
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        var before = DateTime.UtcNow;
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.KeepOnAirRequests.Should().ContainSingle().Which.Should().BeLessThan(TimeSpan.FromMilliseconds(200));
+        (advertiser.StopTime - before).Should().BeLessThan(TimeSpan.FromMilliseconds(250));
+    }
+
+    [Fact]
+    public async Task Stop_PlatformWithoutTracking_TelegramSentLongAgo_DoesNotWaitAtAll()
+    {
+        var advertiser = new FastAdvertiser(TimeSpan.FromMilliseconds(10));
+        var value = new[] { 1 };
+        var (handler, device) = CreateHandler(advertiser, value);
+        await handler.TryConnectAsync(device);
+        await handler.StartOutputTaskAsync(device);
+        await WaitUntilAsync(() => advertiser.Updates.Count >= 1);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+
+        var before = DateTime.UtcNow;
+        await handler.StopOutputTaskAsync(device);
+
+        advertiser.KeepOnAirRequests.Should().BeEmpty();
+        (advertiser.StopTime - before).Should().BeLessThan(TimeSpan.FromMilliseconds(100));
     }
 
     [Fact]
@@ -304,9 +385,9 @@ public class BluetoothAdvertisingDeviceHandlerTests
     }
 
     [Fact]
-    public async Task Stop_Flush_KeepsTheLastTelegramOnAirFor350Ms()
+    public async Task Stop_PendingChange_UpdatesAndHolds350Ms()
     {
-        var advertiser = new FastAdvertiser(TimeSpan.FromSeconds(30));
+        var advertiser = new FastAdvertiser(TimeSpan.FromSeconds(30)) { TracksTimeOnAir = true };
         var value = new[] { 1 };
         var (handler, device) = CreateHandler(advertiser, value);
         await handler.TryConnectAsync(device);

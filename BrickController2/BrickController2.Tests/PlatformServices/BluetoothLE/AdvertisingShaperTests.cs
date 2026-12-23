@@ -778,6 +778,23 @@ public class AdvertisingShaperTests
     }
 
     [Fact]
+    public async Task KeepOnAirOfDataThatHasBeenOnItsSetForLongCompletesAtOnce()
+    {
+        using Harness h = new();
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await Update(a, 0);
+        await h.SettleAsync();
+
+        // the time counts from the moment the data got on its set, not from the request
+        h.Time.AdvanceMs(5000);
+        await h.SettleAsync();
+        Task hold = a.KeepOnAirAsync(TimeSpan.FromMilliseconds(350));
+        await h.SettleAsync();
+
+        hold.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task KeepOnAirWithoutAnySetCompletesAtOnce()
     {
         using Harness h = new() { Limit = 0 };
