@@ -50,12 +50,12 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     public event Action<IAdvertisingSlot>? Lost;
 
     /// <summary>
-    /// Optional hook for the randomised tests: called with the operation name ("start", "update", "kick"); returns null for an
+    /// Optional hook for the randomised tests: called with the operation name ("start", "update"); returns null for an
     /// immediate normal result or a task that decides later (result false = the operation fails).
     /// </summary>
     public Func<string, Task<bool>?>? Interceptor { get; set; }
 
-    /// <summary>highest number of start / update / kick operations that ran at the same time</summary>
+    /// <summary>highest number of start / update operations that ran at the same time</summary>
     public int MaxConcurrentOperations { get; private set; }
 
     private int _operationsInFlight;
