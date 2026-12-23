@@ -44,6 +44,15 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// <summary>if true, StopAsync throws (after recording the call)</summary>
     public bool StopThrows { get; set; }
 
+    /// <summary>
+    /// Time source in milliseconds, set by the harness; used to remember when a running set was stopped, so that a platform
+    /// that releases stopped sets slowly can be simulated.
+    /// </summary>
+    public Func<int>? Clock { get; set; }
+
+    /// <summary>time (Clock) at which a running set was stopped or disposed, -1 if it was not</summary>
+    public int StoppedAtMs { get; private set; } = -1;
+
     /// <summary>raised after every recorded operation (used by the tests that run the real pump)</summary>
     public event Action? Changed;
 
@@ -127,6 +136,7 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     public Task StopAsync()
     {
         Calls.Add(new Call("stop", null));
+        MarkStopped();
         OnAir = null;
         Changed?.Invoke();
         return StopThrows ? throw new InvalidOperationException("stop failed") : Task.CompletedTask;
@@ -137,7 +147,19 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     {
         Calls.Add(new Call("dispose", null));
         Disposed = true;
+        MarkStopped();
         OnAir = null;
+    }
+
+    /// <summary>
+    /// Remembers the time at which a running set is stopped for the first time.
+    /// </summary>
+    private void MarkStopped()
+    {
+        if (OnAir != null && StoppedAtMs < 0 && Clock != null)
+        {
+            StoppedAtMs = Clock();
+        }
     }
 
     /// <summary>
