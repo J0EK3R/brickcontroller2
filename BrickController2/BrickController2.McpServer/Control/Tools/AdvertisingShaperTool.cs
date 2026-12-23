@@ -37,7 +37,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
     public string Description =>
         "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
         + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set. "
-        + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..8 (lowering below the stream count forces multiplexing), "
+        + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
         + "dwellMs, repeatBudgetMs, resetCounters.";
 
     /// <inheritdoc />
@@ -46,7 +46,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
     /// <inheritdoc />
     public JsonObject CreateInputSchema() => ControlSchema.Object(
         [],
-        ("maxSets", ControlSchema.Integer("Largest number of advertising sets to use.", 1, 8, 8)),
+        ("maxSets", ControlSchema.Integer("Largest number of advertising sets to use.", 1, 32, 32)),
         ("dwellMs", ControlSchema.Integer("Time a telegram stays on a set when multiplexing.", 20, 1000, 120)),
         ("repeatBudgetMs", ControlSchema.Integer("Time within which every stream should be repeated when multiplexing.", 100, 2000, 500)),
         ("resetCounters", ControlSchema.Boolean("Set all counters to zero.", false)));
@@ -72,7 +72,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
 
     // Validates every argument before anything is applied.
     private static AdvertisingShaperChange Parse(ControlArgs args) => new(
-        args.Has("maxSets") ? args.GetInt("maxSets", 8, 1, 8) : null,
+        args.Has("maxSets") ? args.GetInt("maxSets", 32, 1, 32) : null,
         args.Has("dwellMs") ? args.GetInt("dwellMs", 120, 20, 1000) : null,
         args.Has("repeatBudgetMs") ? args.GetInt("repeatBudgetMs", 500, 100, 2000) : null,
         args.GetBool("resetCounters", false));

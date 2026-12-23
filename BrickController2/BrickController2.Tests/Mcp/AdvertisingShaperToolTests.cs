@@ -66,6 +66,23 @@ public class AdvertisingShaperToolTests
     }
 
     [Fact]
+    public async Task MaxSets_AcceptsUpTo32AndDefaultsTo32InTheSchema()
+    {
+        var (tool, shaper, harness) = Create();
+        using (harness)
+        {
+            var maxSets = tool.CreateInputSchema()["properties"]!["maxSets"]!;
+            maxSets["minimum"]!.GetValue<long>().Should().Be(1);
+            maxSets["maximum"]!.GetValue<long>().Should().Be(32);
+            maxSets["default"]!.GetValue<long>().Should().Be(32);
+
+            await ControlHarness.Run(tool, """{"maxSets":32}""");
+
+            shaper.Verify(s => s.Apply(new AdvertisingShaperChange(MaxSets: 32)), Times.Once);
+        }
+    }
+
+    [Fact]
     public async Task Change_WithoutAllowControl_IsRefusedAndNothingIsApplied()
     {
         var (tool, shaper, harness) = Create(control: false);
@@ -79,7 +96,7 @@ public class AdvertisingShaperToolTests
 
     [Theory]
     [InlineData("""{"maxSets":0}""")]
-    [InlineData("""{"maxSets":9}""")]
+    [InlineData("""{"maxSets":33}""")]
     [InlineData("""{"dwellMs":5}""")]
     [InlineData("""{"maxSets":"yes"}""")]
     [InlineData("""{"unknown":1}""")]
