@@ -41,6 +41,12 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// <summary>if set, update calls wait for this task before they complete</summary>
     public Task? UpdateGate { get; set; }
 
+    /// <summary>
+    /// If set, the synchronous part of every update blocks until it is signalled, like a binder call that does not return
+    /// (the returned task is created only after that).
+    /// </summary>
+    public System.Threading.ManualResetEventSlim? SyncBlock { get; set; }
+
     /// <summary>if true, StopAsync throws (after recording the call)</summary>
     public bool StopThrows { get; set; }
 
@@ -104,6 +110,7 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     private async Task<bool> ReplaceAsync(string name, byte[] rawData)
     {
         Calls.Add(new Call(name, rawData));
+        SyncBlock?.Wait();
         using IDisposable operation = BeginOperation();
         if (UpdateGate != null)
         {
