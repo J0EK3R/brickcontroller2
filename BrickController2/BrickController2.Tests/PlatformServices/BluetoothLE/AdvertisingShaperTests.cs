@@ -62,9 +62,9 @@ public class AdvertisingShaperTests
         /// <summary>warnings written by the shaper</summary>
         public List<string> Warnings { get; } = new();
 
-        public Harness(AdvertisingShaperOptions? options = null, bool runPump = false)
+        public Harness(AdvertisingShaperOptions? options = null, bool runPump = false, bool offloadSlotCalls = false)
         {
-            Shaper = new AdvertisingShaper(CreateSlot, options ?? new AdvertisingShaperOptions(), new WarningCollector(Warnings), Time, runPump);
+            Shaper = new AdvertisingShaper(CreateSlot, options ?? new AdvertisingShaperOptions(), new WarningCollector(Warnings), Time, runPump, offloadSlotCalls);
             _start = Time.GetTimestamp();
         }
 
@@ -1169,6 +1169,46 @@ public class AdvertisingShaperTests
         }
     }
 
+    // ------------------------------------------------------------------ blocking platform calls
+
+    [Fact]
+    public async Task ASetWhoseCallBlocksDoesNotHoldUpTheRoundForTheOtherSets()
+    {
+        // two streams, one set each; the update call of the first set never returns (a stuck binder call)
+        using Harness h = new(offloadSlotCalls: true);
+        IBluetoothLEAdvertiserDevice first = await h.StartStreamAsync(1);
+        IBluetoothLEAdvertiserDevice second = await h.StartStreamAsync(2);
+        await h.SettleAsync();
+        await h.WaitUntilIdleAsync();
+        FakeAdvertisingSlot slotOfFirst = h.Slots.Single(s => s.OnAir![0] == 1);
+        FakeAdvertisingSlot slotOfSecond = h.Slots.Single(s => s.OnAir![0] == 2);
+        using ManualResetEventSlim stuck = new(false);
+        slotOfFirst.SyncBlock = stuck;
+
+        try
+        {
+            // the first stream changes first, then the second one
+            await Update(first, 1, 9);
+            await Update(second, 2, 9);
+            Task round = Task.Run(() => h.SettleAsync());
+
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            while (slotOfSecond.OnAir!.Length < 2 && watch.ElapsedMilliseconds < 3000)
+            {
+                await Task.Delay(5);
+            }
+
+            // before the change the round hung for as long as the first call blocked
+            watch.ElapsedMilliseconds.Should().BeLessThan(500, "the second set must get its data while the first call is still stuck");
+            slotOfFirst.OnAir![0].Should().Be(1);
+        }
+        finally
+        {
+            stuck.Set();
+            first.Dispose();
+        }
+    }
+
     // ------------------------------------------------------------------ a new session after a learned limit
 
     /// <summary>
@@ -1306,17 +1346,26 @@ public class AdvertisingShaperTests
     [InlineData(10)]
     [InlineData(11)]
     [InlineData(12)]
-    public Task RandomisedScenarioKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed);
+    public Task RandomisedScenarioKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed, offloadSlotCalls: false);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public Task RandomisedScenarioWithOffloadedSlotCallsKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed, offloadSlotCalls: true);
 
     /// <summary>
     /// Random connect, change, stop, restart and dispose of streams on fake sets with random latency, failures, late
     /// starts, lost sets and a changing set limit, with a fixed seed and manual time. After every step the bookkeeping
     /// is checked, at the end everything is settled and the sets are compared with the newest data of the live streams.
     /// </summary>
-    private static async Task RunRandomScenarioAsync(int seed)
+    private static async Task RunRandomScenarioAsync(int seed, bool offloadSlotCalls)
     {
         Random random = new(seed);
-        using Harness h = new() { Limit = random.Next(1, 4) };
+        using Harness h = new(offloadSlotCalls: offloadSlotCalls) { Limit = random.Next(1, 4) };
         List<TaskCompletionSource<bool>> pendingGates = new(); // appended by the pool threads, taken by the test thread: guarded by gateLock
         object gateLock = new();
         bool chaos = true;
