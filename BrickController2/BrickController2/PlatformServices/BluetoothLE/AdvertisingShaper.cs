@@ -943,6 +943,20 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
+        /// true while a start or an operation on a set is running or planned (for the tests, to wait for the end of all work)
+        /// </summary>
+        internal bool HasWorkInFlight
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _startInFlight || _slots.Any(s => s.Busy) || _streams.Any(s => s.Assigning);
+                }
+            }
+        }
+
+        /// <summary>
         /// Checks the bookkeeping for the tests: a stream owns at most one set and owner and set agree.
         /// </summary>
         /// <returns>a description of the first violation, null if the state is consistent</returns>

@@ -42,7 +42,7 @@ public class AdvertisingShaperTests
     private sealed class Harness : IDisposable
     {
         public ManualTimeProvider Time { get; } = new();
-        public List<FakeAdvertisingSlot> Slots { get; } = new();
+        public SynchronizedList<FakeAdvertisingSlot> Slots { get; } = new();
         public int Limit { get; set; } = int.MaxValue;
         public int FactoryCalls { get; private set; }
 
@@ -78,7 +78,9 @@ public class AdvertisingShaperTests
                     _recorded.Add(0);
                 }
 
-                foreach (FakeAdvertisingSlot.Call call in Slots[i].Calls.Skip(_recorded[i]))
+                // a snapshot: the sets append to their call list from pool threads
+                FakeAdvertisingSlot.Call[] calls = Slots[i].Calls.ToArray();
+                foreach (FakeAdvertisingSlot.Call call in calls.Skip(_recorded[i]))
                 {
                     // a start that failed never got the payload on air
                     if (call.Data != null && Slots[i].StartSucceeds)
@@ -87,7 +89,7 @@ public class AdvertisingShaperTests
                     }
                 }
 
-                _recorded[i] = Slots[i].Calls.Count;
+                _recorded[i] = calls.Length;
             }
         }
 
@@ -139,6 +141,20 @@ public class AdvertisingShaperTests
 
             Record();
             return delay;
+        }
+
+        /// <summary>
+        /// Waits (real time, bounded) until no start or operation of the shaper is running any more. The operations finish on
+        /// pool threads, so a round alone does not tell that the state has settled.
+        /// </summary>
+        public async Task WaitUntilIdleAsync()
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Shaper.HasWorkInFlight)
+            {
+                DateTime.UtcNow.Should().BeBefore(deadline, "the shaper must finish all running operations");
+                await Task.Yield();
+            }
         }
 
         /// <summary>Starts a stream (payload is one byte) and runs the rounds.</summary>
@@ -1102,21 +1118,32 @@ public class AdvertisingShaperTests
     {
         Random random = new(seed);
         using Harness h = new() { Limit = random.Next(1, 4) };
-        List<TaskCompletionSource<bool>> pendingGates = new();
+        List<TaskCompletionSource<bool>> pendingGates = new(); // appended by the pool threads, taken by the test thread: guarded by gateLock
+        object gateLock = new();
         bool chaos = true;
 
-        // every operation of a set is immediate, delayed until the test releases it, or fails at once
-        h.OnCreate = slot => slot.Interceptor = _ =>
+        // every operation of a set is immediate, delayed until the test releases it, or fails at once;
+        // the decisions come from a random sequence per set (the operations of one set never overlap), so they do not
+        // depend on which thread asks first
+        h.OnCreate = slot =>
         {
-            int dice = chaos ? random.Next(10) : 9;
-            if (dice < 3)
+            Random decisions = new(seed * 1000 + h.Slots.Count);
+            slot.Interceptor = _ =>
             {
-                TaskCompletionSource<bool> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                pendingGates.Add(gate);
-                return gate.Task;
-            }
+                int dice = chaos ? decisions.Next(10) : 9;
+                if (dice < 3)
+                {
+                    TaskCompletionSource<bool> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    lock (gateLock)
+                    {
+                        pendingGates.Add(gate);
+                    }
 
-            return dice == 3 ? Task.FromResult(false) : null;
+                    return gate.Task;
+                }
+
+                return dice == 3 ? Task.FromResult(false) : null;
+            };
         };
 
         const int StreamCount = 6;
@@ -1149,13 +1176,26 @@ public class AdvertisingShaperTests
                     newest[id] = null;
                     streams[id] = h.Shaper.CreateStream();
                     break;
-                case < 88 when pendingGates.Count > 0:
-                    int index = random.Next(pendingGates.Count);
-                    pendingGates[index].TrySetResult(random.Next(5) != 0);
-                    pendingGates.RemoveAt(index);
+                case < 88:
+                    lock (gateLock)
+                    {
+                        if (pendingGates.Count > 0)
+                        {
+                            int index = random.Next(pendingGates.Count);
+                            pendingGates[index].TrySetResult(random.Next(5) != 0);
+                            pendingGates.RemoveAt(index);
+                        }
+                    }
+
                     break;
-                case < 92 when h.Active.Count > 0:
-                    h.Active[random.Next(h.Active.Count)].RaiseLost();
+                case < 92:
+                    // one snapshot: the sets start and stop on pool threads while the test picks one
+                    List<FakeAdvertisingSlot> running = h.Active;
+                    if (running.Count > 0)
+                    {
+                        running[random.Next(running.Count)].RaiseLost();
+                    }
+
                     break;
                 case < 95:
                     h.Limit = random.Next(0, 5);
@@ -1172,14 +1212,19 @@ public class AdvertisingShaperTests
         h.Limit = int.MaxValue;
         for (int i = 0; i < 700; i++)
         {
-            foreach (TaskCompletionSource<bool> gate in pendingGates)
+            lock (gateLock)
             {
-                gate.TrySetResult(true);
+                foreach (TaskCompletionSource<bool> gate in pendingGates)
+                {
+                    gate.TrySetResult(true);
+                }
+
+                pendingGates.Clear();
             }
 
-            pendingGates.Clear();
             h.Time.AdvanceMs(100);
             await h.SettleAsync();
+            await h.WaitUntilIdleAsync();
         }
 
         h.Shaper.FindInvariantViolation().Should().BeNull();
