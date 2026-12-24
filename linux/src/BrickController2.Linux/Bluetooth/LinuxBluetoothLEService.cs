@@ -40,6 +40,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// <param name="logger">Logger.</param>
     /// <param name="useShaper">True: advertising devices share the hardware sets through the advertising shaper; false: one instance per device.</param>
     /// <param name="advertisingSets">Number of hardware advertising sets the shaper may use (see <see cref="ClampSets"/>).</param>
+    /// <param name="advertisingDwellMs">Dwell of a telegram on a set in milliseconds (see <see cref="ClampDwell"/>).</param>
     /// <param name="stick">Optional USB advertiser stick; asked before the kernel advertiser is used (null = no stick support).</param>
     public LinuxBluetoothLEService(
         IBlueZClient client,
@@ -48,6 +49,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         ILogger<LinuxBluetoothLEService> logger,
         bool useShaper = false,
         int advertisingSets = 1,
+        int advertisingDwellMs = DefaultDwellMs,
         IStickAdvertiserSelector? stick = null)
     {
         _stick = stick;
@@ -56,10 +58,10 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         _transportFactory = transportFactory;
         _logger = logger;
         UseShaper = useShaper;
-        _shaperOptions = new AdvertisingShaperOptions { MaxSets = ClampSets(advertisingSets) };
+        _shaperOptions = new AdvertisingShaperOptions { MaxSets = ClampSets(advertisingSets), Dwell = TimeSpan.FromMilliseconds(ClampDwell(advertisingDwellMs)) };
         // the shaper always exists (so the MCP tool can report it); without streams it is idle and runs no pump
         _shaper = new AdvertisingShaper(CreateSlot, _shaperOptions, logger);
-        _logger.LogInformation("Advertising shaper: {Mode}, {Sets} hardware set(s)", useShaper ? "on" : "off", _shaperOptions.MaxSets);
+        _logger.LogInformation("Advertising shaper: {Mode}, {Sets} hardware set(s), dwell {Dwell} ms", useShaper ? "on" : "off", _shaperOptions.MaxSets, (int)_shaperOptions.Dwell.TotalMilliseconds);
     }
 
     /// <summary>
@@ -76,6 +78,17 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// Upper bound of the number of sets: the number of hardware sets is a setting, never more than the 32 the shaper allows.
     /// </summary>
     public const int MaxConfigurableSets = 32;
+
+    /// <summary>
+    /// Default dwell on Linux (the shared option has 120 ms, tuned for Android).
+    /// </summary>
+    public const int DefaultDwellMs = 40;
+
+    /// <summary>
+    /// Limits the configured dwell to 20..1000 ms.
+    /// </summary>
+    /// <param name="milliseconds">Configured value.</param>
+    public static int ClampDwell(int milliseconds) => Math.Clamp(milliseconds, 20, 1000);
 
     /// <summary>
     /// Limits the configured number of hardware sets to 1..<see cref="MaxConfigurableSets"/>.

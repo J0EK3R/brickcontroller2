@@ -12,6 +12,23 @@ protection), see the Security section of the README for the limits.
 - A single legacy advertising set is shared: several advertising vendors in parallel are time-sliced.
 - The connection is plain HTTP; use it in a trusted network or put a reverse proxy in front.
 
+## Advertising shaper
+
+Settings in `settings.json` (section `Bluetooth`) or environment variables (a systemd drop-in works), read at start:
+
+| Setting | Environment | Default | Meaning |
+|---|---|---|---|
+| `AdvertisingShaper` | `BC2_ADVERTISING_SHAPER=on\|off` | off | on: all advertising devices share the hardware sets through the shaper; off: one kernel instance per device |
+| `AdvertisingSets` | `BC2_ADVERTISING_SETS=n` | 1 | hardware sets the shaper may use (1..32; the CYW43455 has one legacy set) |
+| `AdvertisingDwellMs` | `BC2_ADVERTISING_DWELL_MS=ms` | 40 | time a telegram stays on a set before the next stream gets it (20..1000); Android keeps its own 120 ms |
+
+On a legacy controller every data update restarts the advertising and sends at once, so a short dwell gives each device many
+more telegrams. Measured on a Raspberry Pi 5 with five devices (telegrams per device and second, longest gap): 120 ms 1.6/s, up to
+1237 ms; 60 ms 3.2/s, 322 ms; 30 ms 6.1/s, 328 ms.
+
+The mode is logged at start and shown on the status page. Example: `sudo systemctl edit brickcontroller2` and add
+`[Service]` / `Environment=BC2_ADVERTISING_SHAPER=on`, then `sudo systemctl restart brickcontroller2`.
+
 ## Timers and the thread pool
 
 The thread pool creates threads at once only up to its minimum (the number of cores, four on a Pi) and then adds one every 0.5 to 1 s.

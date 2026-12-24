@@ -89,6 +89,12 @@ public sealed class HostSettings
         /// The environment variable BC2_ADVERTISING_SETS overrides it.
         /// </summary>
         public int AdvertisingSets { get; set; } = 1;
+
+        /// <summary>
+        /// Dwell of a telegram on a shaper set in milliseconds (20..1000, default 40). The environment variable
+        /// BC2_ADVERTISING_DWELL_MS overrides it.
+        /// </summary>
+        public int AdvertisingDwellMs { get; set; } = 40;
     }
 
     private static readonly JsonSerializerOptions Json = new()

@@ -38,6 +38,7 @@ public static class LinuxBluetooth
                 logger,
                 options.AdvertisingShaper,
                 options.AdvertisingSets,
+                options.AdvertisingDwellMs,
                 stick: c.ResolveOptional<IStickAdvertiserSelector>());
         }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: lifecycle service and diagnostics need the real service
 
