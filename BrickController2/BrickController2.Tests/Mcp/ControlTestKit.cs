@@ -759,6 +759,23 @@ public sealed class ControlHarness : IDisposable
             Devices.Remove(d);
             return Task.CompletedTask;
         });
+        ManualFactory.SetupGet(m => m.FactoryDataList).Returns(ManualData);
+        DeviceManager.Setup(m => m.CreateDeviceAsync(It.IsAny<DeviceType>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>())).Returns<DeviceType, string, string, byte[]>((type, name, address, _) =>
+        {
+            CreateCalls.Add($"{type}#{address}:{name}");
+            if (CreateFailure is not null)
+            {
+                throw CreateFailure;
+            }
+
+            // Like the real manager: only a supported type produces a device (SBrick stands for all), others create nothing.
+            if (type == DeviceType.SBrick && !Devices.Any(d => d.Address == address))
+            {
+                AddDevice(address);
+            }
+
+            return Task.CompletedTask;
+        });
         Server.SetupGet(s => s.Status).Returns(new McpServerStatus(McpServerState.Running, "http://x", null));
         Leases = new OutputLeaseManager(Clock, Outputs, Audit);
         Raw = new RawSender(Registry, Audit, Clock);
@@ -780,6 +797,8 @@ public sealed class ControlHarness : IDisposable
         Creations.SetupGet(c => c.Creations).Returns(CreationList);
         ScanDevices = new ScanDevicesTool(Gate, DeviceManager.Object, Session, Management, Advertiser, Audit, Clock);
         RenameDevice = new RenameDeviceTool(Gate, DeviceManager.Object, Session, Management, StateGuard, Audit);
+        ListManual = new ListManualDevicesTool(Catalog);
+        AddManual = new AddManualDevicesTool(Gate, DeviceManager.Object, Session, Management, Catalog, Audit);
         DeleteDevice = new DeleteDeviceTool(Gate, DeviceManager.Object, Session, Management, StateGuard, Leases, new Lazy<ICreationManager>(() => Creations.Object), Audit);
         GetUiState = new GetUiStateTool(Navigator, Session, Clock);
         Navigate = new NavigateTool(Gate, DeviceManager.Object, Session, Navigator, Creations.Object, Audit, Clock);
@@ -819,6 +838,13 @@ public sealed class ControlHarness : IDisposable
     public ScanDevicesTool ScanDevices { get; }
     public RenameDeviceTool RenameDevice { get; }
     public DeleteDeviceTool DeleteDevice { get; }
+    public ListManualDevicesTool ListManual { get; }
+    public AddManualDevicesTool AddManual { get; }
+    public Mock<IManualDeviceManager> ManualFactory { get; } = new();
+    public List<IDeviceFactoryData> ManualData { get; } = [];
+    public List<string> CreateCalls { get; } = [];
+    public Exception? CreateFailure { get; set; }
+    private ManualDeviceCatalog Catalog => new(ManualFactory.Object, DeviceManager.Object);
     public FakeNavigator Navigator { get; } = new();
     public Mock<ICreationManager> Creations { get; } = new();
     public ObservableCollection<Creation> CreationList { get; } = [];
