@@ -1,0 +1,16 @@
+@* Connection state of a device as a coloured badge. *@
+<span class="badge @Css" data-state="@State">@State</span>
+
+@code {
+    /// <summary>
+    /// The state to show.
+    /// </summary>
+    [Parameter, EditorRequired] public DeviceState State { get; set; }
+
+    private string Css => State switch
+    {
+        DeviceState.Connected => "ok",
+        DeviceState.Disconnected => "",
+        _ => "warn",
+    };
+}

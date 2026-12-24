@@ -1,0 +1,19 @@
+@* Renders the toasts of the circuit (placed once in the main layout). *@
+@implements IDisposable
+@inject ToastService Toasts
+<div class="toasts" aria-live="polite">
+    @foreach (var toast in Toasts.Items)
+    {
+        <div class="toast @(toast.IsError ? "err" : "")" @key="toast.Id" role="status">@toast.Text</div>
+    }
+</div>
+
+@code {
+    /// <inheritdoc />
+    protected override void OnInitialized() => Toasts.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => Toasts.Changed -= OnChanged;
+}

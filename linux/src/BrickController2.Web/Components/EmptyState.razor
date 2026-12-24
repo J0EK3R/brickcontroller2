@@ -1,0 +1,32 @@
+@* Friendly placeholder for lists without entries; the child content holds the call to action. *@
+<div class="empty">
+    <Icon Name="@Icon" />
+    <h3>@Title</h3>
+    @if (Text is not null)
+    {
+        <p>@Text</p>
+    }
+    @ChildContent
+</div>
+
+@code {
+    /// <summary>
+    /// Icon name.
+    /// </summary>
+    [Parameter] public string Icon { get; set; } = "device";
+
+    /// <summary>
+    /// Headline.
+    /// </summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Explanation.
+    /// </summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>
+    /// Buttons below the text.
+    /// </summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

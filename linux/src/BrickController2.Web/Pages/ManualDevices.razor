@@ -1,0 +1,146 @@
+@page "/devices/manual"
+@inject ManualDeviceService Manual
+@inject IDialogService Dialogs
+@inject ITranslationService T
+@inject NavigationManager Nav
+@inject ToastService Toasts
+
+<PageHeader Title="Add devices manually" Subtitle="Tick the devices you want to have, untick the ones you want to remove." BackHref="devices">
+    <Actions>
+        <button class="primary" id="manual-apply" disabled="@_plan.IsEmpty" @onclick="ApplyAsync"><Icon Name="check" />Apply@(_plan.IsEmpty ? "" : $" ({_plan.ToCreate.Count} add, {_plan.ToDelete.Count} remove)")</button>
+    </Actions>
+</PageHeader>
+
+<div class="toolbar">
+    <input class="search" type="search" id="manual-search" placeholder="Search vendor, type or name" @bind="_search" @bind:event="oninput" />
+    <button @onclick="() => SetAll(true)">Expand all</button>
+    <button @onclick="() => SetAll(false)">Collapse all</button>
+</div>
+
+@if (_groups.Count == 0)
+{
+    <EmptyState Icon="device" Title="No manual devices available" Text="This host has no devices that can be added by hand." />
+}
+
+<div class="stack" id="manual-list">
+    @foreach (var group in _groups.Where(MatchesGroup))
+    {
+        var open = !_collapsed.Contains(group.Name) || !string.IsNullOrWhiteSpace(_search);
+        <div class="card" data-group="@group.Name">
+            <button class="group-title" @onclick="() => Toggle(group.Name)" aria-expanded="@open">
+                <Icon Name="@(open ? "chevron-down" : "chevron")" />
+                <span class="grow">@group.Name</span>
+                <span class="badge">@group.Entries.Count(e => _ticked.Contains(e.Key))/@group.Entries.Count</span>
+            </button>
+            @if (open)
+            {
+                @foreach (var entry in group.Entries.Where(MatchesEntry))
+                {
+                    <label class="check-row" data-key="@entry.Key">
+                        <input type="checkbox" checked="@_ticked.Contains(entry.Key)" @onchange="e => Tick(entry, (bool)(e.Value ?? false))" />
+                        <span class="label">@entry.Data.Name <span class="muted">(@entry.Data.Address)</span></span>
+                        @if (entry.Existing is not null)
+                        {
+                            <span class="badge ok">added</span>
+                        }
+                    </label>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<ManualGroup> _groups = [];
+    private readonly HashSet<string> _ticked = [];
+    private readonly HashSet<string> _collapsed = [];
+    private string _search = string.Empty;
+    private ManualPlan _plan = new([], []);
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _groups = Manual.Groups();
+        // existing devices start ticked, like in the app
+        foreach (var entry in _groups.SelectMany(g => g.Entries).Where(e => e.Existing is not null))
+        {
+            _ticked.Add(entry.Key);
+        }
+
+        // large catalogs start collapsed, except the groups that already hold a device
+        foreach (var group in _groups.Where(g => !g.Entries.Any(e => e.Existing is not null)))
+        {
+            _collapsed.Add(group.Name);
+        }
+
+        Replan();
+    }
+
+    private bool MatchesGroup(ManualGroup group) => string.IsNullOrWhiteSpace(_search)
+        || group.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || group.Entries.Any(MatchesEntry);
+
+    private bool MatchesEntry(ManualEntry entry) => string.IsNullOrWhiteSpace(_search)
+        || entry.Data.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || entry.Data.VendorName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || entry.Data.DeviceTypeName.Contains(_search, StringComparison.OrdinalIgnoreCase);
+
+    private void Toggle(string name)
+    {
+        if (!_collapsed.Remove(name))
+        {
+            _collapsed.Add(name);
+        }
+    }
+
+    private void SetAll(bool expanded)
+    {
+        _collapsed.Clear();
+        if (!expanded)
+        {
+            _collapsed.UnionWith(_groups.Select(g => g.Name));
+        }
+    }
+
+    private void Tick(ManualEntry entry, bool on)
+    {
+        if (on)
+        {
+            _ticked.Add(entry.Key);
+        }
+        else
+        {
+            _ticked.Remove(entry.Key);
+        }
+
+        Replan();
+    }
+
+    private void Replan() => _plan = ManualDeviceService.Plan(_groups, _ticked);
+
+    /// <summary>
+    /// Asks for confirmation when devices would be deleted, then creates and deletes in one go.
+    /// </summary>
+    private async Task ApplyAsync()
+    {
+        if (_plan.ToDelete.Count > 0)
+        {
+            var text = "These devices will be deleted:\n" + string.Join("\n", _plan.ToDelete.Select(d => "- " + d.Name));
+            var users = Manual.CreationsUsing(_plan.ToDelete);
+            if (users.Count > 0)
+            {
+                text += $"\n\nCreations that use them: {string.Join(", ", users)}";
+            }
+
+            if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, "Apply", T.Translate("Cancel"), default))
+            {
+                return;
+            }
+        }
+
+        var plan = _plan;
+        await Dialogs.ShowProgressDialogAsync(false, (_, _) => Manual.ApplyAsync(plan), T.Translate("Applying"));
+        Toasts.Show($"Added {plan.ToCreate.Count}, removed {plan.ToDelete.Count} device(s)");
+        Nav.NavigateTo("devices");
+    }
+}

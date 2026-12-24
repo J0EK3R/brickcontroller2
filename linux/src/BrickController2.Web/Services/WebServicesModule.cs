@@ -1,5 +1,6 @@
 // WebServicesModule: Autofac registrations of the web layer, added to the host composition as an extra module.
 using Autofac;
+using BrickController2.UI.Services.Dialog;
 
 namespace BrickController2.Web.Services;
 
@@ -30,8 +31,13 @@ public sealed class WebServicesModule : Module
         builder.RegisterInstance(_logBuffer);
         builder.RegisterInstance(new PlayOptions());
         builder.Register(_ => new CircuitRegistry()).AsSelf().As<ICircuitRegistry>().SingleInstance();
+        builder.RegisterType<DeviceImages>().AsSelf().SingleInstance();
+        builder.RegisterType<ManualDeviceService>().AsSelf().SingleInstance();
         builder.RegisterType<ScanService>().AsSelf().SingleInstance();
         builder.RegisterType<ManualConnectionService>().AsSelf().SingleInstance();
         builder.RegisterType<PlaySession>().AsSelf().SingleInstance();
+
+        // the core dialog service forwards to the dialog server that the layout of the newest browser tab registers
+        builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();
     }
 }
