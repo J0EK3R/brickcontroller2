@@ -21,6 +21,26 @@ namespace BrickController2.Mqtt.DI;
 /// </summary>
 public sealed class MqttControlModule : Module
 {
+    private readonly Action<Action> _dispatch;
+
+    /// <summary>
+    /// Creates the module with the MAUI behaviour (the platform heads use this constructor; the generic
+    /// <c>RegisterModule&lt;T&gt;()</c> needs it).
+    /// </summary>
+    public MqttControlModule() : this(null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the module. The optional hook is for hosts without MAUI Essentials; the platform heads pass nothing and
+    /// keep the MAUI behaviour.
+    /// </summary>
+    /// <param name="dispatch">Runs an action on the UI thread (default: <c>MainThread.BeginInvokeOnMainThread</c>).</param>
+    public MqttControlModule(Action<Action>? dispatch)
+    {
+        _dispatch = dispatch ?? MainThread.BeginInvokeOnMainThread;
+    }
+
     /// <inheritdoc />
     protected override void Load(ContainerBuilder builder)
     {
@@ -32,7 +52,7 @@ public sealed class MqttControlModule : Module
         builder.RegisterType<MqttInputDeviceService>().AsSelf().As<IInputDeviceService>().As<IStartable>().SingleInstance();
 
         // events and device changes belong on the UI thread, like the gamepads
-        var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
+        var dispatch = TypedParameter.From(_dispatch);
         builder.RegisterType<MqttStopAllAction>().AsSelf().WithParameter(dispatch).SingleInstance();
 
         // creation info: the play source reads the core registry (hook play-observer), the publisher is a feature of the client service
