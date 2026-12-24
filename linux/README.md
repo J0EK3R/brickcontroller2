@@ -46,8 +46,9 @@ list), the action editor (every field of a controller action: device, scope, cha
 type, characteristic, maximum output, active / dead zone, servo and stepper angles, sequence, macro and option, with a live
 response curve), Sequences (list, step editor with value / duration, loop, interpolate, preview, copy), Import / export
 (JSON files and pasted text; a taken name gets a numeric suffix), Play (full screen), Help (the embedded help documents of
-the app, language follows the browser, device manuals from the device page), Settings (appearance, host, access token and,
-with the extension, MCP and MQTT), Status (host, Bluetooth, devices, play session, integrations, filterable log) and About.
+the app, language follows the browser, device manuals from the device page), Settings (a tree of topics on the left, the selected topic on the right: appearance,
+the generic settings rows of the core and the blocks, web access / token, with the extension MCP and MQTT, host; search box,
+the topic is in the URL `/settings/<topic>`, a drop-down replaces the tree on phones), Status (host, Bluetooth, devices, play session, integrations, filterable log) and About.
 The Settings page renders the generic settings rows of the core (`ISettingsItem`) with the same dialogs as the app.
 
 ## MCP server and MQTT client (optional extension)

@@ -1,0 +1,97 @@
+@* Left pane of the settings page: search box, the tree of topics (parents expand and collapse) and, on phones, a drop-down
+   with the same topics instead of the tree. Selecting a topic navigates to /settings/<id>, so the URL always names the topic
+   (deep links, back button). *@
+@inject NavigationManager Nav
+
+<div class="st-pane">
+    <input class="search" type="search" id="settings-search" placeholder="Search settings" aria-label="Search settings"
+           value="@Search" @oninput="e => SearchChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)" />
+
+    @* phones: a drop-down above the content replaces the tree *@
+    <select class="st-select" id="settings-topic-select" aria-label="Settings topic" @onchange="OnTopicSelected">
+        @foreach (var (topic, depth) in Leaves(Visible))
+        {
+            <option value="@topic.Id" selected="@(topic.Id == Selected.Id)">@(depth > 0 ? "\u2003" : "")@topic.Title</option>
+        }
+    </select>
+
+    <nav class="card st-tree" role="tree" aria-label="Settings topics" id="settings-tree">
+        @if (Visible.Count == 0)
+        {
+            <div class="muted st-none">No topic matches.</div>
+        }
+        @foreach (var root in Visible)
+        {
+            @Node(root)
+        }
+    </nav>
+</div>
+
+@code {
+    /// <summary>
+    /// The tree to show (already filtered by the search text).
+    /// </summary>
+    [Parameter, EditorRequired] public IReadOnlyList<SettingsTopic> Visible { get; set; } = [];
+
+    /// <summary>
+    /// The topic whose content is shown.
+    /// </summary>
+    [Parameter, EditorRequired] public SettingsTopic Selected { get; set; } = default!;
+
+    /// <summary>
+    /// Ids of the parents that are collapsed by the user.
+    /// </summary>
+    [Parameter] public ISet<string> Collapsed { get; set; } = new HashSet<string>();
+
+    /// <summary>
+    /// The search text.
+    /// </summary>
+    [Parameter] public string Search { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Raised on every change of the search text.
+    /// </summary>
+    [Parameter] public EventCallback<string> SearchChanged { get; set; }
+
+    // a parent is open unless the user collapsed it; while searching every parent is open (the hits are what counts)
+    private bool IsOpen(SettingsTopic topic) => !string.IsNullOrWhiteSpace(Search) || !Collapsed.Contains(topic.Id);
+
+    private void OnTopicSelected(ChangeEventArgs e) => Nav.NavigateTo("settings/" + e.Value);
+
+    private void Toggle(SettingsTopic topic)
+    {
+        if (!Collapsed.Remove(topic.Id))
+        {
+            Collapsed.Add(topic.Id);
+        }
+    }
+
+    // leaves with their depth, for the phone drop-down
+    private static IEnumerable<(SettingsTopic Topic, int Depth)> Leaves(IEnumerable<SettingsTopic> topics, int depth = 0)
+        => topics.SelectMany(t => t.IsParent ? Leaves(t.Children, depth + 1) : [(t, depth)]);
+
+    private RenderFragment Node(SettingsTopic topic) => @<div class="st-node" role="none">
+        @if (topic.IsParent)
+        {
+            var open = IsOpen(topic);
+            <button type="button" class="st-row st-parent" role="treeitem" aria-expanded="@(open ? "true" : "false")" data-topic="@topic.Id"
+                    @onclick="() => Toggle(topic)">
+                <Icon Name="@(open ? "chevron-down" : "chevron")" Class="tiny" />@topic.Title
+            </button>
+            @if (open)
+            {
+                <div class="st-children" role="group">
+                    @foreach (var child in topic.Children)
+                    {
+                        @Node(child)
+                    }
+                </div>
+            }
+        }
+        else
+        {
+            <a class="st-row st-leaf @(topic.Id == Selected.Id ? "active" : "")" role="treeitem" href="settings/@topic.Id" data-topic="@topic.Id"
+               aria-selected="@(topic.Id == Selected.Id ? "true" : "false")" aria-current="@(topic.Id == Selected.Id ? "page" : null)">@topic.Title</a>
+        }
+    </div>;
+}

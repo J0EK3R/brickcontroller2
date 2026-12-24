@@ -117,3 +117,15 @@ def add_manual_device(s, search="MK 4.0"):
     s.page.locator(".manual-entry").nth(0).locator("input").check()
     s.page.click("#manual-apply")
     s.page.wait_for_selector("#device-list")
+
+
+def open_settings_row(s, key):
+    """Opens the settings topic that contains the generic row `key` (data-setting) by walking the topic tree."""
+    s.goto("/settings")
+    s.page.wait_for_selector("#settings-tree a.st-leaf")
+    for topic in s.page.locator("#settings-tree a.st-leaf").evaluate_all("els => els.map(e => e.dataset.topic)"):
+        s.page.click(f"#settings-tree a[data-topic='{topic}']")
+        s.page.wait_for_selector(f"#settings-content[data-topic='{topic}']")
+        if s.page.locator(f"[data-setting='{key}']").count() > 0:
+            return
+    raise SystemExit(f"FAIL no settings topic contains the row {key!r}")

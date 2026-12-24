@@ -59,7 +59,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")
 stop_host
 
 if [ "$ui" = 1 ]; then
-    for spec in ui-smoke.py m1_shell.py m3_devices.py m4_device_detail.py m5_creations.py m6_sequences.py m7_help_status.py m9_views.py m2_integrations.py; do
+    for spec in ui-smoke.py m1_shell.py m3_devices.py m4_device_detail.py m5_creations.py m6_sequences.py m7_help_status.py m9_views.py m10_settings_tree.py m2_integrations.py; do
         # the integrations spec needs the extension assembly next to the host
         if [ "$spec" = m2_integrations.py ] && ! ls "$(dirname "$dll")"/BrickController2.Linux.Ext*.dll >/dev/null 2>&1; then continue; fi
         start_host --require-token
