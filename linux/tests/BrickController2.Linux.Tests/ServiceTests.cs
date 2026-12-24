@@ -333,3 +333,52 @@ public class PlaySessionTests
         await session.StopAsync();
     }
 }
+
+/// <summary>
+/// A device whose <c>PropertyChanged</c> has a subscriber (the MCP device observer and the MQTT publishers do this) must
+/// connect, take outputs and disconnect on this host: the change notification must not need the MAUI main thread.
+/// </summary>
+[Collection("process-environment")]
+public class ObservedAdvertisingDeviceTests
+{
+    [Fact]
+    public async Task ConnectSetOutputAndDisconnectWork_WhileSomeoneObservesTheDevice()
+    {
+        using var h = await Harness.CreateAsync();
+        var manager = h.Container.Resolve<IDeviceManager>();
+        // MK4 is an advertising device (MK_DIY of the simulation is a GATT device)
+        const string address = "Device1";
+        await manager.CreateDeviceAsync(DeviceType.MK4, "MK4", address, []);
+        var device = manager.GetDeviceById($"MK4#{address}")!;
+        var states = new List<DeviceState>();
+        // the subscriber is what makes RaisePropertyChanged post to the dispatcher
+        device.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Device.DeviceState))
+            {
+                lock (states)
+                {
+                    states.Add(device.DeviceState);
+                }
+            }
+        };
+        var manual = h.Container.Resolve<ManualConnectionService>();
+        h.Circuits.Up("owner");
+
+        (await manual.ConnectAsync(device, "owner")).Should().Be(DeviceConnectionResult.Ok);
+        device.DeviceState.Should().Be(DeviceState.Connected);
+        manual.SetOutput(device, 0, 1f);
+        (await Wait.UntilAsync(() => h.Sim.Advertisers.Any(a => a.Log.Count > 0))).Should().BeTrue("the output reaches the advertiser");
+
+        await manual.DisconnectAsync(device);
+
+        device.DeviceState.Should().Be(DeviceState.Disconnected);
+        (await Wait.UntilAsync(() =>
+        {
+            lock (states)
+            {
+                return states.Contains(DeviceState.Connected) && states.Contains(DeviceState.Disconnected);
+            }
+        })).Should().BeTrue("the observer was told about both states");
+    }
+}
