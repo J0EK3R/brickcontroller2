@@ -1,5 +1,7 @@
 // Tool advertising_shaper: state, counters and runtime tuning of the advertising shaper (test builds).
+using System;
 using System.Linq;
+using BrickController2.McpServer.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,14 +22,17 @@ public sealed class AdvertisingShaperTool : IMcpTool
     private static readonly string[] Properties = ["maxSets", "dwellMs", "repeatBudgetMs", "minUpdateIntervalMs", "resetCounters", "restartSet", "restartAllSets", "advertisingIntervalMs", "advertisingType"];
     private readonly ControlGate _gate;
     private readonly IAdvertisingShaperDiagnostics? _diagnostics;
+    private readonly IRuntimeLoadDiagnostics? _runtime;
 
     /// <summary>
     /// Creates the tool.
     /// </summary>
     /// <param name="gate">Policy gate (needed for changes only).</param>
     /// <param name="diagnostics">The shaper of the platform, null if the platform has none.</param>
-    public AdvertisingShaperTool(ControlGate gate, IAdvertisingShaperDiagnostics? diagnostics = null)
+    /// <param name="runtime">Thread pool and timer measurements of the process, null if the platform has none.</param>
+    public AdvertisingShaperTool(ControlGate gate, IAdvertisingShaperDiagnostics? diagnostics = null, IRuntimeLoadDiagnostics? runtime = null)
     {
+        _runtime = runtime;
         _gate = gate;
         _diagnostics = diagnostics;
     }
@@ -38,7 +43,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
     /// <inheritdoc />
     public string Description =>
         "Diagnostics of the advertising shaper (Android, Linux). Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
-        + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC, per set the last start/update/stop callback with time and status, last issued update, updates issued, callbacks received and missing; reset by resetCounters). "
+        + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC, per set the last start/update/stop callback with time and status, last issued update, updates issued, callbacks received and missing; reset by resetCounters). Where the platform measures it, 'runtime' holds the longest thread-pool queue wait, dedicated-thread sleep lateness and Task.Delay lateness of the process with the pool counters, to tell a starved pool from a slow operating system. "
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
         + "dwellMs, repeatBudgetMs, minUpdateIntervalMs (spacing the handlers keep between two updates of a stream, default 20 ms, reported in settings), resetCounters. "
         + "Experiments on a silent phone: restartSet (set number as in timings.sets) or restartAllSets stop the Android set(s) and start them again with the latest telegram of their streams; devices stay connected, no update is lost; restartAllSets stops ALL sets first and only then starts them one by one; the answer lists per set whether it started ('restart'). "
@@ -65,7 +70,9 @@ public sealed class AdvertisingShaperTool : IMcpTool
     {
         if (_diagnostics is null)
         {
-            return new JsonObject { ["supported"] = false, ["message"] = "Not supported: this platform has no advertising shaper." };
+            var unsupported = new JsonObject { ["supported"] = false, ["message"] = "Not supported: this platform has no advertising shaper." };
+            AddRuntime(unsupported, reset: false);
+            return unsupported;
         }
 
         // everything is validated before anything is applied
@@ -82,15 +89,51 @@ public sealed class AdvertisingShaperTool : IMcpTool
             _diagnostics.Apply(change);
         }
 
+        // the runtime numbers belong to the same measuring period as the shaper counters
+        var resetRuntime = args.GetBool("resetCounters", false);
+
         // the restart comes after the change, so a new interval / type is used by it
         var restarted = restart is null ? null : await _diagnostics.RestartSetsAsync(restart, cancellationToken).ConfigureAwait(false);
         var answer = Describe(_diagnostics.GetSnapshot());
+        AddRuntime(answer, resetRuntime);
         if (restarted is not null)
         {
             answer["restart"] = DescribeRestart(restarted);
         }
 
         return answer;
+    }
+
+    // Adds the thread pool / timer measurements of the process (platforms that measure them), optionally starting a new period.
+    private void AddRuntime(JsonObject answer, bool reset)
+    {
+        if (_runtime is null)
+        {
+            return;
+        }
+
+        if (reset)
+        {
+            _runtime.Reset();
+        }
+
+        var r = _runtime.GetSnapshot();
+        answer["runtime"] = new JsonObject
+        {
+            ["poolQueueLatencyMs"] = Math.Round(r.PoolQueueLatencyMs, 1),
+            ["poolQueueLatencyAt"] = r.PoolQueueLatencyAt is { } a ? ToolJson.Timestamp(a) : null,
+            ["threadSleepLatenessMs"] = Math.Round(r.ThreadSleepLatenessMs, 1),
+            ["threadSleepLatenessAt"] = r.ThreadSleepLatenessAt is { } b ? ToolJson.Timestamp(b) : null,
+            ["timerLatenessMs"] = Math.Round(r.TimerLatenessMs, 1),
+            ["timerLatenessAt"] = r.TimerLatenessAt is { } c ? ToolJson.Timestamp(c) : null,
+            ["maxPendingWorkItems"] = r.MaxPendingWorkItems,
+            ["maxPoolThreads"] = r.MaxThreads,
+            ["poolThreadsNow"] = r.ThreadsNow,
+            ["pendingNow"] = r.PendingNow,
+            ["minWorkerThreads"] = r.MinWorkerThreads,
+            ["stallsOver300Ms"] = r.StallsOver300Ms,
+            ["stallsWithBacklog"] = r.StallsWithBusyPool,
+        };
     }
 
     // The sets to restart: null = no restart requested, an empty list is never returned (restartAllSets with no set is a no-op answer).

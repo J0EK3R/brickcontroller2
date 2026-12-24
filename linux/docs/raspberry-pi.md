@@ -34,7 +34,11 @@ The mode is logged at start and shown on the status page. Example: `sudo systemc
 The thread pool creates threads at once only up to its minimum (the number of cores, four on a Pi) and then adds one every 0.5 to 1 s.
 A few blocked pool threads therefore delay every timer of the process by up to a second (measured: eight blocked threads delay a
 100 ms timer by 900 ms with four cores, by 3 ms with a minimum of 32). The host raises the minimum to 32 at start, runs the keep-alive
-of the advertising instances on its own thread, and does not log ASP.NET page requests (below Warning).
+of the advertising instances on its own thread, and logs neither ASP.NET page requests (below Warning) nor every MCP request (warnings and errors of the MCP web server stay;
+`BC2_MCP_REQUEST_LOG=on` brings the request lines back). The MCP tool `advertising_shaper` reports under `runtime` the longest wait of a
+thread-pool work item, the lateness of a sleeping own thread and of `Task.Delay`, the pool counters and the number of stalls over
+300 ms (also logged as warning "Thread pool stall"): a stall with a long pool wait but a punctual own thread points to a starved pool,
+a late own thread to the operating system (CPU contention).
 
 ## Advertising instances outlive the process
 
