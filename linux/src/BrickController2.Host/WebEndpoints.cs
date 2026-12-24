@@ -194,7 +194,7 @@ public sealed class WebEndpoints
 
         _auth.SetToken(_tokens.Regenerate());
         SetCookie(ctx);
-        ctx.Response.Redirect("/settings?regenerated=1");
+        ctx.Response.Redirect("/settings/web-access?regenerated=1");
     }
 
     /// <summary>
@@ -225,7 +225,7 @@ public sealed class WebEndpoints
 
         _auth.SetRequired(required);
         _persistRequired(required);
-        ctx.Response.Redirect(required ? "/settings?access=on" : "/settings?access=off");
+        ctx.Response.Redirect(required ? "/settings/web-access?access=on" : "/settings/web-access?access=off");
     }
 
     /// <summary>
