@@ -21,31 +21,45 @@
     <EmptyState Icon="sequence" Title="No sequences yet" Text="A sequence is a list of steps (value and duration) that can be looped and interpolated." />
 }
 
-<div class="cards" id="sequence-list">
-    @foreach (var sequence in sequences)
-    {
-        <div class="card sequence" data-name="@sequence.Name">
-            <div class="row">
-                <Icon Name="sequence" />
-                <a class="grow name" href="sequences/@sequence.Id"><strong>@sequence.Name</strong></a>
-            </div>
-            <div class="row" style="margin-top:6px">
-                <span class="badge">@sequence.ControlPoints.Count step@(sequence.ControlPoints.Count == 1 ? "" : "s")</span>
-                <span class="badge">@((sequence.TotalDurationMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)) s</span>
-                @if (sequence.Loop) { <span class="badge info">loop</span> }
-                @if (sequence.Interpolate) { <span class="badge info">interpolate</span> }
-            </div>
-            <div class="actions">
-                <a class="btn primary" href="sequences/@sequence.Id"><Icon Name="edit" />Edit</a>
-                <button @onclick="() => CopyAsync(sequence)"><Icon Name="copy" />Copy</button>
-                <button @onclick="() => ExportAsync(sequence)"><Icon Name="export" />Export</button>
-                <button class="danger" @onclick="() => DeleteAsync(sequence)"><Icon Name="delete" />Delete</button>
-            </div>
-        </div>
-    }
-</div>
+@if (sequences.Count > 0)
+{
+    <div class="toolbar"><ViewMenu StorageKey="sequences" @bind-Mode="_mode" /></div>
+}
+
+<ListView TItem="Sequence" Items="sequences" Mode="_mode" Id="sequence-list" ItemClass="sequence" ItemKey="@(s => s.Id)"
+          ItemAttributes="@(s => new KeyValuePair<string, object>[] { new("data-name", s.Name) })"
+          Name="@(s => s.Name)" Href='@(s => "sequences/" + s.Id)' IconName="sequence" Columns="_columns"
+          Subtitle='@(s => StepsText(s) + " \u00B7 " + SecondsText(s))'>
+    <Badges Context="sequence">
+        <span class="badge">@StepsText(sequence)</span>
+        <span class="badge">@SecondsText(sequence)</span>
+        @if (sequence.Loop) { <span class="badge info">loop</span> }
+        @if (sequence.Interpolate) { <span class="badge info">interpolate</span> }
+    </Badges>
+    <Actions Context="sequence">
+        <a class="btn primary lv-hide-compact" href="sequences/@sequence.Id"><Icon Name="edit" />Edit</a>
+        <button title="Copy" @onclick="() => CopyAsync(sequence)"><Icon Name="copy" />Copy</button>
+        <button title="Export" @onclick="() => ExportAsync(sequence)"><Icon Name="export" />Export</button>
+        <button class="danger" title="Delete" @onclick="() => DeleteAsync(sequence)"><Icon Name="delete" />Delete</button>
+    </Actions>
+</ListView>
 
 @code {
+    private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
+
+    // columns of the Details view
+    private static readonly IReadOnlyList<ListColumn<Sequence>> _columns =
+    [
+        new("Steps", s => s.ControlPoints.Count.ToString(), s => s.ControlPoints.Count),
+        new("Duration", s => SecondsText(s), s => s.TotalDurationMs),
+        new("Loop", s => s.Loop ? "yes" : "no", s => s.Loop),
+        new("Interpolate", s => s.Interpolate ? "yes" : "no", s => s.Interpolate),
+    ];
+
+    private static string StepsText(Sequence s) => $"{s.ControlPoints.Count} step{(s.ControlPoints.Count == 1 ? "" : "s")}";
+
+    private static string SecondsText(Sequence s) => (s.TotalDurationMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
+
     private async Task<string?> AskNameAsync(string title, string initial)
     {
         var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);

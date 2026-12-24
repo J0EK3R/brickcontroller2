@@ -53,6 +53,7 @@ else if (Scan.LastFoundCount > 0)
                 <button class="@(_filter == value ? "on" : "")" @onclick="() => _filter = value">@label</button>
             }
         </div>
+        <ViewMenu StorageKey="devices" @bind-Mode="_mode" />
     </div>
 }
 
@@ -71,12 +72,29 @@ else if (Visible.Count == 0)
 }
 else
 {
-    <div class="cards" id="device-list">
-        @foreach (var device in Visible)
-        {
-            <DeviceCard @key="device.Id" Device="device" OnRename="RenameAsync" OnDelete="DeleteAsync" />
-        }
-    </div>
+    <ListView TItem="Device" Items="Visible" Mode="_mode" Id="device-list" ItemClass="device" ItemKey="@(d => d.Id)"
+              ItemAttributes="DeviceAttributes" Name="@(d => d.Name)" Href='@(d => "devices/" + Uri.EscapeDataString(d.Id))'
+              Subtitle='@(d => Names.Of(d.DeviceType) + " \u00B7 " + d.Address)' Columns="_columns">
+        <Picture Context="device"><DeviceImage Type="device.DeviceType" Alt="@device.Name" /></Picture>
+        <Badges Context="device">
+            <StateBadge State="device.DeviceState" />
+            @if (device.BatteryVoltage != "-")
+            {
+                <span class="badge" title="Battery"><Icon Name="battery" Class="tiny" />@device.BatteryVoltage@device.BatteryVoltageSign</span>
+            }
+            @if (device.FirmwareVersion != "-")
+            {
+                <span class="badge" title="Firmware">fw @device.FirmwareVersion</span>
+            }
+        </Badges>
+        <Extra Context="device">@(device.NumberOfChannels) output(s)</Extra>
+        <Actions Context="device">
+            <a class="btn primary lv-hide-compact" href="devices/@Uri.EscapeDataString(device.Id)">Open</a>
+            <DeviceHelpLink Type="device.DeviceType" />
+            <button title="Rename" @onclick="() => RenameAsync(device)"><Icon Name="edit" />Rename</button>
+            <button class="danger" title="Delete" @onclick="() => DeleteAsync(device)"><Icon Name="delete" />Delete</button>
+        </Actions>
+    </ListView>
 }
 
 @code {
@@ -86,6 +104,21 @@ else
     private bool _bluetoothOn = true;
     private string _search = string.Empty;
     private string _filter = "all";
+    private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
+
+    // columns of the Details view
+    private static readonly IReadOnlyList<ListColumn<Device>> _columns =
+    [
+        new("Type", d => Names.Of(d.DeviceType), d => Names.Of(d.DeviceType)),
+        new("State", d => d.DeviceState.ToString(), d => d.DeviceState.ToString(), Cell: d => b => { b.OpenComponent<StateBadge>(0); b.AddAttribute(1, "State", d.DeviceState); b.CloseComponent(); }),
+        new("Battery", d => d.BatteryVoltage == "-" ? "-" : d.BatteryVoltage + d.BatteryVoltageSign, d => d.BatteryVoltage),
+        new("Address", d => d.Address, d => d.Address, Mono: true),
+        new("Outputs", d => d.NumberOfChannels.ToString(), d => d.NumberOfChannels),
+    ];
+
+    // data attributes of a device element (used by the UI specs)
+    private static IEnumerable<KeyValuePair<string, object>> DeviceAttributes(Device d) =>
+        [new("data-address", d.Address), new("data-name", d.Name)];
 
     private string Subtitle => _devices.Count == 0 ? string.Empty : $"{_devices.Count} device(s), {_devices.Count(d => d.DeviceState == DeviceState.Connected)} connected";
 

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using BrickController2.DeviceManagement;
 using BrickController2.UI.Services.Help;
 using Markdig;
 using Markdig.Syntax;
@@ -40,6 +41,17 @@ public sealed class HelpPages
     /// </summary>
     /// <param name="path">Topic path.</param>
     public bool Has(string path) => Find(path, CultureInfo.CurrentUICulture) is not null;
+
+    /// <summary>
+    /// Topic path of the help document of a device type (<c>devices/&lt;type&gt;</c>, the same mapping as the app), or null when the
+    /// type has no help document.
+    /// </summary>
+    /// <param name="type">The device type.</param>
+    public string? TopicFor(DeviceType type)
+    {
+        var path = HelpTopic.ForDevice(type).Path;
+        return Has(path) ? path : null;
+    }
 
     /// <summary>
     /// Renders a topic to HTML, or returns null when it does not exist.
