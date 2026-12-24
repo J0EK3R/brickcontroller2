@@ -132,11 +132,19 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
     /// <summary>Numbers that expired through their timeout.</summary>
     public List<int> Expired { get; } = [];
 
+    /// <summary>When true the adapter is "powered off": every command is answered with status Not Powered (0x0F).</summary>
+    public bool PoweredOff { get; set; }
+
     public MgmtReply Execute(byte[] packet, ushort opcode)
     {
         lock (_lock)
         {
             var instance = packet.Length > 6 ? packet[6] : 0;
+            if (PoweredOff)
+            {
+                return new MgmtReply(opcode, 0x0F, []);
+            }
+
             switch (opcode)
             {
                 case MgmtProtocol.OpReadAdvertisingFeatures:
@@ -450,6 +458,23 @@ public class KernelTimeoutTests
 
         kernel.Active.Should().BeEmpty("the kernel removed the instance on its own");
         kernel.Expired.Should().Equal(5);
+    }
+
+    [Fact]
+    public async Task ADeviceWithoutShaperKeepsItsCurrentValueAliveAfterAnAdapterReset()
+    {
+        var (transport, kernel, clock) = Create();
+        var device = new LinuxAdvertiserDevice(transport, new AdvertisingInstancePool(), NullLogger.Instance);
+        await device.StartAdvertiseAsync(AdvertisingInterval.Low, TxPowerLevel.High, 0xF0FF, [1]);
+
+        kernel.Active.Clear(); // the adapter reset dropped the instance, the device is still connected
+        Run(transport, kernel, clock, seconds: 3, keepAlive: true);
+        kernel.Active.Should().BeEquivalentTo(new[] { device.Instance!.Value }, "the current value of a still connected device is re-created");
+
+        await device.StopAdvertiseAsync();
+        kernel.Active.Clear();
+        Run(transport, kernel, clock, seconds: 3, keepAlive: true);
+        kernel.Active.Should().BeEmpty("a stopped device is never re-created");
     }
 
     [Fact]
