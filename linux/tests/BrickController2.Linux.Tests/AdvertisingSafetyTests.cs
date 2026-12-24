@@ -494,7 +494,7 @@ public class KernelTimeoutTests
     }
 
     [Fact]
-    public async Task TheKeepAliveWaitsForTheIntervalAndSendsTheLastDataAgain()
+    public async Task TheKeepAliveWaitsForHalfAnIntervalAndSendsTheLastDataAgain()
     {
         var kernel = new KernelLikeMgmtChannel();
         var sent = new List<ushort>();
@@ -504,8 +504,8 @@ public class KernelTimeoutTests
         await transport.SetAsync(5, 0xF0FF, [7], AdvertisingInterval.Low, TxPowerLevel.High);
         sent.Clear();
 
-        clock.Advance(TimeSpan.FromMilliseconds(900));
-        transport.KeepAliveOnce().Should().Be(0, "an instance that was sent less than a second ago is left alone");
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        transport.KeepAliveOnce().Should().Be(0, "an instance that was sent less than half a second ago is left alone");
         clock.Advance(TimeSpan.FromMilliseconds(200));
         transport.KeepAliveOnce().Should().Be(1);
 

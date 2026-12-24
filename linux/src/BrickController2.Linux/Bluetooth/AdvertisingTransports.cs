@@ -284,7 +284,8 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     }
 
     /// <summary>
-    /// Refreshes every tracked instance that got no command for a keep-alive interval, so a value that is merely held does not
+    /// Refreshes every tracked instance that got no command for half a keep-alive interval (a tick follows every full interval,
+    /// so an update that was just sent does not delay the next refresh by almost two intervals), so a value that is merely held does not
     /// run into the kernel timeout. Runs under the same lock as every other command: a stop that removed the instance before
     /// has also untracked it, so nothing is re-created after a stop. A failed refresh (for example "Failed" while a scan starts)
     /// is only retried at the next tick; the kernel timeout leaves room for two missed ticks.
@@ -298,7 +299,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
             var now = _clock();
             foreach (var (instance, tracked) in _tracked.ToList())
             {
-                if (now - tracked.LastSent < KeepAliveInterval)
+                if (now - tracked.LastSent < KeepAliveInterval / 2)
                 {
                     continue;
                 }
