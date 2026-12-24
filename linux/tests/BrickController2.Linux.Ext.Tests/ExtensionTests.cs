@@ -1,0 +1,163 @@
+// ExtensionTests: composition of the MCP + MQTT extension in the Linux host and both services end to end.
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Autofac;
+using BrickController2.Linux.Extensions;
+using BrickController2.McpServer.Ble;
+using BrickController2.McpServer.Control.Ble;
+using BrickController2.McpServer.Hosting;
+using BrickController2.Mqtt.Connection;
+using BrickController2.Mqtt.Settings;
+using BrickController2.PlatformServices.BluetoothLE;
+using BrickController2.UI.Services.Settings;
+using FluentAssertions;
+using MQTTnet;
+using MQTTnet.Server;
+using Xunit;
+
+namespace BrickController2.Linux.Ext.Tests;
+
+/// <summary>
+/// Tests that process wide state (XDG_DATA_HOME) change run one after another.
+/// </summary>
+[CollectionDefinition("process-environment", DisableParallelization = true)]
+public sealed class ProcessEnvironmentCollection
+{
+}
+
+/// <summary>
+/// The extension inside a composed host (simulated Bluetooth).
+/// </summary>
+[Collection("process-environment")]
+public class ExtensionTests
+{
+    private static object? Inner(object decorator)
+        => decorator.GetType().GetField("_inner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(decorator);
+
+    [Fact]
+    public void BleDecoratorChain_IsGated_ThenTrafficCapture_ThenTheSimulatedService()
+    {
+        using var host = new ExtensionHost();
+
+        var outer = host.Container.Resolve<IBluetoothLEService>();
+        var middle = Inner(outer);
+        var innermost = Inner(middle!);
+
+        outer.Should().BeOfType<GatedBluetoothLEService>();
+        middle.Should().BeOfType<TrafficCapturingBluetoothLEService>();
+        innermost.Should().BeOfType<BrickController2.Linux.Simulation.SimulatedBluetoothLEService>();
+    }
+
+    [Fact]
+    public void BothBlocksAreRegistered_AndOffByDefault()
+    {
+        using var host = new ExtensionHost();
+
+        host.Container.Resolve<IMcpServerService>().Status.State.Should().Be(McpServerState.Stopped);
+        host.Container.Resolve<IMqttClientService>().Status.State.Should().Be(MqttState.Stopped);
+        host.Container.Resolve<IEnumerable<ISettingsItem>>().Select(i => i.GroupId).Distinct().Should().BeEquivalentTo("MCP", "MQTT");
+        host.Container.Resolve<ExtensionRegistry>().StatusLines().Should().Equal("MCP: stopped", "MQTT: switched off");
+    }
+
+    [Fact]
+    public void SeamsAreTheLinuxOnes_NotTheMauiOnes()
+    {
+        using var host = new ExtensionHost();
+
+        host.Container.Resolve<BrickController2.McpServer.Security.ISecretStore>().Should().BeOfType<BrickController2.Linux.Ext.Secrets.McpFileSecretStore>();
+        host.Container.Resolve<BrickController2.Mqtt.Settings.ISecretStore>().Should().BeOfType<BrickController2.Linux.Ext.Secrets.MqttFileSecretStore>();
+        host.Container.Resolve<IMqttEnvironment>().Platform.Should().Be("linux");
+        host.Container.Resolve<BrickController2.McpServer.Tools.IAppEnvironment>().Platform.Should().Be("linux");
+    }
+
+    [Fact]
+    public async Task McpServer_AnswersOverHttp_WithItsOwnToken()
+    {
+        using var host = new ExtensionHost();
+        var server = host.Container.Resolve<IMcpServerService>();
+        var port = ExtensionHost.FreePort();
+        await server.SetPortAsync(port);
+        await server.SetEnabledAsync(true);
+        using var http = new HttpClient();
+
+        server.Status.State.Should().Be(McpServerState.Running);
+        var anonymous = await http.PostAsync($"http://127.0.0.1:{port}/mcp", new StringContent("{}", Encoding.UTF8, "application/json"));
+        var init = await Post(http, port, server.Token, """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""");
+        var tools = await Post(http, port, server.Token, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+        var info = await Post(http, port, server.Token, """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"app_info","arguments":{}}}""");
+        var devices = await Post(http, port, server.Token, """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_devices","arguments":{}}}""");
+
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        init["result"]!["serverInfo"]!["name"]!.GetValue<string>().Should().Be("brickcontroller2");
+        tools["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).Should().Contain(["app_info", "list_devices", "set_output", "stop_all"]);
+        info["result"]!.ToJsonString().Should().Contain("linux");
+        devices["result"]!["isError"]?.GetValue<bool>().Should().NotBe(true);
+
+        // the token was written to the 0600 file of the data folder, not to the preferences
+        File.Exists(Path.Combine(host.DataDirectory, "secrets.json")).Should().BeTrue();
+        host.Container.Resolve<ExtensionRegistry>().StatusLines()[0].Should().StartWith("MCP: listening on");
+    }
+
+    [Fact]
+    public async Task MqttClient_PublishesTheStatusAndDevices_ToABroker()
+    {
+        var seen = new ConcurrentQueue<(string Topic, string Payload)>();
+        var port = ExtensionHost.FreePort();
+        var options = new MqttServerOptionsBuilder().WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback).WithDefaultEndpointPort(port).Build();
+        using var broker = new MqttServerFactory().CreateMqttServer(options);
+        broker.InterceptingPublishAsync += args =>
+        {
+            seen.Enqueue((args.ApplicationMessage.Topic, Encoding.UTF8.GetString(args.ApplicationMessage.Payload.ToArray())));
+            return Task.CompletedTask;
+        };
+        await broker.StartAsync();
+        try
+        {
+            using var host = new ExtensionHost();
+            var settings = host.Container.Resolve<IMqttSettings>();
+            settings.Broker = $"127.0.0.1:{port}";
+            settings.TopicPrefix = "bc2/linux";
+            settings.Enabled = true;
+            await host.Container.Resolve<IMqttClientService>().RestartAsync();
+
+            await Until(() => seen.Any(m => m.Topic == "bc2/linux/status" && m.Payload == "online"));
+            await Until(() => seen.Any(m => m.Topic == "bc2/linux/devices"));
+
+            host.Container.Resolve<IMqttClientService>().Status.State.Should().Be(MqttState.Connected);
+            host.Container.Resolve<ExtensionRegistry>().StatusLines()[1].Should().Be("MQTT: connected");
+        }
+        finally
+        {
+            await broker.StopAsync();
+        }
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        for (var i = 0; i < 100 && !condition(); i++)
+        {
+            await Task.Delay(100);
+        }
+
+        condition().Should().BeTrue("the condition must become true within 10 s");
+    }
+
+    private static async Task<JsonNode> Post(HttpClient http, int port, string token, string body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/mcp") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await http.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+    }
+}
