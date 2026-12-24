@@ -96,6 +96,32 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private volatile string? _lastFailure;
     private int _callbackTimeouts;
 
+    // callback bookkeeping (diagnostics): one immutable stamp per callback kind, so time and status are read together;
+    // the counters are updated with Interlocked. Cost per call: one small allocation and a clock read.
+    private volatile AdvertisingCallbackStamp? _lastStartCallback;
+    private volatile AdvertisingCallbackStamp? _lastUpdateCallback;
+    private volatile AdvertisingCallbackStamp? _lastStopCallback;
+    private long _lastUpdateIssuedTicks;
+    private long _updatesIssued;
+    private long _callbacksReceived;
+
+    /// <inheritdoc />
+    public AdvertisingSlotCallbackInfo? CallbackInfo
+    {
+        get
+        {
+            long issued = Interlocked.Read(ref _lastUpdateIssuedTicks);
+            return new AdvertisingSlotCallbackInfo(
+                _lastStartCallback,
+                _lastUpdateCallback,
+                _lastStopCallback,
+                issued == 0 ? null : new DateTimeOffset(issued, TimeSpan.Zero),
+                Interlocked.Read(ref _updatesIssued),
+                Interlocked.Read(ref _callbacksReceived),
+                Volatile.Read(ref _callbackTimeouts));
+        }
+    }
+
     /// <summary>
     /// true if an advertising set is running
     /// </summary>
@@ -153,6 +179,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         try
         {
+            NoteUpdateIssued();
             advertisingSet.SetAdvertisingData(BuildData(manufacturerId, rawData));
 
             return await WaitForResultAsync(advertisingUpdated, "updating the advertised data").ConfigureAwait(false);
@@ -305,6 +332,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         try
         {
             // the result arrives in OnAdvertisingDataSet; a failure is logged there
+            NoteUpdateIssued();
             advertisingSet.SetAdvertisingData(BuildData(latestManufacturerId, latestData));
         }
         catch (Exception ex)
@@ -319,6 +347,24 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// </summary>
     private static TaskCompletionSource<bool> NewCompletionSource()
         => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Counts an update that is about to be issued to the platform and remembers the time (diagnostics).
+    /// </summary>
+    private void NoteUpdateIssued()
+    {
+        Interlocked.Increment(ref _updatesIssued);
+        Interlocked.Exchange(ref _lastUpdateIssuedTicks, DateTimeOffset.UtcNow.UtcTicks);
+    }
+
+    /// <summary>
+    /// Creates the stamp of a callback that just arrived and counts it (diagnostics).
+    /// </summary>
+    private AdvertisingCallbackStamp NoteCallback(AdvertiseResult status, string? text = null)
+    {
+        Interlocked.Increment(ref _callbacksReceived);
+        return new AdvertisingCallbackStamp(DateTimeOffset.UtcNow, text ?? status.ToString());
+    }
 
     /// <summary>
     /// Builds the advertised data: only the manufacturer specific data.
@@ -347,6 +393,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         if (!_disposed)
         {
+            _lastUpdateCallback = NoteCallback(status);
             Complete(ref _advertisingUpdated, status, "updating the advertised data");
         }
     }
@@ -361,6 +408,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         }
 
         _startPending = false;
+        _lastStartCallback = NoteCallback(status);
 
         if (status == AdvertiseResult.Success && advertisingSet != null)
         {
@@ -388,6 +436,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         if (!_disposed)
         {
+            _lastStopCallback = NoteCallback(AdvertiseResult.Success, "Stopped");
             Interlocked.Exchange(ref _advertisingStopped, null)?.TrySetResult(true);
 
             // a set that disappears although nobody asked for it is reported to the owner

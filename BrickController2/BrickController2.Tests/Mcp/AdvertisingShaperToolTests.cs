@@ -28,7 +28,10 @@ public class AdvertisingShaperToolTests
         new AdvertisingShaperTimings(
             new AdvertisingTimingMax(10, 12.34, null), new AdvertisingTimingMax(1, 3, null), new AdvertisingTimingMax(0, 0, null),
             new AdvertisingTimingMax(20, 5.5, null), new AdvertisingTimingMax(7, 40, null), new AdvertisingTimingMax(9, 600.3, null),
-            4, 2, 1, 7.5),
+            4, 2, 1, 7.5,
+            [new AdvertisingSlotCallbackInfo(
+                new AdvertisingCallbackStamp(new System.DateTimeOffset(2026, 12, 24, 10, 0, 0, System.TimeSpan.Zero), "Success"), null, null,
+                new System.DateTimeOffset(2026, 12, 24, 10, 0, 5, System.TimeSpan.Zero), 12, 9, 3), null]),
         [new AdvertisingStreamInfo(0, 2000, "AABB", 0, false, 4, 120.34, 60.0, 0)]);
 
     private static (AdvertisingShaperTool Tool, Mock<IAdvertisingShaperDiagnostics> Shaper, ControlHarness Harness) Create(bool control = true)
@@ -54,6 +57,14 @@ public class AdvertisingShaperToolTests
             json["timings"]!["syncUpdateMs"]!["maxMs"]!.GetValue<double>().Should().Be(12.3);
             json["timings"]!["heartbeatLatenessMs"]!["maxMs"]!.GetValue<double>().Should().Be(600.3);
             json["timings"]!["gc"]!["gen0"]!.GetValue<int>().Should().Be(4);
+            var set = json["timings"]!["sets"]!.AsArray().Should().ContainSingle().Which!;
+            set["set"]!.GetValue<int>().Should().Be(0);
+            set["lastStart"]!["status"]!.GetValue<string>().Should().Be("Success");
+            set["lastUpdateCallback"].Should().BeNull();
+            set["updatesIssued"]!.GetValue<long>().Should().Be(12);
+            set["callbacksReceived"]!.GetValue<long>().Should().Be(9);
+            set["callbacksMissing"]!.GetValue<long>().Should().Be(3);
+            set["lastUpdateIssuedAt"].Should().NotBeNull();
             json["streamList"]!.AsArray().Should().ContainSingle().Which!["lastBytes"]!.GetValue<string>().Should().Be("AABB");
             shaper.Verify(s => s.Apply(It.IsAny<AdvertisingShaperChange>()), Times.Never);
         }

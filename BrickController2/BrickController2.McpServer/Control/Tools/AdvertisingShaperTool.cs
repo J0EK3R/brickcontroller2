@@ -36,7 +36,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
     /// <inheritdoc />
     public string Description =>
         "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
-        + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC; reset by resetCounters). "
+        + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC, per set the last start/update/stop callback with time and status, last issued update, updates issued, callbacks received and missing; reset by resetCounters). "
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
         + "dwellMs, repeatBudgetMs, resetCounters.";
 
@@ -141,7 +141,38 @@ public sealed class AdvertisingShaperTool : IMcpTool
         ["timerLatenessMs"] = Max(t.TimerLateness),
         ["heartbeatLatenessMs"] = Max(t.HeartbeatLateness),
         ["gc"] = new JsonObject { ["gen0"] = t.GcGen0, ["gen1"] = t.GcGen1, ["gen2"] = t.GcGen2, ["pauseMs"] = Round(t.GcPauseMs) },
+        ["sets"] = DescribeSets(t.SetCallbacks),
     };
+
+    // Per set: does a set that stays silent still get its callbacks? (counted since the set was created)
+    private static JsonArray DescribeSets(System.Collections.Generic.IReadOnlyList<AdvertisingSlotCallbackInfo?>? sets)
+    {
+        var result = new JsonArray();
+        for (var i = 0; i < (sets?.Count ?? 0); i++)
+        {
+            if (sets![i] is not { } c)
+            {
+                continue;
+            }
+
+            result.Add(new JsonObject
+            {
+                ["set"] = i,
+                ["lastStart"] = Stamp(c.LastStart),
+                ["lastUpdateCallback"] = Stamp(c.LastUpdate),
+                ["lastStop"] = Stamp(c.LastStop),
+                ["lastUpdateIssuedAt"] = c.LastUpdateIssuedAt is { } at ? ToolJson.Timestamp(at) : null,
+                ["updatesIssued"] = c.UpdatesIssued,
+                ["callbacksReceived"] = c.CallbacksReceived,
+                ["callbacksMissing"] = c.CallbacksMissing,
+            });
+        }
+
+        return result;
+    }
+
+    private static JsonObject? Stamp(AdvertisingCallbackStamp? s)
+        => s is null ? null : new JsonObject { ["at"] = ToolJson.Timestamp(s.At), ["status"] = s.Status };
 
     private static JsonObject Max(AdvertisingTimingMax m) => new()
     {

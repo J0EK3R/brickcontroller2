@@ -68,6 +68,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// <param name="GcGen1">generation 1</param>
     /// <param name="GcGen2">generation 2</param>
     /// <param name="GcPauseMs">total pause of the garbage collections since the reset in milliseconds</param>
+    /// <param name="SetCallbacks">callback bookkeeping of the running sets in set order (not reset by the counter reset)</param>
     public sealed record AdvertisingShaperTimings(
         AdvertisingTimingMax SyncUpdate,
         AdvertisingTimingMax SyncStart,
@@ -78,7 +79,34 @@ namespace BrickController2.PlatformServices.BluetoothLE
         int GcGen0,
         int GcGen1,
         int GcGen2,
-        double GcPauseMs);
+        double GcPauseMs,
+        IReadOnlyList<AdvertisingSlotCallbackInfo?>? SetCallbacks = null);
+
+    /// <summary>
+    /// A platform callback of one set: when it arrived and with which status.
+    /// </summary>
+    /// <param name="At">arrival time</param>
+    /// <param name="Status">"Success", the name of the failure status, or "Stopped" for a stop callback</param>
+    public sealed record AdvertisingCallbackStamp(DateTimeOffset At, string Status);
+
+    /// <summary>
+    /// Callback bookkeeping of one set, to tell whether a set that stays silent still gets its callbacks.
+    /// </summary>
+    /// <param name="LastStart">last start callback, null if none yet</param>
+    /// <param name="LastUpdate">last callback of an update (set data), null if none yet</param>
+    /// <param name="LastStop">last stop callback, null if none yet</param>
+    /// <param name="LastUpdateIssuedAt">time the last update was issued to the platform</param>
+    /// <param name="UpdatesIssued">number of updates issued to the platform</param>
+    /// <param name="CallbacksReceived">number of callbacks received (start, update, stop)</param>
+    /// <param name="CallbacksMissing">number of waits that ended without a callback (timeout)</param>
+    public sealed record AdvertisingSlotCallbackInfo(
+        AdvertisingCallbackStamp? LastStart,
+        AdvertisingCallbackStamp? LastUpdate,
+        AdvertisingCallbackStamp? LastStop,
+        DateTimeOffset? LastUpdateIssuedAt,
+        long UpdatesIssued,
+        long CallbacksReceived,
+        long CallbacksMissing);
 
     /// <summary>
     /// State of one stream (one advertising device handler).

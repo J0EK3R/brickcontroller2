@@ -1194,7 +1194,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     new AdvertisingShaperTimings(
                         _syncUpdate.ToRecord(), _syncStart.ToRecord(), _syncStop.ToRecord(), _round.ToRecord(), _timerLateness.ToRecord(), _heartbeatLateness.ToRecord(),
                         GC.CollectionCount(0) - _gcBase0, GC.CollectionCount(1) - _gcBase1, GC.CollectionCount(2) - _gcBase2,
-                        (GC.GetTotalPauseDuration() - _gcPauseBase).TotalMilliseconds),
+                        (GC.GetTotalPauseDuration() - _gcPauseBase).TotalMilliseconds,
+                        _slots.Select(s => s.Slot.CallbackInfo).ToList()),
                     streams);
             }
         }

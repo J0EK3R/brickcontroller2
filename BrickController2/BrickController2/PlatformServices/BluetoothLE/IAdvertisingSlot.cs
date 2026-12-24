@@ -33,6 +33,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
         int CallbackTimeouts => 0;
 
         /// <summary>
+        /// Callback bookkeeping of this set (null if the platform keeps none); diagnostics only.
+        /// </summary>
+        AdvertisingSlotCallbackInfo? CallbackInfo => null;
+
+        /// <summary>
         /// Starts the set.
         /// </summary>
         /// <returns>true if the set is running when the method returns</returns>
