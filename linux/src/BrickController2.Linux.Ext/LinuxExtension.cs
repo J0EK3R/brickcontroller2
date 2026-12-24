@@ -57,7 +57,8 @@ public sealed class LinuxExtension : ILinuxHostExtension
                 McpServerState.Error => $"MCP: error ({mcp.Error})",
                 _ => $"MCP: {mcp.State.ToString().ToLowerInvariant()}",
             },
-            $"MQTT: {mqtt.Text.ToLowerInvariant()}",
+            // the stopped state has no text of its own
+            mqtt.State == MqttState.Stopped ? "MQTT: switched off" : $"MQTT: {mqtt.Text.ToLowerInvariant()}",
         ];
     }
 
