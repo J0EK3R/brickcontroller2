@@ -15,7 +15,7 @@ namespace BrickController2.McpServer.Control.Tools;
 /// </summary>
 public sealed class AdvertisingShaperTool : IMcpTool
 {
-    private static readonly string[] Properties = ["maxSets", "dwellMs", "repeatBudgetMs", "resetCounters"];
+    private static readonly string[] Properties = ["maxSets", "dwellMs", "repeatBudgetMs", "minUpdateIntervalMs", "resetCounters"];
     private readonly ControlGate _gate;
     private readonly IAdvertisingShaperDiagnostics? _diagnostics;
 
@@ -38,7 +38,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
         "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
         + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC, per set the last start/update/stop callback with time and status, last issued update, updates issued, callbacks received and missing; reset by resetCounters). "
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
-        + "dwellMs, repeatBudgetMs, resetCounters.";
+        + "dwellMs, repeatBudgetMs, minUpdateIntervalMs (spacing the handlers keep between two updates of a stream, reported in settings), resetCounters.";
 
     /// <inheritdoc />
     public bool IsReadOnly => false;
@@ -49,6 +49,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
         ("maxSets", ControlSchema.Integer("Largest number of advertising sets to use.", 1, 32, 32)),
         ("dwellMs", ControlSchema.Integer("Time a telegram stays on a set when multiplexing.", 20, 1000, 120)),
         ("repeatBudgetMs", ControlSchema.Integer("Time within which every stream should be repeated when multiplexing.", 100, 2000, 500)),
+        ("minUpdateIntervalMs", ControlSchema.Integer("Minimum spacing the handlers keep between two updates of a stream.", 20, 1000, 100)),
         ("resetCounters", ControlSchema.Boolean("Set all counters to zero.", false)));
 
     /// <inheritdoc />
@@ -75,7 +76,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
         args.Has("maxSets") ? args.GetInt("maxSets", 32, 1, 32) : null,
         args.Has("dwellMs") ? args.GetInt("dwellMs", 120, 20, 1000) : null,
         args.Has("repeatBudgetMs") ? args.GetInt("repeatBudgetMs", 500, 100, 2000) : null,
-        args.GetBool("resetCounters", false));
+        args.GetBool("resetCounters", false),
+        args.Has("minUpdateIntervalMs") ? args.GetInt("minUpdateIntervalMs", 100, 20, 1000) : null);
 
     private static JsonObject Describe(AdvertisingShaperSnapshot s)
     {
@@ -114,6 +116,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
                 ["overdueAfterMs"] = s.Settings.OverdueAfterMs,
                 ["hotWindowMs"] = s.Settings.HotWindowMs,
                 ["startTimeoutMs"] = s.Settings.StartTimeoutMs,
+                ["minUpdateIntervalMs"] = s.Settings.MinUpdateIntervalMs,
             },
             ["counters"] = new JsonObject
             {

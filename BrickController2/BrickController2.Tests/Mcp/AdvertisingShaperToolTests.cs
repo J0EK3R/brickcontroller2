@@ -23,7 +23,7 @@ public class AdvertisingShaperToolTests
         Mode: "multiplexing",
         Overloaded: false,
         PinnedStreams: 0,
-        new AdvertisingShaperSettings(8, 120, 500, 1000, 1000, 1000),
+        new AdvertisingShaperSettings(8, 120, 500, 1000, 1000, 1000, 100),
         new AdvertisingShaperCounters(3, 1, "starting: Failed", null, 0, 10, 1, 2),
         new AdvertisingShaperTimings(
             new AdvertisingTimingMax(10, 12.34, null), new AdvertisingTimingMax(1, 3, null), new AdvertisingTimingMax(0, 0, null),
@@ -53,6 +53,7 @@ public class AdvertisingShaperToolTests
             json["supported"]!.GetValue<bool>().Should().BeTrue();
             json["mode"]!.GetValue<string>().Should().Be("multiplexing");
             json["setLimit"].Should().BeNull();
+            json["settings"]!["minUpdateIntervalMs"]!.GetValue<int>().Should().Be(100);
             json["counters"]!["updatesDone"]!.GetValue<long>().Should().Be(10);
             json["timings"]!["syncUpdateMs"]!["maxMs"]!.GetValue<double>().Should().Be(12.3);
             json["timings"]!["heartbeatLatenessMs"]!["maxMs"]!.GetValue<double>().Should().Be(600.3);
@@ -79,6 +80,25 @@ public class AdvertisingShaperToolTests
             await ControlHarness.Run(tool, """{"maxSets":2,"dwellMs":150,"resetCounters":true}""");
 
             var expected = new AdvertisingShaperChange(MaxSets: 2, DwellMs: 150, ResetCounters: true);
+            shaper.Verify(s => s.Apply(expected), Times.Once);
+        }
+    }
+
+    [Fact]
+    public async Task MinUpdateInterval_IsAppliedAndHasTheTestBuildDefaultInTheSchema()
+    {
+        var (tool, shaper, harness) = Create();
+        using (harness)
+        {
+            var property = tool.CreateInputSchema()["properties"]!["minUpdateIntervalMs"]!;
+            property["minimum"]!.GetValue<long>().Should().Be(20);
+            property["maximum"]!.GetValue<long>().Should().Be(1000);
+            property["default"]!.GetValue<long>().Should().Be(100);
+
+            await ControlHarness.Run(tool, """{"minUpdateIntervalMs":20}""");
+
+            // built outside the lambda: expression trees do not allow named arguments out of position
+            var expected = new AdvertisingShaperChange(null, null, null, false, 20);
             shaper.Verify(s => s.Apply(expected), Times.Once);
         }
     }
@@ -116,6 +136,8 @@ public class AdvertisingShaperToolTests
     [InlineData("""{"maxSets":0}""")]
     [InlineData("""{"maxSets":33}""")]
     [InlineData("""{"dwellMs":5}""")]
+    [InlineData("""{"minUpdateIntervalMs":19}""")]
+    [InlineData("""{"minUpdateIntervalMs":1001}""")]
     [InlineData("""{"maxSets":"yes"}""")]
     [InlineData("""{"unknown":1}""")]
     public async Task InvalidArguments_AreRejectedBeforeAnythingIsApplied(string json)

@@ -1189,7 +1189,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
                         (int)_options.RepeatBudget.TotalMilliseconds,
                         (int)_options.OverdueAfter.TotalMilliseconds,
                         (int)_options.HotWindow.TotalMilliseconds,
-                        (int)_options.StartTimeout.TotalMilliseconds),
+                        (int)_options.StartTimeout.TotalMilliseconds,
+                        (int)_options.MinUpdateInterval.TotalMilliseconds),
                     new AdvertisingShaperCounters(_setsStarted, _startFailures, _lastStartFailure, _lastStartFailureAt, _setsLost, _updatesDone, _updatesFailed, timeouts),
                     new AdvertisingShaperTimings(
                         _syncUpdate.ToRecord(), _syncStart.ToRecord(), _syncStop.ToRecord(), _round.ToRecord(), _timerLateness.ToRecord(), _heartbeatLateness.ToRecord(),
@@ -1208,6 +1209,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 if (change.DwellMs is { } dwell)
                 {
                     _options.Dwell = TimeSpan.FromMilliseconds(dwell);
+                }
+
+                if (change.MinUpdateIntervalMs is { } minUpdate)
+                {
+                    // read by the handlers on every round (IBluetoothLEAdvertiserDevice.MinUpdateInterval), so it takes effect at once
+                    _options.MinUpdateInterval = TimeSpan.FromMilliseconds(minUpdate);
                 }
 
                 if (change.RepeatBudgetMs is { } budget)

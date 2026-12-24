@@ -92,6 +92,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <see cref="IBluetoothLEAdvertiserDevice.MinUpdateInterval"/>). It only prevents a busy loop: updates are
         /// merged by the shaper anyway.
         /// </summary>
-        public TimeSpan MinUpdateInterval { get; init; } = TimeSpan.FromMilliseconds(20);
+        /// <remarks>
+        /// TEST BUILD VALUE: 100 ms, the same pacing as the code without the shaper, to test whether the 20 ms
+        /// updates of the handlers trigger the silent episodes of the phone's Bluetooth stack. The production
+        /// default is 20 ms. Changeable at runtime (MCP tool advertising_shaper, minUpdateIntervalMs).
+        /// </remarks>
+        public TimeSpan MinUpdateInterval { get; set; } = TimeSpan.FromMilliseconds(100);
     }
 }

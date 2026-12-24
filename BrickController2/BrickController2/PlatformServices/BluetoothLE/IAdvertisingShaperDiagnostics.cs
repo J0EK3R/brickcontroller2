@@ -27,12 +27,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// <param name="DwellMs">dwell in milliseconds</param>
     /// <param name="RepeatBudgetMs">repeat budget in milliseconds</param>
     /// <param name="ResetCounters">set all counters to zero</param>
-    public sealed record AdvertisingShaperChange(int? MaxSets = null, int? DwellMs = null, int? RepeatBudgetMs = null, bool ResetCounters = false);
+    /// <param name="MinUpdateIntervalMs">minimum spacing in milliseconds the handlers keep between two updates of a stream</param>
+    public sealed record AdvertisingShaperChange(int? MaxSets = null, int? DwellMs = null, int? RepeatBudgetMs = null, bool ResetCounters = false, int? MinUpdateIntervalMs = null);
 
     /// <summary>
     /// The tuning values that can change at runtime.
     /// </summary>
-    public sealed record AdvertisingShaperSettings(int MaxSets, int DwellMs, int RepeatBudgetMs, int OverdueAfterMs, int HotWindowMs, int StartTimeoutMs);
+    public sealed record AdvertisingShaperSettings(int MaxSets, int DwellMs, int RepeatBudgetMs, int OverdueAfterMs, int HotWindowMs, int StartTimeoutMs, int MinUpdateIntervalMs);
 
     /// <summary>
     /// Cumulative counters since the start of the app or the last reset.

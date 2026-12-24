@@ -1536,6 +1536,19 @@ public class AdvertisingShaperTests
     }
 
     [Fact]
+    public async Task MinUpdateIntervalChangesAtRuntimeForConnectedDevices()
+    {
+        using Harness h = new(new AdvertisingShaperOptions());
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        a.MinUpdateInterval.Should().Be(TimeSpan.FromMilliseconds(100)); // test build default
+
+        h.Shaper.Apply(new AdvertisingShaperChange(MinUpdateIntervalMs: 20));
+
+        a.MinUpdateInterval.Should().Be(TimeSpan.FromMilliseconds(20)); // the handler reads it on every round
+        h.Shaper.GetSnapshot().Settings.MinUpdateIntervalMs.Should().Be(20);
+    }
+
+    [Fact]
     public async Task CountersAndStreamDiagnosticsAreRecordedAndCanBeReset()
     {
         using Harness h = new(new AdvertisingShaperOptions());
