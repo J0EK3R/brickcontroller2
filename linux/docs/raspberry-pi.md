@@ -36,7 +36,7 @@ transmitting the last telegram, for example a motor command, and rotates between
   the orphan. Until then the last telegram stays on air (about 3 s plus start time).
 - **Kernel timeout (kill -9 followed by a stop, restart limit reached, hang)**: every instance is created with a lifetime of
   3 s (timeout of the parameters). The kernel removes the instance itself when nobody refreshes it, so the last telegram cannot
-  stay on air for ever. While the process lives, the transport refreshes every instance that got no command for 1 s
+  stay on air for ever. While the process lives, the transport refreshes every instance that got no command for half a second (checked every second)
   (parameters + data again; the data alone does not reset the lifetime, in kernel v6.12 only `Add Extended Advertising Parameters`
   does, and the data command restarts the advertising of that instance, as every update does). A refresh that fails (for example
   "Failed" while a scan starts) is retried at the next tick, an instance that expired in between is re-created by the parameters.
