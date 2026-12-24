@@ -11,20 +11,23 @@ import json
 import re
 import urllib.request
 
-from ui_common import Session, check, main_args, sweep
+from ui_common import Session, check, main_args, sweep, open_settings_row
 
 base, token, shots = main_args()
 
 s = Session(base, token, shots, "desktop", "light")
 s.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
-s.goto("/settings")
-s.page.wait_for_selector(".setting-row")
 
-# --- both integrations show up as settings groups, switched off ---------------------------------------------------------
-for key in ("MCP server", "MCP port", "MCP token", "MQTT", "MQTT broker", "MQTT publish values", "MQTT Home Assistant discovery"):
+# --- both integrations show up as settings topics (own tree nodes), switched off -------------------------------------------
+for key in ("MCP server", "MCP port", "MCP token"):
+    open_settings_row(s, key)
     check(s.page.locator(f"[data-setting='{key}']").count() == 1, f"settings: row '{key}' is present")
 check(not s.page.is_checked("[data-setting='MCP server'] input"), "MCP is off by default")
+for key in ("MQTT", "MQTT broker", "MQTT publish values", "MQTT Home Assistant discovery"):
+    open_settings_row(s, key)
+    check(s.page.locator(f"[data-setting='{key}']").count() == 1, f"settings: row '{key}' is present")
 check(not s.page.is_checked("[data-setting='MQTT'] input"), "MQTT is off by default")
+open_settings_row(s, "MCP port")
 
 # --- change the port through the input dialog, then switch MCP on ----------------------------------------------------------
 s.page.click("[data-setting='MCP port']")
@@ -71,13 +74,12 @@ check("MCP: listening" in text and "MQTT: switched off" in text, "status: the In
 s.shot("status-integrations-desktop-light")
 
 # --- switch MCP off again (the port must be free for the next run) -----------------------------------------------------------------
-s.goto("/settings")
-s.page.wait_for_selector(".setting-row")
+open_settings_row(s, "MCP server")
 s.page.uncheck("[data-setting='MCP server'] input")
 s.page.wait_for_function("!document.querySelector(\"[data-setting='MCP port'] .status\")?.textContent.includes('48765')", timeout=15000)
 check(True, "switching MCP off stops the listener")
 s.assert_no_errors("integrations")
 s.close()
 
-sweep(base, token, shots, "settings-integrations", "/settings")
+sweep(base, token, shots, "settings-integrations", "/settings/integrations")
 print("M2 integrations OK")
