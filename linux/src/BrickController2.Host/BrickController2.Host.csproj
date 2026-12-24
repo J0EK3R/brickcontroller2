@@ -15,6 +15,11 @@
     <ProjectReference Include="..\BrickController2.Linux\BrickController2.Linux.csproj" />
   </ItemGroup>
 
+  <!-- The optional glue project of the branch wip/linux-web-ext (MCP + MQTT). Present only when that branch is merged in. -->
+  <ItemGroup Condition="Exists('..\BrickController2.Linux.Ext\BrickController2.Linux.Ext.csproj')">
+    <ProjectReference Include="..\BrickController2.Linux.Ext\BrickController2.Linux.Ext.csproj" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="BrickController2.Linux.Tests" />
   </ItemGroup>
