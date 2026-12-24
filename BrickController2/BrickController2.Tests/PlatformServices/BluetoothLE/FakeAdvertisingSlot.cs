@@ -47,6 +47,12 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// </summary>
     public System.Threading.ManualResetEventSlim? SyncBlock { get; set; }
 
+    /// <summary>if set, StopAsync waits for this task before it completes (slow stop callback)</summary>
+    public Task? StopGate { get; set; }
+
+    /// <summary>if set, called with "start" / "stop" for every call, to record the order across several sets</summary>
+    public Action<string>? CallLog { get; set; }
+
     /// <summary>if true, StopAsync throws (after recording the call)</summary>
     public bool StopThrows { get; set; }
 
@@ -61,6 +67,9 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
 
     /// <summary>raised after every recorded operation (used by the tests that run the real pump)</summary>
     public event Action? Changed;
+
+    /// <inheritdoc />
+    public string? LastFailure { get; set; }
 
     /// <summary>true after Dispose</summary>
     public bool Disposed { get; private set; }
@@ -86,6 +95,7 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     public async Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
     {
         Calls.Add(new Call("start", rawData));
+        CallLog?.Invoke("start");
         using IDisposable operation = BeginOperation();
         if (StartGate != null)
         {
@@ -140,13 +150,22 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     }
 
     /// <inheritdoc />
-    public Task StopAsync()
+    public async Task StopAsync()
     {
         Calls.Add(new Call("stop", null));
+        CallLog?.Invoke("stop");
         MarkStopped();
         OnAir = null;
         Changed?.Invoke();
-        return StopThrows ? throw new InvalidOperationException("stop failed") : Task.CompletedTask;
+        if (StopGate != null)
+        {
+            await StopGate;
+        }
+
+        if (StopThrows)
+        {
+            throw new InvalidOperationException("stop failed");
+        }
     }
 
     /// <inheritdoc />

@@ -1458,6 +1458,7 @@ public class AdvertisingShaperTests
         // settle: no more chaos, everything pending succeeds, enough time for the probes and the stop deadlines
         chaos = false;
         h.Limit = int.MaxValue;
+        h.Shaper.Apply(new AdvertisingShaperChange(MaxSets: 8));
         for (int i = 0; i < 700; i++)
         {
             lock (gateLock)
@@ -1491,4 +1492,345 @@ public class AdvertisingShaperTests
         await h.SettleAsync();
         h.Active.Should().BeEmpty();
     }
+
+    // ------------------------------------------------------------------ diagnostics and runtime tuning
+
+    [Fact]
+    public async Task LoweringTheMaximumStopsSurplusSetsAndForcesMultiplexing()
+    {
+        (Harness h, _) = await MultiplexAsync(streams: 3, sets: 8, NoPins);
+        using (h)
+        {
+            h.Active.Should().HaveCount(3);
+
+            h.Shaper.Apply(new AdvertisingShaperChange(MaxSets: 1));
+            await h.RunAsync(1000);
+
+            h.Active.Should().HaveCount(1);
+            h.Shaper.GetSnapshot().Mode.Should().Be("multiplexing");
+            for (byte id = 1; id <= 3; id++)
+            {
+                h.MaxGap(id, 300, 1000).Should().BeLessThan(500, $"stream {id} still gets on air");
+            }
+
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task RaisingTheMaximumAllowsGrowthAtOnce()
+    {
+        using Harness h = new(new AdvertisingShaperOptions { MaxSets = 1 });
+        for (byte id = 1; id <= 3; id++)
+        {
+            await h.StartStreamAsync(id);
+        }
+
+        h.Active.Should().HaveCount(1);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(MaxSets: 3));
+        await h.SettleAsync(); // no time passes: no probe delay is waited for
+
+        h.Active.Should().HaveCount(3);
+        h.Shaper.GetSnapshot().Mode.Should().Be("one set per stream");
+    }
+
+    [Fact]
+    public async Task MinUpdateIntervalChangesAtRuntimeForConnectedDevices()
+    {
+        using Harness h = new(new AdvertisingShaperOptions());
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        a.MinUpdateInterval.Should().Be(TimeSpan.FromMilliseconds(20)); // default
+
+        h.Shaper.Apply(new AdvertisingShaperChange(MinUpdateIntervalMs: 100));
+
+        a.MinUpdateInterval.Should().Be(TimeSpan.FromMilliseconds(100)); // the handler reads it on every round
+        h.Shaper.GetSnapshot().Settings.MinUpdateIntervalMs.Should().Be(100);
+    }
+
+    [Fact]
+    public async Task CountersAndStreamDiagnosticsAreRecordedAndCanBeReset()
+    {
+        using Harness h = new(new AdvertisingShaperOptions());
+        h.OnCreate = slot => slot.LastFailure = "starting: AdvertiseFailedTooManyAdvertisers";
+        h.Limit = 1;
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await h.StartStreamAsync(2); // the second set cannot be started
+
+        h.Time.AdvanceMs(50);
+        await Update(a, 5);
+        h.Time.AdvanceMs(50); // the change waits 50 ms before the next round
+        await h.SettleAsync();
+
+        AdvertisingShaperSnapshot snapshot = h.Shaper.GetSnapshot();
+        snapshot.Counters.SetsStarted.Should().Be(1);
+        snapshot.Counters.StartFailures.Should().Be(1);
+        snapshot.Counters.LastStartFailure.Should().Contain("TooManyAdvertisers");
+        snapshot.Counters.UpdatesDone.Should().BeGreaterThan(0);
+        snapshot.SetLimit.Should().Be(1);
+        snapshot.Streams.Should().Be(2);
+        snapshot.Sets.Should().Be(1);
+        AdvertisingStreamInfo info = snapshot.StreamInfos.Single(i => i.LastBytesHex == "05");
+        info.HandedCount.Should().BeGreaterThan(0);
+        info.LongestDelayMs.Should().BeGreaterThanOrEqualTo(0);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
+        AdvertisingShaperCounters reset = h.Shaper.GetSnapshot().Counters;
+        (reset.SetsStarted, reset.StartFailures, reset.UpdatesDone, reset.LastStartFailure).Should().Be((0L, 0L, 0L, (string?)null));
+    }
+
+    [Fact]
+    public async Task UnchangedDataThatIsHandedToANewSetIsNoDelayOfAChange()
+    {
+        // the value of the stream never changes; after 100 s its set is lost and the data goes to a new set
+        using Harness h = new(new AdvertisingShaperOptions());
+        await h.StartStreamAsync(1);
+        await h.RunAsync(100000, step: 1000);
+        h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
+
+        h.Active.Single().RaiseLost();
+        await h.RunAsync(1000);
+
+        h.Active.Should().HaveCount(1, "the lost set was created again");
+        AdvertisingStreamInfo info = h.Shaper.GetSnapshot().StreamInfos.Single();
+        info.HandedCount.Should().Be(0, "no changed value was handed over, only the same data again");
+        info.LongestDelayMs.Should().Be(0);
+        info.AverageDelayMs.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TimingsRecordTheSynchronousPartOfSlotCallsAndAreReset()
+    {
+        using Harness h = new(offloadSlotCalls: true);
+        IBluetoothLEAdvertiserDevice a = await h.StartStreamAsync(1);
+        await h.WaitUntilIdleAsync();
+        FakeAdvertisingSlot slot = h.Slots.Single();
+        using ManualResetEventSlim stuck = new(false);
+        slot.SyncBlock = stuck;
+        await Update(a, 1, 9);
+        _ = Task.Run(() => h.SettleAsync());
+        await Task.Delay(150);
+        stuck.Set();
+        await h.WaitUntilIdleAsync();
+
+        AdvertisingShaperTimings timings = h.Shaper.GetSnapshot().Timings;
+        timings.SyncUpdate.MaxMs.Should().BeGreaterThan(100, "the update call blocked for about 150 ms");
+        timings.SyncUpdate.At.Should().NotBeNull();
+        timings.SyncStart.Count.Should().BeGreaterThan(0);
+        timings.Round.Count.Should().BeGreaterThan(0);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(ResetCounters: true));
+        h.Shaper.GetSnapshot().Timings.SyncUpdate.Should().Be(new AdvertisingTimingMax(0, 0, null));
+    }
+
+    // ------------------------------------------------------------------ restart of sets (test build tool)
+
+    /// <summary>Starts three streams (payload id 1..3, one set each) on a harness whose sets log their start / stop calls.</summary>
+    private static async Task<(Harness Harness, List<IBluetoothLEAdvertiserDevice> Streams, List<string> Log)> ThreeSetsAsync()
+    {
+        Harness h = new();
+        List<string> log = new();
+        h.OnCreate = slot => slot.CallLog = op => { lock (log) { log.Add($"{op}:{Array.IndexOf(h.Slots.ToArray(), slot)}"); } };
+        List<IBluetoothLEAdvertiserDevice> streams = new();
+        for (byte id = 1; id <= 3; id++)
+        {
+            streams.Add(await h.StartStreamAsync(id));
+        }
+
+        lock (log)
+        {
+            log.Clear();
+        }
+
+        return (h, streams, log);
+    }
+
+    [Fact]
+    public async Task RestartOneSetReplacesOnlyThatSetAndKeepsTheStream()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams, _) = await ThreeSetsAsync();
+        using (h)
+        {
+            FakeAdvertisingSlot old = h.Slots[1];
+            await Update(streams[1], 20);
+            await h.SettleAsync();
+
+            AdvertisingRestartResult result = await h.Shaper.RestartSetsAsync([1]);
+            await h.SettleAsync();
+
+            result.Sets.Should().ContainSingle().Which.Should().Be(new AdvertisingRestartedSet(1, true, true, null));
+            old.Disposed.Should().BeTrue();
+            old.IsActive.Should().BeFalse();
+            h.Slots.Should().HaveCount(4);
+            h.Slots[3].Calls.First().Operation.Should().Be("start");
+            h.Slots[3].Calls.First().Data.Should().Equal([(byte)20], "the latest telegram, not the first one");
+            h.Active.Should().HaveCount(3, "no set is leaked");
+            h.OnAir.Should().Equal(1, 3, 20);
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+            h.Shaper.GetSnapshot().Streams.Should().Be(3);
+            h.Shaper.GetSnapshot().StreamInfos[1].SetIndex.Should().Be(1, "the stream keeps its place");
+        }
+    }
+
+    [Fact]
+    public async Task RestartAllSetsStopsEverySetBeforeAnySetIsStartedAgain()
+    {
+        (Harness h, _, List<string> log) = await ThreeSetsAsync();
+        using (h)
+        {
+            AdvertisingRestartResult result = await h.Shaper.RestartSetsAsync(null);
+            await h.SettleAsync();
+
+            result.Sets.Select(s => s.Started).Should().Equal(true, true, true);
+            result.Sets.Select(s => s.Set).Should().Equal(0, 1, 2);
+            string[] calls;
+            lock (log)
+            {
+                calls = log.ToArray();
+            }
+
+            calls.Take(3).Should().OnlyContain(c => c.StartsWith("stop:"));
+            calls.Skip(3).Should().OnlyContain(c => c.StartsWith("start:"));
+            calls.Should().HaveCount(6);
+            h.OnAir.Should().Equal(1, 2, 3);
+            h.Slots.Take(3).Should().OnlyContain(s => s.Disposed);
+            h.Active.Should().HaveCount(3);
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateDuringTheStopOfARestartIsStartedWithTheNewValue()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams, _) = await ThreeSetsAsync();
+        using (h)
+        {
+            TaskCompletionSource stopGate = new();
+            h.Slots[0].StopGate = stopGate.Task;
+            Task<AdvertisingRestartResult> restart = h.Shaper.RestartSetsAsync([0]);
+
+            await Update(streams[0], 11); // arrives while the old set is being stopped
+            stopGate.SetResult();
+            AdvertisingRestartResult result = await restart;
+            await h.SettleAsync();
+
+            result.Sets.Single().Started.Should().BeTrue();
+            h.Slots[3].Calls.First().Data.Should().Equal(11);
+            h.OnAir.Should().Equal(2, 3, 11);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateDuringTheStartOfARestartIsHandedOverAfterwards()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams, _) = await ThreeSetsAsync();
+        using (h)
+        {
+            TaskCompletionSource startGate = new();
+            h.OnCreate = slot => slot.StartGate = startGate.Task;
+            Task<AdvertisingRestartResult> restart = h.Shaper.RestartSetsAsync([2]);
+
+            await Update(streams[2], 33); // the new set is starting with the old value
+            await h.SettleAsync();
+            h.Slots[3].Calls.Should().ContainSingle("the set is busy: no second operation while the start is open");
+            startGate.SetResult();
+            await restart;
+            await h.SettleAsync();
+
+            h.Slots[3].OnAir.Should().Equal([(byte)33], "no update is lost");
+            h.Slots[3].Calls.Select(c => c.Operation).Should().Equal("start", "update");
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task FailedStartOfARestartIsReportedAndTheSetIsReplacedByTheRounds()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams, _) = await ThreeSetsAsync();
+        using (h)
+        {
+            bool failNext = true;
+            h.OnCreate = slot => { slot.StartSucceeds = !failNext; slot.LastFailure = "starting: AdvertiseFailedInternalError"; failNext = false; };
+
+            AdvertisingRestartResult result = await h.Shaper.RestartSetsAsync([1]);
+
+            AdvertisingRestartedSet entry = result.Sets.Single();
+            entry.Started.Should().BeFalse();
+            entry.Note.Should().Be("starting: AdvertiseFailedInternalError");
+            h.Slots[3].Disposed.Should().BeTrue("the failed set is not leaked");
+            h.Shaper.GetSnapshot().Sets.Should().Be(2);
+            h.Shaper.GetSnapshot().Counters.StartFailures.Should().Be(1);
+
+            h.Time.AdvanceMs(500);
+            await h.SettleAsync();
+            await h.WaitUntilIdleAsync();
+            await h.SettleAsync();
+
+            h.OnAir.Should().Equal(1, 2, 3); // a replacement carries the stream again
+            h.Shaper.FindInvariantViolation().Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task DisposeDuringARestartLeavesNoSetOnAir()
+    {
+        (Harness h, _, _) = await ThreeSetsAsync();
+        using (h)
+        {
+            TaskCompletionSource startGate = new();
+            h.OnCreate = slot => slot.StartGate = startGate.Task;
+            Task<AdvertisingRestartResult> restart = h.Shaper.RestartSetsAsync([0]);
+
+            h.Shaper.Dispose(); // while the new set is starting
+            startGate.SetResult();
+            AdvertisingRestartResult result = await restart;
+
+            result.Sets.Single().Started.Should().BeFalse();
+            h.Slots.Should().OnlyContain(s => s.Disposed && !s.IsActive);
+        }
+    }
+
+    [Fact]
+    public async Task RestartOfUnknownOrBusySetsIsReportedWithoutTouchingOthers()
+    {
+        (Harness h, List<IBluetoothLEAdvertiserDevice> streams, _) = await ThreeSetsAsync();
+        using (h)
+        {
+            AdvertisingRestartResult unknown = await h.Shaper.RestartSetsAsync([7]);
+            unknown.Sets.Single().Should().Be(new AdvertisingRestartedSet(7, false, false, "no such set"));
+            h.Slots.Should().HaveCount(3);
+
+            // a restart waits for an operation in flight on the set and then goes on
+            TaskCompletionSource updateGate = new();
+            h.Slots[0].UpdateGate = updateGate.Task;
+            await Update(streams[0], 9);
+            await h.SettleAsync();
+            Task<AdvertisingRestartResult> restart = h.Shaper.RestartSetsAsync([0]);
+            await Task.Delay(30);
+            restart.IsCompleted.Should().BeFalse();
+            updateGate.SetResult();
+
+            (await restart).Sets.Single().Started.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task AdvertisingSettingsAreReportedAndUsedForNewSets()
+    {
+        AdvertisingShaperOptions options = new();
+        using Harness h = new(options);
+        h.Shaper.GetSnapshot().Settings.AdvertisingIntervalMs.Should().Be(0);
+        h.Shaper.GetSnapshot().Settings.AdvertisingType.Should().Be(AdvertisingSetType.Connectable);
+
+        h.Shaper.Apply(new AdvertisingShaperChange(AdvertisingIntervalMs: 250, AdvertisingType: AdvertisingSetType.NonConnectable));
+
+        h.Shaper.GetSnapshot().Settings.AdvertisingIntervalMs.Should().Be(250);
+        h.Shaper.GetSnapshot().Settings.AdvertisingType.Should().Be(AdvertisingSetType.NonConnectable);
+        options.AdvertisingIntervalMs.Should().Be(250, "the platform reads the options when it creates a set");
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void MinUpdateIntervalDefaultsTo20Milliseconds()
+        => new AdvertisingShaperOptions().MinUpdateInterval.Should().Be(TimeSpan.FromMilliseconds(20));
 }

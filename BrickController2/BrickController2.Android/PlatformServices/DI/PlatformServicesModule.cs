@@ -28,7 +28,9 @@ namespace BrickController2.Droid.PlatformServices.DI
         {
             builder.RegisterType<InfraredService>().As<IInfraredService>().SingleInstance();
             builder.RegisterType<GameControllerService>().AsSelf().As<IInputDeviceService>().As<IStartable>().SingleInstance(); // ensure it's started as soon as the container is built in Autofac
-            builder.RegisterType<BluetoothLEService>().As<IBluetoothLEService>().SingleInstance();
+            // also as itself: the decorators apply to IBluetoothLEService only, the diagnostics need the undecorated instance
+            builder.RegisterType<BluetoothLEService>().AsSelf().As<IBluetoothLEService>().SingleInstance();
+            builder.Register(c => c.Resolve<BluetoothLEService>().AdvertisingShaperDiagnostics).As<IAdvertisingShaperDiagnostics>().SingleInstance();
             builder.RegisterType<LocalizationService>().As<ILocalizationService>().SingleInstance();
             builder.RegisterType<SharedFileStorageService>().As<ISharedFileStorageService>().SingleInstance();
             builder.RegisterType<ReadWriteExternalStoragePermission>().As<IReadWriteExternalStoragePermission>().InstancePerDependency();
