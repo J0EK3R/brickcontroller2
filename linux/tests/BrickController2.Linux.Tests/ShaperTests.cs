@@ -33,20 +33,32 @@ internal sealed class ScriptedTransport(int max = 5) : IAdvertisingTransport
 
     public int MaxInstances => max;
 
-    public Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
+    /// <summary>When set, the next Set call signals <see cref="SetEntered"/> and then waits for this task before it takes effect.</summary>
+    public TaskCompletionSource? BlockNextSet { get; set; }
+
+    /// <summary>Completed when a blocked Set call has been entered.</summary>
+    public TaskCompletionSource SetEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
     {
+        var block = BlockNextSet;
+        if (block is not null)
+        {
+            BlockNextSet = null;
+            SetEntered.TrySetResult();
+            await block.Task.ConfigureAwait(false);
+        }
+
         lock (_lock)
         {
             Intervals.Add(interval);
             if (FailSets is { } failure)
             {
-                return Task.FromException(failure);
+                throw failure;
             }
 
             Log.Add($"set {instance} {Convert.ToHexString(data)}");
         }
-
-        return Task.CompletedTask;
     }
 
     public Task RemoveAsync(int instance)
@@ -103,6 +115,68 @@ public class LinuxAdvertisingSlotTests
         transport.Snapshot().Should().Equal("set 5 01", "remove 5");
         pool.Acquire(5).Should().Be(5, "the number went back to the pool");
         (await slot.UpdateAsync(0xF0FF, [9])).Should().BeFalse("a stopped slot does not update");
+    }
+
+    [Fact]
+    public async Task AnUpdateThatIsStillRunningCannotRecreateTheInstanceAfterTheStop()
+    {
+        var transport = new ScriptedTransport(5);
+        var pool = new AdvertisingInstancePool();
+        using var slot = Slot(transport, pool);
+        await slot.StartAsync(AdvertisingInterval.Low, TxPowerLevel.High, 0xF0FF, [1]);
+        var release = new TaskCompletionSource();
+        transport.BlockNextSet = release;
+
+        var update = slot.UpdateAsync(0xF0FF, [2]); // runs into the blocked transport call
+        await transport.SetEntered.Task;
+        var stop = slot.StopAsync();
+        await Task.Delay(50);
+        release.SetResult();
+        await Task.WhenAll(update, stop);
+
+        // the late data command must come BEFORE the remove, so the instance is gone at the end
+        transport.Snapshot().Should().Equal("set 5 01", "set 5 02", "remove 5");
+        pool.Acquire(5).Should().Be(5, "the number was released only after the remove");
+    }
+
+    [Fact]
+    public async Task AnUpdateThatWaitedForTheGateDoesNotStartAStoppedSlotAgain()
+    {
+        var transport = new ScriptedTransport(5);
+        using var slot = Slot(transport);
+        await slot.StartAsync(AdvertisingInterval.Low, TxPowerLevel.High, 0xF0FF, [1]);
+        var release = new TaskCompletionSource();
+        transport.BlockNextSet = release;
+        var first = slot.UpdateAsync(0xF0FF, [2]);
+        await transport.SetEntered.Task;
+        var second = slot.UpdateAsync(0xF0FF, [3]); // queued behind the first
+        var stop = slot.StopAsync();
+
+        release.SetResult();
+        await Task.WhenAll(first, stop);
+
+        (await second).Should().BeFalse();
+        transport.Snapshot().Should().Equal("set 5 01", "set 5 02", "remove 5");
+    }
+
+    [Fact]
+    public async Task AdvertiserDeviceWithoutShaperHasNoUpdateStopRace()
+    {
+        var transport = new ScriptedTransport(5);
+        var pool = new AdvertisingInstancePool();
+        using var device = new LinuxAdvertiserDevice(transport, pool, NullLogger.Instance);
+        await device.StartAdvertiseAsync(AdvertisingInterval.Low, TxPowerLevel.High, 0xF0FF, [1]);
+        var release = new TaskCompletionSource();
+        transport.BlockNextSet = release;
+
+        var update = device.UpdateAdvertisedDataAsync(0xF0FF, [2]);
+        await transport.SetEntered.Task;
+        var stop = device.StopAdvertiseAsync();
+        await Task.Delay(50);
+        release.SetResult();
+        await Task.WhenAll(update, stop);
+
+        transport.Snapshot().Should().Equal("set 5 01", "set 5 02", "remove 5");
     }
 
     [Fact]

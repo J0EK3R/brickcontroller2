@@ -26,6 +26,10 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
     private readonly ILogger _logger;
     private readonly int _intervalOverrideMs;
     private readonly object _lock = new();
+
+    // serialises the transport calls of this slot: a stop waits for a data command that is still running, so the
+    // instance cannot be re-created after it was removed (and its number cannot be taken over by a new owner meanwhile)
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private int? _instance;
     private bool _active;
     private bool _lostRaised;
@@ -142,33 +146,43 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
             _lostRaised = false;
         }
 
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            await _transport.SetAsync(instance, manufacturerId, rawData, EffectiveInterval(advertisingInterval), txPowerLevel).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _lastStart = Failed(ex);
-            Interlocked.Increment(ref _callbacksMissing);
-            ReleaseNumber(instance);
-            return false;
-        }
-
-        _lastStart = new AdvertisingCallbackStamp(DateTimeOffset.UtcNow, "Success");
-        Interlocked.Increment(ref _callbacksReceived);
-        lock (_lock)
-        {
-            if (_disposed || _instance != instance)
+            try
             {
-                // stopped while the command ran: take the instance down again so it does not leak
-                _ = RemoveQuietlyAsync(instance);
+                await _transport.SetAsync(instance, manufacturerId, rawData, EffectiveInterval(advertisingInterval), txPowerLevel).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _lastStart = Failed(ex);
+                Interlocked.Increment(ref _callbacksMissing);
+                ReleaseNumber(instance);
                 return false;
             }
 
-            _active = true;
-        }
+            _lastStart = new AdvertisingCallbackStamp(DateTimeOffset.UtcNow, "Success");
+            Interlocked.Increment(ref _callbacksReceived);
+            bool stoppedMeanwhile;
+            lock (_lock)
+            {
+                stoppedMeanwhile = _disposed || _instance != instance;
+                _active = !stoppedMeanwhile;
+            }
 
-        return true;
+            if (stoppedMeanwhile)
+            {
+                // stopped while the command ran: take the instance down again so it does not leak
+                await RemoveQuietlyAsync(instance).ConfigureAwait(false);
+                return false;
+            }
+
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -187,28 +201,45 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
             (instance, interval, txPower) = (_instance.Value, _interval, _txPower);
         }
 
-        Interlocked.Exchange(ref _lastUpdateIssuedTicks, DateTimeOffset.UtcNow.UtcTicks);
-        Interlocked.Increment(ref _updatesIssued);
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            // the same instance number: the transport replaces the data in place
-            await _transport.SetAsync(instance, manufacturerId, rawData, EffectiveInterval(interval), txPower).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _lastUpdate = Failed(ex);
-            Interlocked.Increment(ref _callbacksMissing);
-            if (ex is MgmtCommandException { } mgmt && Array.IndexOf(LostStatuses, mgmt.Status) >= 0)
+            lock (_lock)
             {
-                MarkLost(instance);
+                // a stop that came in while this call waited for the gate: the instance is gone, do not re-create it
+                if (!_active || _instance != instance)
+                {
+                    return false;
+                }
             }
 
-            return false;
-        }
+            Interlocked.Exchange(ref _lastUpdateIssuedTicks, DateTimeOffset.UtcNow.UtcTicks);
+            Interlocked.Increment(ref _updatesIssued);
+            try
+            {
+                // the same instance number: the transport replaces the data in place
+                await _transport.SetAsync(instance, manufacturerId, rawData, EffectiveInterval(interval), txPower).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _lastUpdate = Failed(ex);
+                Interlocked.Increment(ref _callbacksMissing);
+                if (ex is MgmtCommandException mgmt && Array.IndexOf(LostStatuses, mgmt.Status) >= 0)
+                {
+                    MarkLost(instance);
+                }
 
-        _lastUpdate = new AdvertisingCallbackStamp(DateTimeOffset.UtcNow, "Success");
-        Interlocked.Increment(ref _callbacksReceived);
-        return true;
+                return false;
+            }
+
+            _lastUpdate = new AdvertisingCallbackStamp(DateTimeOffset.UtcNow, "Success");
+            Interlocked.Increment(ref _callbacksReceived);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -227,6 +258,8 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
             return; // already stopped: idempotent
         }
 
+        // wait for a data command that is still running (see _gate), then remove
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             await _transport.RemoveAsync(number).ConfigureAwait(false);
@@ -242,6 +275,7 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
         finally
         {
             _pool.Release(number);
+            _gate.Release();
         }
     }
 
@@ -295,10 +329,11 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
     /// </summary>
     private void MarkLost(int instance)
     {
-        var raise = false;
+        bool dropped, raise = false;
         lock (_lock)
         {
-            if (_instance == instance)
+            dropped = _instance == instance;
+            if (dropped)
             {
                 _instance = null;
                 _active = false;
@@ -307,13 +342,14 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
             }
         }
 
-        if (_instance is null)
+        if (dropped)
         {
             _pool.Release(instance);
         }
 
         if (raise)
         {
+            // runs on the caller's thread: the owner (the shaper) must not block in its handler
             Lost?.Invoke(this);
         }
     }
