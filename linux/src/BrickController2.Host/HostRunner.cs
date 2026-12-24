@@ -179,6 +179,8 @@ public static class HostRunner
         builder.Services.AddScoped<CircuitPresenceHandler>();
         builder.Services.AddScoped<ToastService>();
         builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
+        // registered first: starts before and stops after the ShutdownService, so the instances are removed last
+        builder.Services.AddHostedService<AdvertisingLifecycleService>();
         builder.Services.AddHostedService<ShutdownService>();
 
         var app = builder.Build();
