@@ -102,3 +102,18 @@ def main_args():
     if len(sys.argv) != 4:
         raise SystemExit("usage: <spec>.py <base-url> <token> <screenshot-dir>")
     return sys.argv[1], sys.argv[2], sys.argv[3]
+
+
+def set_range(page, selector, value):
+    """Sets a range input and fires the input event Blazor listens to."""
+    page.eval_on_selector(selector, f"el => {{ el.value = {value}; el.dispatchEvent(new Event('input', {{bubbles: true}})); }}")
+
+
+def add_manual_device(s, search="MK 4.0"):
+    """Adds the first catalogue entry that matches the search through the manual devices page."""
+    s.goto("/devices/manual")
+    s.page.fill("#manual-search", search)
+    s.page.wait_for_selector(".check-row")
+    s.page.locator(".check-row").nth(0).locator("input").check()
+    s.page.click("#manual-apply")
+    s.page.wait_for_selector("#device-list")

@@ -1,5 +1,7 @@
 // WebServicesModule: Autofac registrations of the web layer, added to the host composition as an extra module.
 using Autofac;
+using BrickController2.CreationManagement;
+using BrickController2.CreationManagement.Sharing;
 using BrickController2.UI.Services.Dialog;
 
 namespace BrickController2.Web.Services;
@@ -36,6 +38,12 @@ public sealed class WebServicesModule : Module
         builder.RegisterType<ScanService>().AsSelf().SingleInstance();
         builder.RegisterType<ManualConnectionService>().AsSelf().SingleInstance();
         builder.RegisterType<PlaySession>().AsSelf().SingleInstance();
+        // the JSON side of the core sharing managers (their clipboard methods are never called on this host)
+        builder.RegisterType<SharingManager<Creation>>().As<ISharingManager<Creation>>().SingleInstance();
+        builder.RegisterType<SharingManager<ControllerProfile>>().As<ISharingManager<ControllerProfile>>().SingleInstance();
+        builder.RegisterType<SharingManager<Sequence>>().As<ISharingManager<Sequence>>().SingleInstance();
+        builder.RegisterType<SharingService>().AsSelf().SingleInstance();
+        builder.RegisterType<HelpPages>().AsSelf().SingleInstance();
 
         // the core dialog service forwards to the dialog server that the layout of the newest browser tab registers
         builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();

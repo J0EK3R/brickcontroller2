@@ -37,7 +37,14 @@ Responsive shell (sidebar on desktop, bottom tab bar on phones), light / dark / 
 browser), toasts and modal dialogs. Pages: Devices (cards, scan, search, filter, rename, delete), "Add manually"
 (the manual device catalogue of the app, with confirmation before devices are deleted), device page (connect, sliders,
 output level, rename, delete), device settings (generic editors, reset to default), channel setup (servo / stepper
-test), Creations, Play, Settings (appearance, host, access token and, with the extension, MCP and MQTT), Status.
+test), Creations (cards with device pictures, rename, copy, export, delete), creation page with controller profiles
+(copy, export, import), profile page (inputs grouped per controller, add an input by pressing a key / button or from a
+list), the action editor (every field of a controller action: device, scope, channel, output type, invert, button / axis
+type, characteristic, maximum output, active / dead zone, servo and stepper angles, sequence, macro and option, with a live
+response curve), Sequences (list, step editor with value / duration, loop, interpolate, preview, copy), Import / export
+(JSON files and pasted text; a taken name gets a numeric suffix), Play (full screen), Help (the embedded help documents of
+the app, language follows the browser, device manuals from the device page), Settings (appearance, host, access token and,
+with the extension, MCP and MQTT), Status (host, Bluetooth, devices, play session, integrations, filterable log) and About.
 The Settings page renders the generic settings rows of the core (`ISettingsItem`) with the same dialogs as the app.
 
 ## MCP server and MQTT client (optional extension)
