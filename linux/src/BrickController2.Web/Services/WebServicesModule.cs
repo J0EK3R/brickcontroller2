@@ -42,6 +42,7 @@ public sealed class WebServicesModule : Module
         builder.RegisterType<ScanService>().AsSelf().SingleInstance();
         builder.RegisterType<ManualConnectionService>().AsSelf().SingleInstance();
         builder.RegisterType<PlaySession>().AsSelf().SingleInstance();
+        builder.RegisterType<InputMonitor>().AsSelf().SingleInstance();
         // the JSON side of the core sharing managers (their clipboard methods are never called on this host)
         builder.RegisterType<SharingManager<Creation>>().As<ISharingManager<Creation>>().SingleInstance();
         builder.RegisterType<SharingManager<ControllerProfile>>().As<ISharingManager<ControllerProfile>>().SingleInstance();
