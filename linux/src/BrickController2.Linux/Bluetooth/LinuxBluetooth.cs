@@ -1,6 +1,11 @@
-// LinuxBluetooth: registration of the real Bluetooth service (BlueZ); falls back to "unavailable" until M5 is wired.
+// LinuxBluetooth: registration of the real Bluetooth service (BlueZ client, advertising transport, scan/GATT service).
+using System.Globalization;
+using System.Linq;
 using Autofac;
+using BrickController2.Linux.BlueZ;
+using BrickController2.Linux.Composition;
 using BrickController2.PlatformServices.BluetoothLE;
+using Microsoft.Extensions.Logging;
 
 namespace BrickController2.Linux.Bluetooth;
 
@@ -14,5 +19,49 @@ public static class LinuxBluetooth
     /// </summary>
     /// <param name="builder">Container builder.</param>
     public static void Register(ContainerBuilder builder)
-        => builder.RegisterType<UnavailableBluetoothLEService>().As<IBluetoothLEService>().SingleInstance();
+    {
+        builder.Register(c => new BlueZClient(c.Resolve<LinuxHostOptions>().Adapter)).As<IBlueZClient>().SingleInstance();
+        builder.Register(c =>
+        {
+            var options = c.Resolve<LinuxHostOptions>();
+            var client = c.Resolve<IBlueZClient>();
+            var logger = c.Resolve<ILogger<LinuxBluetoothLEService>>();
+            return new LinuxBluetoothLEService(
+                client,
+                options.Adapter,
+                () => AdvertisingTransportSelector.SelectAsync(
+                    options.Advertiser,
+                    () => OpenManagementTransport(options.Adapter),
+                    async () => await client.HasAdvertisingManagerAsync() ? new BlueZAdvertisingTransport(client) : null,
+                    logger),
+                logger);
+        }).As<IBluetoothLEService>().SingleInstance();
+    }
+
+    /// <summary>
+    /// Opens the management socket and reads the advertising features; null when that is not possible.
+    /// </summary>
+    private static IAdvertisingTransport? OpenManagementTransport(string adapter)
+    {
+        var digits = new string(adapter.Where(char.IsDigit).ToArray());
+        if (!ushort.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var controller))
+        {
+            return null;
+        }
+
+        // the channel stays open for the life of the process, the transport owns it from here on
+        var channel = MgmtSocketChannel.TryOpen();
+        if (channel is null)
+        {
+            return null;
+        }
+
+        var transport = MgmtAdvertisingTransport.TryCreate(channel, controller);
+        if (transport is null)
+        {
+            channel.Dispose();
+        }
+
+        return transport;
+    }
 }

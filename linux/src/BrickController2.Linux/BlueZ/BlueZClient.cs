@@ -1,0 +1,648 @@
+// BlueZClient: IBlueZClient over the system D-Bus (Tmds.DBus.Protocol), written against the documented BlueZ 5.66 API.
+//
+// NOTE: only the connection / error handling is exercised by the container tests (against a private bus daemon);
+// the BlueZ specific calls are verified on the Raspberry Pi.
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Tmds.DBus.Protocol;
+
+namespace BrickController2.Linux.BlueZ;
+
+/// <summary>
+/// Talks to bluetoothd. All D-Bus specifics (message writing, signature strings, variant decoding) stay in this class.
+/// </summary>
+public sealed class BlueZClient : IBlueZClient
+{
+    private const string Service = "org.bluez";
+    private const string PropertiesInterface = "org.freedesktop.DBus.Properties";
+    private const string AdapterInterface = "org.bluez.Adapter1";
+    private const string DeviceInterface = "org.bluez.Device1";
+    private const string ServiceInterface = "org.bluez.GattService1";
+    private const string CharacteristicInterface = "org.bluez.GattCharacteristic1";
+    private const string AdvertisingManagerInterface = "org.bluez.LEAdvertisingManager1";
+    private const string AdvertisementObjectPrefix = "/com/brickcontroller2/advertisement";
+
+    private readonly DBusConnection _connection;
+    private readonly string _adapterPath;
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private readonly ConcurrentDictionary<int, AdvertisementObject> _advertisements = new();
+    private bool _connected;
+
+    /// <summary>
+    /// Creates the client (the connection is opened on first use).
+    /// </summary>
+    /// <param name="adapter">Adapter name like hci0.</param>
+    /// <param name="busAddress">D-Bus address; null = the system bus.</param>
+    public BlueZClient(string adapter, string? busAddress = null)
+    {
+        _adapterPath = "/org/bluez/" + adapter;
+        _connection = new DBusConnection(busAddress ?? DBusAddress.System ?? throw new InvalidOperationException("No system D-Bus address."));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> AdapterExistsAsync()
+    {
+        try
+        {
+            await GetPropertyAsync(_adapterPath, AdapterInterface, "Powered").ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is BlueZException or DBusConnectFailedException or DBusConnectionException or System.IO.IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsPoweredAsync() => (await GetPropertyAsync(_adapterPath, AdapterInterface, "Powered").ConfigureAwait(false)).GetBool();
+
+    /// <inheritdoc />
+    public async Task<bool> HasAdvertisingManagerAsync()
+    {
+        var objects = await GetManagedObjectsAsync().ConfigureAwait(false);
+        return objects.TryGetValue(_adapterPath, out var interfaces) && interfaces.ContainsKey(AdvertisingManagerInterface);
+    }
+
+    /// <inheritdoc />
+    public async Task StartDiscoveryAsync()
+    {
+        var filter = new Dictionary<string, VariantValue>
+        {
+            ["Transport"] = VariantValue.String("le"),
+            ["DuplicateData"] = VariantValue.Bool(true),
+        };
+        await CallAsync(_adapterPath, AdapterInterface, "SetDiscoveryFilter", "a{sv}", w => w.WriteDictionary(filter)).ConfigureAwait(false);
+        try
+        {
+            await CallAsync(_adapterPath, AdapterInterface, "StartDiscovery").ConfigureAwait(false);
+        }
+        catch (BlueZException ex) when (ex.ErrorName.EndsWith("InProgress", StringComparison.Ordinal))
+        {
+            // somebody (bluetoothctl) already scans: fine, we receive the same updates
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task StopDiscoveryAsync()
+    {
+        try
+        {
+            await CallAsync(_adapterPath, AdapterInterface, "StopDiscovery").ConfigureAwait(false);
+        }
+        catch (BlueZException ex) when (ex.ErrorName.EndsWith("Failed", StringComparison.Ordinal) || ex.ErrorName.EndsWith("NotReady", StringComparison.Ordinal))
+        {
+            // discovery was not running
+        }
+    }
+
+    /// <inheritdoc />
+    public IDisposable SubscribeDeviceUpdates(Action<BlueZDeviceInfo> callback)
+    {
+        var cts = new CancellationTokenSource();
+        var known = new ConcurrentDictionary<string, Dictionary<string, VariantValue>>();
+
+        // device appearances: InterfacesAdded on the object manager
+        var added = WatchAsync(new MatchRule { Type = MessageType.Signal, Sender = Service, Interface = "org.freedesktop.DBus.ObjectManager", Member = "InterfacesAdded", Path = "/" },
+            (ref Reader reader) =>
+            {
+                var path = reader.ReadObjectPathAsString();
+                var interfaces = ReadInterfaces(ref reader);
+                return (path, interfaces);
+            },
+            item =>
+            {
+                if (item.interfaces.TryGetValue(DeviceInterface, out var props) && !cts.IsCancellationRequested)
+                {
+                    known[item.path] = props;
+                    callback(ToDeviceInfo(item.path, props));
+                }
+            });
+
+        // property changes of devices (RSSI, manufacturer data, ...): merge into the last known state
+        var changed = WatchAsync(new MatchRule { Type = MessageType.Signal, Sender = Service, Interface = PropertiesInterface, Member = "PropertiesChanged", PathNamespace = "/org/bluez" },
+            (ref Reader reader) => (iface: reader.ReadString(), props: reader.ReadDictionaryOfStringToVariantValue()),
+            (path, item) =>
+            {
+                if (item.iface != DeviceInterface || cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var state = known.GetOrAdd(path, _ => new Dictionary<string, VariantValue>());
+                foreach (var pair in item.props)
+                {
+                    state[pair.Key] = pair.Value;
+                }
+
+                if (state.ContainsKey("Address"))
+                {
+                    callback(ToDeviceInfo(path, state));
+                }
+            });
+
+        // devices BlueZ already knows (it keeps scanned devices cached) are reported right away
+        _ = SeedAsync(known, callback, cts.Token);
+        return new Subscription(() =>
+        {
+            cts.Cancel();
+            added.Dispose();
+            changed.Dispose();
+        });
+    }
+
+    /// <inheritdoc />
+    public async Task<BlueZDeviceInfo?> FindDeviceAsync(string address)
+    {
+        var objects = await GetManagedObjectsAsync().ConfigureAwait(false);
+        foreach (var (path, interfaces) in objects)
+        {
+            if (interfaces.TryGetValue(DeviceInterface, out var props)
+                && props.TryGetValue("Address", out var value)
+                && string.Equals(value.GetString(), address, StringComparison.OrdinalIgnoreCase))
+            {
+                return ToDeviceInfo(path, props);
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public async Task ConnectAsync(string devicePath, CancellationToken token)
+    {
+        using var registration = token.Register(() => _ = CallAsync(devicePath, DeviceInterface, "Disconnect"));
+        await CallAsync(devicePath, DeviceInterface, "Connect").ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task DisconnectAsync(string devicePath) => CallAsync(devicePath, DeviceInterface, "Disconnect");
+
+    /// <inheritdoc />
+    public async Task<bool> WaitServicesResolvedAsync(string devicePath, TimeSpan timeout, CancellationToken token)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline && !token.IsCancellationRequested)
+        {
+            if (!(await GetPropertyAsync(devicePath, DeviceInterface, "Connected").ConfigureAwait(false)).GetBool())
+            {
+                return false;
+            }
+
+            if ((await GetPropertyAsync(devicePath, DeviceInterface, "ServicesResolved").ConfigureAwait(false)).GetBool())
+            {
+                return true;
+            }
+
+            await Task.Delay(100, token).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BlueZServiceInfo>> GetServicesAsync(string devicePath)
+    {
+        var objects = await GetManagedObjectsAsync().ConfigureAwait(false);
+        var prefix = devicePath + "/";
+        var services = new List<BlueZServiceInfo>();
+        foreach (var (path, interfaces) in objects.Where(o => o.Key.StartsWith(prefix, StringComparison.Ordinal)).OrderBy(o => o.Key, StringComparer.Ordinal))
+        {
+            if (interfaces.TryGetValue(ServiceInterface, out var serviceProps))
+            {
+                var characteristics = objects
+                    .Where(o => o.Key.StartsWith(path + "/", StringComparison.Ordinal) && o.Value.ContainsKey(CharacteristicInterface))
+                    .OrderBy(o => o.Key, StringComparer.Ordinal)
+                    .Select(o => new BlueZCharacteristicInfo(o.Key, Guid.Parse(o.Value[CharacteristicInterface]["UUID"].GetString())))
+                    .ToList();
+                services.Add(new BlueZServiceInfo(path, Guid.Parse(serviceProps["UUID"].GetString()), characteristics));
+            }
+        }
+
+        return services;
+    }
+
+    /// <inheritdoc />
+    public IDisposable SubscribeConnection(string devicePath, Action<bool> connectedChanged)
+        => WatchAsync(new MatchRule { Type = MessageType.Signal, Sender = Service, Interface = PropertiesInterface, Member = "PropertiesChanged", Path = devicePath },
+            (ref Reader reader) => (iface: reader.ReadString(), props: reader.ReadDictionaryOfStringToVariantValue()),
+            (_, item) =>
+            {
+                if (item.iface == DeviceInterface && item.props.TryGetValue("Connected", out var connected))
+                {
+                    connectedChanged(connected.GetBool());
+                }
+            });
+
+    /// <inheritdoc />
+    public IDisposable SubscribeCharacteristic(string characteristicPath, Action<byte[]> valueChanged)
+        => WatchAsync(new MatchRule { Type = MessageType.Signal, Sender = Service, Interface = PropertiesInterface, Member = "PropertiesChanged", Path = characteristicPath },
+            (ref Reader reader) => (iface: reader.ReadString(), props: reader.ReadDictionaryOfStringToVariantValue()),
+            (_, item) =>
+            {
+                if (item.iface == CharacteristicInterface && item.props.TryGetValue("Value", out var value))
+                {
+                    valueChanged(value.GetArray<byte>().ToArray());
+                }
+            });
+
+    /// <inheritdoc />
+    public Task<byte[]> ReadValueAsync(string characteristicPath, CancellationToken token)
+        => CallAsync(characteristicPath, CharacteristicInterface, "ReadValue", "a{sv}", w => w.WriteDictionary(new Dictionary<string, VariantValue>()),
+            (Message m, object? _) => m.GetBodyReader().ReadArrayOfByte().ToArray());
+
+    /// <inheritdoc />
+    public Task WriteValueAsync(string characteristicPath, byte[] data, bool withResponse, CancellationToken token)
+        => CallAsync(characteristicPath, CharacteristicInterface, "WriteValue", "aya{sv}", w =>
+        {
+            w.WriteArray(data);
+            w.WriteDictionary(new Dictionary<string, VariantValue> { ["type"] = VariantValue.String(withResponse ? "request" : "command") });
+        });
+
+    /// <inheritdoc />
+    public Task StartNotifyAsync(string characteristicPath) => CallAsync(characteristicPath, CharacteristicInterface, "StartNotify");
+
+    /// <inheritdoc />
+    public Task StopNotifyAsync(string characteristicPath) => CallAsync(characteristicPath, CharacteristicInterface, "StopNotify");
+
+    /// <inheritdoc />
+    public async Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs)
+    {
+        // BlueZ 5.66 does not pick up property changes of a registered advertisement: replace it (unregister + register)
+        await UnregisterAdvertisementAsync(advertisementId).ConfigureAwait(false);
+        await EnsureConnectedAsync().ConfigureAwait(false);
+
+        var path = AdvertisementObjectPrefix + advertisementId;
+        var advertisement = new AdvertisementObject(path, manufacturerId, data, intervalMs);
+        _connection.AddMethodHandler(advertisement);
+        _advertisements[advertisementId] = advertisement;
+        try
+        {
+            await CallAsync(_adapterPath, AdvertisingManagerInterface, "RegisterAdvertisement", "oa{sv}", w =>
+            {
+                w.WriteObjectPath(path);
+                w.WriteDictionary(new Dictionary<string, VariantValue>());
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            _connection.RemoveMethodHandler(path);
+            _advertisements.TryRemove(advertisementId, out _);
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task UnregisterAdvertisementAsync(int advertisementId)
+    {
+        if (!_advertisements.TryRemove(advertisementId, out var advertisement))
+        {
+            return;
+        }
+
+        try
+        {
+            await CallAsync(_adapterPath, AdvertisingManagerInterface, "UnregisterAdvertisement", "o", w => w.WriteObjectPath(advertisement.Path)).ConfigureAwait(false);
+        }
+        catch (BlueZException)
+        {
+            // BlueZ already dropped it (for example after bluetoothd restarted)
+        }
+        finally
+        {
+            _connection.RemoveMethodHandler(advertisement.Path);
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        _connection.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Connects lazily and only once.
+    /// </summary>
+    private async Task EnsureConnectedAsync()
+    {
+        if (_connected)
+        {
+            return;
+        }
+
+        await _connectLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_connected)
+            {
+                await _connection.ConnectAsync().ConfigureAwait(false);
+                _connected = true;
+            }
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Calls a method without a result.
+    /// </summary>
+    private Task CallAsync(string path, string iface, string member, string? signature = null, Action<MessageWriter>? body = null)
+        => CallAsync<object?>(path, iface, member, signature, body, (_, _) => null);
+
+    /// <summary>
+    /// Calls a method and maps D-Bus errors to <see cref="BlueZException"/>.
+    /// </summary>
+    private async Task<T> CallAsync<T>(string path, string iface, string member, string? signature, Action<MessageWriter>? body, MessageValueReader<T> reader)
+    {
+        await EnsureConnectedAsync().ConfigureAwait(false);
+        MessageBuffer message;
+        using (var writer = _connection.GetMessageWriter())
+        {
+            writer.WriteMethodCallHeader(destination: Service, path: path, @interface: iface, member: member, signature: signature);
+            body?.Invoke(writer);
+            message = writer.CreateMessage();
+        }
+
+        try
+        {
+            return await _connection.CallMethodAsync(message, reader).ConfigureAwait(false);
+        }
+        catch (DBusErrorReplyException ex)
+        {
+            throw new BlueZException(ex.ErrorName ?? "org.bluez.Error", ex.ErrorMessage ?? string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// <c>Properties.Get</c>.
+    /// </summary>
+    private Task<VariantValue> GetPropertyAsync(string path, string iface, string name)
+        => CallAsync(path, PropertiesInterface, "Get", "ss", w =>
+        {
+            w.WriteString(iface);
+            w.WriteString(name);
+        }, (Message m, object? _) => m.GetBodyReader().ReadVariantValue());
+
+    /// <summary>
+    /// <c>ObjectManager.GetManagedObjects</c> decoded to path -> interface -> properties.
+    /// </summary>
+    private Task<Dictionary<string, Dictionary<string, Dictionary<string, VariantValue>>>> GetManagedObjectsAsync()
+        => CallAsync("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", null, null, (Message m, object? _) =>
+        {
+            var reader = m.GetBodyReader();
+            var result = new Dictionary<string, Dictionary<string, Dictionary<string, VariantValue>>>();
+            var end = reader.ReadDictionaryStart();
+            while (reader.HasNext(end))
+            {
+                var path = reader.ReadObjectPathAsString();
+                result[path] = ReadInterfaces(ref reader);
+            }
+
+            return result;
+        });
+
+    /// <summary>
+    /// Reads <c>a{sa{sv}}</c> (interface name -> properties).
+    /// </summary>
+    private static Dictionary<string, Dictionary<string, VariantValue>> ReadInterfaces(ref Reader reader)
+    {
+        var result = new Dictionary<string, Dictionary<string, VariantValue>>();
+        var end = reader.ReadDictionaryStart();
+        while (reader.HasNext(end))
+        {
+            var iface = reader.ReadString();
+            result[iface] = reader.ReadDictionaryOfStringToVariantValue();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Reports devices BlueZ already holds in its cache to a new subscriber.
+    /// </summary>
+    private async Task SeedAsync(ConcurrentDictionary<string, Dictionary<string, VariantValue>> known, Action<BlueZDeviceInfo> callback, CancellationToken token)
+    {
+        try
+        {
+            foreach (var (path, interfaces) in await GetManagedObjectsAsync().ConfigureAwait(false))
+            {
+                if (!token.IsCancellationRequested && path.StartsWith(_adapterPath + "/", StringComparison.Ordinal) && interfaces.TryGetValue(DeviceInterface, out var props))
+                {
+                    known[path] = props;
+                    callback(ToDeviceInfo(path, props));
+                }
+            }
+        }
+        catch (BlueZException)
+        {
+            // no cache to report
+        }
+    }
+
+    /// <summary>
+    /// Converts the properties of a Device1 object.
+    /// </summary>
+    private static BlueZDeviceInfo ToDeviceInfo(string path, Dictionary<string, VariantValue> p)
+    {
+        string? Str(string key) => p.TryGetValue(key, out var v) ? v.GetString() : null;
+        bool Flag(string key) => p.TryGetValue(key, out var v) && v.GetBool();
+
+        var manufacturer = new Dictionary<ushort, byte[]>();
+        if (p.TryGetValue("ManufacturerData", out var md))
+        {
+            foreach (var pair in md.GetDictionary<ushort, VariantValue>())
+            {
+                manufacturer[pair.Key] = pair.Value.GetVariantValue().GetArray<byte>().ToArray();
+            }
+        }
+
+        var serviceData = new Dictionary<Guid, byte[]>();
+        if (p.TryGetValue("ServiceData", out var sd))
+        {
+            foreach (var pair in sd.GetDictionary<string, VariantValue>())
+            {
+                if (Guid.TryParse(pair.Key, out var uuid))
+                {
+                    serviceData[uuid] = pair.Value.GetVariantValue().GetArray<byte>().ToArray();
+                }
+            }
+        }
+
+        var uuids = p.TryGetValue("UUIDs", out var u)
+            ? u.GetArray<string>().Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList()
+            : [];
+
+        return new BlueZDeviceInfo(path, Str("Address") ?? string.Empty, Str("Name"), Str("Alias"),
+            p.TryGetValue("RSSI", out var rssi) ? rssi.GetInt16() : null, Flag("Connected"), Flag("ServicesResolved"), manufacturer, serviceData, uuids);
+    }
+
+    /// <summary>
+    /// Starts a signal subscription; the returned object ends it.
+    /// </summary>
+    private IDisposable WatchAsync<T>(MatchRule rule, MessageValueReaderDelegate<T> read, Action<T> handler)
+        => WatchAsync(rule, read, (_, item) => handler(item));
+
+    /// <summary>
+    /// Starts a signal subscription whose handler also receives the object path of the signal.
+    /// </summary>
+    private IDisposable WatchAsync<T>(MatchRule rule, MessageValueReaderDelegate<T> read, Action<string, T> handler)
+    {
+        var holder = new Subscription(() => { });
+        _ = StartWatchAsync(rule, read, handler, holder);
+        return holder;
+    }
+
+    private async Task StartWatchAsync<T>(MatchRule rule, MessageValueReaderDelegate<T> read, Action<string, T> handler, Subscription holder)
+    {
+        await EnsureConnectedAsync().ConfigureAwait(false);
+        var disposable = await _connection.AddMatchAsync<(string Path, T Value)>(
+            rule,
+            (Message message, object? _) =>
+            {
+                var reader = message.GetBodyReader();
+                return (message.PathAsString ?? string.Empty, read(ref reader));
+            },
+            (Exception? ex, (string Path, T Value) item, object? _, object? _) =>
+            {
+                if (ex is null)
+                {
+                    handler(item.Path, item.Value);
+                }
+            },
+            ObserverFlags.None,
+            null,
+            null,
+            true).ConfigureAwait(false);
+        holder.SetInner(disposable);
+    }
+
+    /// <summary>Delegate for readers that take the body reader by reference.</summary>
+    private delegate T MessageValueReaderDelegate<T>(ref Reader reader);
+
+    /// <summary>
+    /// Disposable that forwards to a late arriving inner subscription.
+    /// </summary>
+    private sealed class Subscription : IDisposable
+    {
+        private readonly Action _onDispose;
+        private IDisposable? _inner;
+        private bool _disposed;
+
+        public Subscription(Action onDispose) => _onDispose = onDispose;
+
+        public void SetInner(IDisposable inner)
+        {
+            lock (this)
+            {
+                if (_disposed)
+                {
+                    inner.Dispose();
+                }
+                else
+                {
+                    _inner = inner;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (this)
+            {
+                _disposed = true;
+                _onDispose();
+                _inner?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The exported <c>org.bluez.LEAdvertisement1</c> object BlueZ reads the advertisement from.
+    /// </summary>
+    private sealed class AdvertisementObject : IPathMethodHandler
+    {
+        private readonly ushort _manufacturerId;
+        private readonly byte[] _data;
+        private readonly int _intervalMs;
+
+        public AdvertisementObject(string path, ushort manufacturerId, byte[] data, int intervalMs)
+        {
+            Path = path;
+            _manufacturerId = manufacturerId;
+            _data = data;
+            _intervalMs = intervalMs;
+        }
+
+        public string Path { get; }
+
+        public bool HandlesChildPaths => false;
+
+        public ValueTask HandleMethodAsync(MethodContext context)
+        {
+            var request = context.Request;
+            if (request.InterfaceAsString == PropertiesInterface && request.MemberAsString == "GetAll")
+            {
+                using var writer = context.CreateReplyWriter("a{sv}");
+                writer.WriteDictionary(Properties());
+                context.Reply(writer.CreateMessage());
+            }
+            else if (request.InterfaceAsString == PropertiesInterface && request.MemberAsString == "Get")
+            {
+                var name = ReadSecondString(request);
+                if (Properties().TryGetValue(name, out var value))
+                {
+                    using var writer = context.CreateReplyWriter("v");
+                    writer.WriteVariant(value);
+                    context.Reply(writer.CreateMessage());
+                }
+                else
+                {
+                    context.ReplyError("org.freedesktop.DBus.Error.InvalidArgs", "Unknown property " + name);
+                }
+            }
+            else if (request.InterfaceAsString == "org.bluez.LEAdvertisement1" && request.MemberAsString == "Release")
+            {
+                // BlueZ dropped the advertisement; nothing to do
+                if (!context.NoReplyExpected)
+                {
+                    using var writer = context.CreateReplyWriter(null);
+                    context.Reply(writer.CreateMessage());
+                }
+            }
+            else
+            {
+                context.ReplyUnknownMethodError();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        private static string ReadSecondString(Message request)
+        {
+            var reader = request.GetBodyReader();
+            reader.ReadString();
+            return reader.ReadString();
+        }
+
+        private Dictionary<string, VariantValue> Properties()
+        {
+            var manufacturerData = new Dict<ushort, VariantValue>
+            {
+                { _manufacturerId, VariantValue.Array(_data) },
+            };
+            return new Dictionary<string, VariantValue>
+            {
+                ["Type"] = VariantValue.String("peripheral"),
+                ["ManufacturerData"] = manufacturerData.AsVariantValue(),
+                ["MinInterval"] = VariantValue.UInt32((uint)_intervalMs),
+                ["MaxInterval"] = VariantValue.UInt32((uint)_intervalMs),
+            };
+        }
+    }
+}
