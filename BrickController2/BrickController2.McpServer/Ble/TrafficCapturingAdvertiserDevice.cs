@@ -24,6 +24,26 @@ public sealed class TrafficCapturingAdvertiserDevice : IBluetoothLEAdvertiserDev
         _traffic = traffic;
     }
 
+    /// <summary>
+    /// Update spacing of the wrapped advertiser. It must be forwarded explicitly: the interface has a default
+    /// implementation, which would silently replace the value of the platform.
+    /// </summary>
+    public TimeSpan MinUpdateInterval => _inner.MinUpdateInterval;
+
+    /// <summary>
+    /// Waits for the wrapped advertiser to keep the last data on air. It must be forwarded explicitly: the interface
+    /// has a default implementation that only waits, which would silently replace the hold of a shaper that shares
+    /// advertising sets between devices. Nothing is recorded, the call does not change what is advertised.
+    /// </summary>
+    /// <param name="duration">Time the data has to stay on air.</param>
+    public Task KeepOnAirAsync(TimeSpan duration) => _inner.KeepOnAirAsync(duration);
+
+    /// <summary>
+    /// Tells whether the wrapped advertiser knows the real time on air. It must be forwarded like
+    /// <see cref="KeepOnAirAsync"/>, otherwise the handler would shorten the hold of a shaper by the time since the handover.
+    /// </summary>
+    public bool TracksTimeOnAir => _inner.TracksTimeOnAir;
+
     /// <inheritdoc />
     public Task StartAdvertiseAsync(AdvertisingInterval advertisingIterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
         => CaptureAsync(() => _inner.StartAdvertiseAsync(advertisingIterval, txPowerLevel, manufacturerId, rawData), BleKind.Advertise, manufacturerId, rawData);
