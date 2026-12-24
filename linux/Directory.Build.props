@@ -1,0 +1,29 @@
+<Project>
+  <!--
+    Build properties for the Linux / Raspberry Pi host projects.
+
+    This file deliberately does NOT import the repository root Directory.Build.props: that file sets UseMaui=true
+    globally, which must not leak into the plain ASP.NET Core projects below this folder. The core project
+    (BrickController2/BrickController2) lives outside this folder and keeps using the root file.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseMaui>false</UseMaui>
+    <SingleProject>false</SingleProject>
+    <AssemblyName>$(MSBuildProjectName)</AssemblyName>
+    <RootNamespace>$(MSBuildProjectName)</RootNamespace>
+    <!-- Keeps the xml doc comments honest without turning missing docs into build errors. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Suppress the native-library RID warnings of the MAUI packages that flow in through the core project. -->
+    <NoWarn>$(NoWarn);NETSDK1206;NU1701;CA1416</NoWarn>
+    <!-- Satellite resources of the core project are not needed on the host. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+</Project>
