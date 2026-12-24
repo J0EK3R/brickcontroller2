@@ -1,0 +1,197 @@
+// Advertising: the advertising transport abstraction, the AD byte builder, the instance pool and the advertiser device.
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using BrickController2.PlatformServices.BluetoothLE;
+using Microsoft.Extensions.Logging;
+
+namespace BrickController2.Linux.Bluetooth;
+
+/// <summary>
+/// Sends advertisement data for numbered instances through one mechanism (BlueZ D-Bus or the kernel management API).
+/// </summary>
+public interface IAdvertisingTransport
+{
+    /// <summary>Name for logs and the status page.</summary>
+    string Name { get; }
+
+    /// <summary>Highest number of parallel instances this transport can hold.</summary>
+    int MaxInstances { get; }
+
+    /// <summary>
+    /// Starts an instance or replaces its data (atomically where the transport can).
+    /// </summary>
+    /// <param name="instance">Instance number from <see cref="AdvertisingInstancePool"/>.</param>
+    /// <param name="manufacturerId">Company id.</param>
+    /// <param name="data">Payload after the company id.</param>
+    /// <param name="interval">Requested interval class.</param>
+    /// <param name="txPower">Requested TX power class.</param>
+    Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower);
+
+    /// <summary>Stops an instance.</summary>
+    Task RemoveAsync(int instance);
+}
+
+/// <summary>
+/// Builds the AD structure bytes of a legacy connectable-style advertisement exactly like Android does: a flags AD
+/// (02 01 06) followed by the manufacturer specific AD, so the platform services written for Android can be reused.
+/// </summary>
+public static class AdvertisementBuilder
+{
+    /// <summary>Maximum size of legacy advertising data.</summary>
+    public const int MaxLength = 31;
+
+    private static readonly byte[] FlagsAd = [0x02, 0x01, 0x06];
+
+    /// <summary>
+    /// Builds flags + manufacturer data.
+    /// </summary>
+    /// <param name="manufacturerId">Company id (little endian on air).</param>
+    /// <param name="data">Payload after the company id.</param>
+    /// <exception cref="ArgumentException">The data does not fit into 31 bytes.</exception>
+    public static byte[] Build(ushort manufacturerId, byte[] data)
+    {
+        var total = FlagsAd.Length + 2 + 2 + data.Length; // flags + (len, type) + company id + payload
+        if (total > MaxLength)
+        {
+            throw new ArgumentException($"Advertisement data of {total} bytes does not fit into {MaxLength} bytes (payload {data.Length} bytes).", nameof(data));
+        }
+
+        var result = new byte[total];
+        FlagsAd.CopyTo(result, 0);
+        result[3] = (byte)(data.Length + 3); // type + company id + payload
+        result[4] = 0xFF;
+        result[5] = (byte)(manufacturerId & 0xFF);
+        result[6] = (byte)(manufacturerId >> 8);
+        data.CopyTo(result, 7);
+        return result;
+    }
+}
+
+/// <summary>
+/// Hands out advertising instance numbers. Numbers start at the top of the transport's range so they do not collide with
+/// the instances bluetoothd uses itself (it takes the low numbers).
+/// </summary>
+public sealed class AdvertisingInstancePool
+{
+    private readonly object _lock = new();
+    private readonly HashSet<int> _used = new();
+
+    /// <summary>
+    /// Reserves a free instance number, highest first; null when none is left.
+    /// </summary>
+    /// <param name="maxInstances">Highest valid number.</param>
+    public int? Acquire(int maxInstances)
+    {
+        lock (_lock)
+        {
+            for (var number = maxInstances; number >= 1; number--)
+            {
+                if (_used.Add(number))
+                {
+                    return number;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Returns a number to the pool.
+    /// </summary>
+    public void Release(int instance)
+    {
+        lock (_lock)
+        {
+            _used.Remove(instance);
+        }
+    }
+}
+
+/// <summary>
+/// <see cref="IBluetoothLEAdvertiserDevice"/> for one vendor handler; maps start/update/stop to one transport instance.
+/// Stop and dispose are idempotent.
+/// </summary>
+public sealed class LinuxAdvertiserDevice : IBluetoothLEAdvertiserDevice
+{
+    private readonly IAdvertisingTransport _transport;
+    private readonly AdvertisingInstancePool _pool;
+    private readonly ILogger _logger;
+    private readonly object _lock = new();
+    private int? _instance;
+    private AdvertisingInterval _interval;
+    private TxPowerLevel _txPower;
+
+    /// <summary>
+    /// Creates the advertiser.
+    /// </summary>
+    public LinuxAdvertiserDevice(IAdvertisingTransport transport, AdvertisingInstancePool pool, ILogger logger)
+    {
+        _transport = transport;
+        _pool = pool;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// The instance number in use, or null when stopped.
+    /// </summary>
+    public int? Instance => _instance;
+
+    /// <inheritdoc />
+    public async Task StartAdvertiseAsync(AdvertisingInterval advertisingIterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
+    {
+        AdvertisementBuilder.Build(manufacturerId, rawData); // validates the size before anything is reserved
+        lock (_lock)
+        {
+            _interval = advertisingIterval;
+            _txPower = txPowerLevel;
+            _instance ??= _pool.Acquire(_transport.MaxInstances)
+                ?? throw new InvalidOperationException("No free advertising instance left on this adapter.");
+        }
+
+        await _transport.SetAsync(_instance!.Value, manufacturerId, rawData, advertisingIterval, txPowerLevel).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task UpdateAdvertisedDataAsync(ushort manufacturerId, byte[] rawData)
+    {
+        AdvertisementBuilder.Build(manufacturerId, rawData);
+        if (_instance is not { } instance)
+        {
+            return; // not started (or already stopped): nothing to update
+        }
+
+        await _transport.SetAsync(instance, manufacturerId, rawData, _interval, _txPower).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task StopAdvertiseAsync()
+    {
+        int? instance;
+        lock (_lock)
+        {
+            instance = _instance;
+            _instance = null;
+        }
+
+        if (instance is { } number)
+        {
+            try
+            {
+                await _transport.RemoveAsync(number).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Stopping advertising instance {Instance} failed", number);
+            }
+            finally
+            {
+                _pool.Release(number);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => StopAdvertiseAsync().GetAwaiter().GetResult();
+}
