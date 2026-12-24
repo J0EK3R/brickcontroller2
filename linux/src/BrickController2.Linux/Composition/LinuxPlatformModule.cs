@@ -11,10 +11,13 @@ using BrickController2.Droid.PlatformServices.DeviceManagement.PowerBox;
 using BrickController2.Linux.Platform;
 using BrickController2.Linux.Simulation;
 using BrickController2.PlatformServices.BluetoothLE;
+using BrickController2.PlatformServices.Localization;
 using BrickController2.PlatformServices.Infrared;
 using BrickController2.UI.Services.AppIdentifier;
+using BrickController2.UI.Services.Background;
 using BrickController2.UI.Services.MainThread;
 using BrickController2.UI.Services.Preferences;
+using BrickController2.UI.Services.Translation;
 using System.IO;
 
 namespace BrickController2.Linux.Composition;
@@ -46,6 +49,9 @@ public sealed class LinuxPlatformModule : Module
         builder.RegisterInstance(_options);
         builder.RegisterType<NullInfraredService>().As<IInfraredService>().SingleInstance();
         builder.RegisterType<HostMainThreadService>().As<IMainThreadService>().SingleInstance();
+        builder.RegisterType<HostBackgroundService>().As<IBackgroundService>().SingleInstance();
+        builder.RegisterType<HostLocalizationService>().As<ILocalizationService>().SingleInstance();
+        builder.RegisterType<HostTranslationService>().As<ITranslationService>().SingleInstance();
 
         // preferences live in the data folder; the AppIdentifierService of the core only needs them
         builder.Register(_ => new JsonPreferencesService(Path.Combine(_options.DataDirectory, "preferences.json")))
