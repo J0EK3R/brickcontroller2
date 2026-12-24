@@ -1,0 +1,41 @@
+@* One device in the list: picture, name, type, address, state, battery, and the quick actions. *@
+<div class="card device-card device" data-address="@Device.Address" data-name="@Device.Name">
+    <a class="pic" href="devices/@Uri.EscapeDataString(Device.Id)" tabindex="-1" aria-hidden="true"><DeviceImage Type="Device.DeviceType" Alt="@Device.Name" /></a>
+    <div class="meta">
+        <div class="name"><a href="devices/@Uri.EscapeDataString(Device.Id)" style="color:inherit;text-decoration:none">@Device.Name</a></div>
+        <div class="muted">@Names.Of(Device.DeviceType) &middot; <span class="mono">@Device.Address</span></div>
+        <div class="badges">
+            <StateBadge State="Device.DeviceState" />
+            @if (Device.BatteryVoltage != "-")
+            {
+                <span class="badge" title="Battery"><Icon Name="battery" Class="tiny" />@Device.BatteryVoltage@Device.BatteryVoltageSign</span>
+            }
+            @if (Device.FirmwareVersion != "-")
+            {
+                <span class="badge" title="Firmware">fw @Device.FirmwareVersion</span>
+            }
+        </div>
+        <div class="actions">
+            <a class="btn primary" href="devices/@Uri.EscapeDataString(Device.Id)">Open</a>
+            <button @onclick="() => OnRename.InvokeAsync(Device)"><Icon Name="edit" />Rename</button>
+            <button class="danger" @onclick="() => OnDelete.InvokeAsync(Device)"><Icon Name="delete" />Delete</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>
+    /// The device to show.
+    /// </summary>
+    [Parameter, EditorRequired] public Device Device { get; set; } = default!;
+
+    /// <summary>
+    /// Raised when the user wants to rename the device.
+    /// </summary>
+    [Parameter] public EventCallback<Device> OnRename { get; set; }
+
+    /// <summary>
+    /// Raised when the user wants to delete the device.
+    /// </summary>
+    [Parameter] public EventCallback<Device> OnDelete { get; set; }
+}

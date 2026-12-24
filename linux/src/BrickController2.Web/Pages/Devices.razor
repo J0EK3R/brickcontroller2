@@ -2,10 +2,25 @@
 @page "/devices"
 @inherits PollingComponentBase
 @inject IDeviceManager DeviceManager
+@inject ICreationManager CreationManager
+@inject IDialogService Dialogs
+@inject ITranslationService T
 @inject ScanService Scan
-@inject HostInfo Info
+@inject ToastService Toasts
 
-<h1>Devices</h1>
+<PageHeader Title="Devices" Subtitle="@Subtitle">
+    <Actions>
+        <a class="btn" id="add-manual" href="devices/manual"><Icon Name="plus" />Add manually</a>
+        @if (Scan.IsScanning)
+        {
+            <button id="scan-stop" @onclick="Scan.Stop"><Icon Name="stop" />Stop scan</button>
+        }
+        else
+        {
+            <button id="scan-start" class="primary" @onclick="StartScanAsync"><Icon Name="search" />Scan for devices</button>
+        }
+    </Actions>
+</PageHeader>
 
 @if (!_bluetoothOn)
 {
@@ -15,58 +30,79 @@
 {
     <div class="msg err">@Scan.LastMessage</div>
 }
-
-<div class="row" style="margin-bottom:12px">
-    @if (Scan.IsScanning)
-    {
-        <button id="scan-stop" @onclick="Scan.Stop">Stop scan</button>
-        <span class="muted">Scanning ... new devices appear below.</span>
-    }
-    else
-    {
-        <button id="scan-start" class="primary" @onclick="StartScanAsync">Scan for devices</button>
-        @if (Scan.LastFoundCount > 0)
-        {
-            <span class="muted">The last scan added @Scan.LastFoundCount device(s).</span>
-        }
-    }
-</div>
-
-@if (_devices.Count == 0)
+@if (Scan.IsScanning)
 {
-    <p class="muted">No devices yet. Switch the device on (pairing / advertising mode) and press "Scan for devices".</p>
+    <div class="card" id="scan-panel" style="margin-bottom:12px">
+        <div class="row"><strong class="grow">Scanning for devices ...</strong><span class="muted">stops by itself after @((int)Scan.AutoStop.TotalSeconds) s</span></div>
+        <div class="progress busy" style="margin-top:8px"><i></i></div>
+        <div class="muted" style="margin-top:6px">Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found.</div>
+    </div>
+}
+else if (Scan.LastFoundCount > 0)
+{
+    <div class="msg info" id="scan-result">The last scan added @Scan.LastFoundCount device(s).</div>
 }
 
-@foreach (var device in _devices)
+@if (_devices.Count > 0)
 {
-    <div class="card device" data-address="@device.Address">
-        <div class="row">
-            @if (_renaming == device.Id)
+    <div class="toolbar">
+        <input class="search" type="search" id="device-search" placeholder="Search by name, type or address" @bind="_search" @bind:event="oninput" />
+        <div class="segmented" role="group" aria-label="Filter">
+            @foreach (var (value, label) in Filters)
             {
-                <input id="rename-input" @bind="_newName" @onkeydown="@(e => OnRenameKey(e, device))" />
-                <button class="primary" id="rename-save" @onclick="() => RenameAsync(device)">Save</button>
-                <button @onclick="() => _renaming = null">Cancel</button>
+                <button class="@(_filter == value ? "on" : "")" @onclick="() => _filter = value">@label</button>
             }
-            else
-            {
-                <strong class="grow">@device.Name</strong>
-                <span class="badge @StateClass(device)">@device.DeviceState</span>
-            }
-        </div>
-        <div class="muted">@TypeName(device) &middot; @device.Address @(device.FirmwareVersion != "-" ? "· firmware " + device.FirmwareVersion : "") @(device.BatteryVoltage != "-" ? "· battery " + device.BatteryVoltage + device.BatteryVoltageSign : "")</div>
-        <div class="row" style="margin-top:8px">
-            <a class="btn" href="devices/@Uri.EscapeDataString(device.Id)">Open</a>
-            <button @onclick="() => StartRename(device)">Rename</button>
-            <button class="danger" @onclick="() => DeleteAsync(device)">Delete</button>
         </div>
     </div>
 }
 
+@if (_devices.Count == 0)
+{
+    <EmptyState Icon="device" Title="No devices yet" Text="Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually.">
+        <div class="row" style="justify-content:center">
+            <button class="primary" @onclick="StartScanAsync"><Icon Name="search" />Scan for devices</button>
+            <a class="btn" href="devices/manual"><Icon Name="plus" />Add manually</a>
+        </div>
+    </EmptyState>
+}
+else if (Visible.Count == 0)
+{
+    <EmptyState Icon="search" Title="No device matches" Text="Change the search text or the filter." />
+}
+else
+{
+    <div class="cards" id="device-list">
+        @foreach (var device in Visible)
+        {
+            <DeviceCard @key="device.Id" Device="device" OnRename="RenameAsync" OnDelete="DeleteAsync" />
+        }
+    </div>
+}
+
 @code {
+    private static readonly (string Value, string Label)[] Filters = [("all", "All"), ("connected", "Connected"), ("offline", "Not connected")];
+
     private IReadOnlyList<Device> _devices = [];
     private bool _bluetoothOn = true;
-    private string? _renaming;
-    private string _newName = string.Empty;
+    private string _search = string.Empty;
+    private string _filter = "all";
+
+    private string Subtitle => _devices.Count == 0 ? string.Empty : $"{_devices.Count} device(s), {_devices.Count(d => d.DeviceState == DeviceState.Connected)} connected";
+
+    // the devices that pass search and filter, ordered by name
+    private IReadOnlyList<Device> Visible => _devices
+        .Where(d => _filter switch
+        {
+            "connected" => d.DeviceState == DeviceState.Connected,
+            "offline" => d.DeviceState == DeviceState.Disconnected,
+            _ => true,
+        })
+        .Where(d => string.IsNullOrWhiteSpace(_search)
+            || d.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || d.Address.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || Names.Of(d.DeviceType).Contains(_search, StringComparison.OrdinalIgnoreCase))
+        .OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -89,47 +125,36 @@
     }
 
     /// <summary>
-    /// Shows the rename editor for a device.
-    /// </summary>
-    private void StartRename(Device device)
-    {
-        _renaming = device.Id;
-        _newName = device.Name;
-    }
-
-    /// <summary>
-    /// Saves the new name.
+    /// Asks for a new name and applies it.
     /// </summary>
     private async Task RenameAsync(Device device)
     {
-        if (!string.IsNullOrWhiteSpace(_newName))
+        var result = await Dialogs.ShowInputDialogAsync(device.Name, T.Translate("DeviceName"), T.Translate("Ok"), T.Translate("Cancel"),
+            KeyboardType.Text, text => !string.IsNullOrWhiteSpace(text), default);
+        if (result.IsOk)
         {
-            await device.RenameDeviceAsync(_newName.Trim());
-        }
-
-        _renaming = null;
-    }
-
-    /// <summary>
-    /// Enter saves, Escape cancels.
-    /// </summary>
-    private async Task OnRenameKey(KeyboardEventArgs e, Device device)
-    {
-        if (e.Key == "Enter")
-        {
-            await RenameAsync(device);
-        }
-        else if (e.Key == "Escape")
-        {
-            _renaming = null;
+            await device.RenameDeviceAsync(result.Result.Trim());
+            _devices = Snapshots.Take(DeviceManager.Devices);
         }
     }
 
     /// <summary>
-    /// Deletes a device (a connected device is disconnected first).
+    /// Confirms and deletes a device (a connected device is disconnected first; creations that use it are named in the question).
     /// </summary>
     private async Task DeleteAsync(Device device)
     {
+        var users = CreationManager.Creations.Where(c => c.GetDeviceIds().Contains(device.Id)).Select(c => c.Name).ToList();
+        var text = T.Translate("AreYouSureToDeleteDevice");
+        if (users.Count > 0)
+        {
+            text += $"\n\nUsed by: {string.Join(", ", users)}";
+        }
+
+        if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, "Delete", T.Translate("Cancel"), default))
+        {
+            return;
+        }
+
         if (device.DeviceState != DeviceState.Disconnected)
         {
             await device.DisconnectAsync();
@@ -137,14 +162,6 @@
 
         await DeviceManager.DeleteDeviceAsync(device);
         _devices = Snapshots.Take(DeviceManager.Devices);
+        Toasts.Show($"Deleted {device.Name}");
     }
-
-    private static string StateClass(Device device) => device.DeviceState switch
-    {
-        DeviceState.Connected => "ok",
-        DeviceState.Disconnected => "",
-        _ => "warn",
-    };
-
-    private static string TypeName(Device device) => device.DeviceType.ToString().Replace('_', ' ');
 }

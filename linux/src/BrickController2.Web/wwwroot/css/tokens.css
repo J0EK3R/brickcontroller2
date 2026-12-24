@@ -1,0 +1,30 @@
+/* BrickController2 web UI - design tokens. Palette and scale follow ble-sniffer-studio; red stays the brand accent.
+   Dark palette: chosen explicitly (data-theme="dark" on <html>, set before painting by the head script of App.razor) or,
+   without a choice, by the operating system. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f1f3f7; --text: #1d2330; --muted: #667085; --border: #d8dce3;
+  --accent: #d9381e; --accent-text: #ffffff; --accent-soft: #fde8e4;
+  --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --info: #2563eb;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+  --font: system-ui, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 10px; --radius-sm: 6px; --gap: 12px; --touch: 44px;
+  --fs-s: 12.5px; --fs-m: 14.5px; --fs-l: 18px; --fs-xl: 24px;
+  --nav-w: 208px; --tabbar-h: 58px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11151c; --panel: #1a202b; --panel-2: #1f2633; --text: #e6e9ef; --muted: #98a2b3; --border: #2e3645;
+  --accent: #ef5a40; --accent-text: #1a0d09; --accent-soft: #3a1c16;
+  --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --info: #7aa2f7;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+}
+:root[data-theme="light"] { color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #11151c; --panel: #1a202b; --panel-2: #1f2633; --text: #e6e9ef; --muted: #98a2b3; --border: #2e3645;
+    --accent: #ef5a40; --accent-text: #1a0d09; --accent-soft: #3a1c16;
+    --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --info: #7aa2f7;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  }
+}

@@ -1,0 +1,17 @@
+@page "/more"
+@inject HostInfo Info
+
+<PageHeader Title="More" />
+
+<div class="cards">
+    <a class="card clickable" href="status"><div class="row"><Icon Name="status" /><strong class="grow">Status</strong><Icon Name="chevron" /></div><div class="muted">Host, adapter, integrations and the log</div></a>
+    <a class="card clickable" href="devices/manual"><div class="row"><Icon Name="plus" /><strong class="grow">Manual devices</strong><Icon Name="chevron" /></div><div class="muted">Add devices that cannot be scanned</div></a>
+    <a class="card" style="cursor:default"><div class="row"><Icon Name="info" /><strong class="grow">BrickController2 v@(Info.Version)</strong></div><div class="muted">Linux / Raspberry Pi web host</div></a>
+</div>
+<div class="card" style="margin-top:12px">
+    <div class="row"><strong class="grow">Theme</strong><ThemeSwitch /></div>
+    @if (Info.AuthRequired)
+    {
+        <form method="post" action="/logout" style="margin-top:10px"><button type="submit"><Icon Name="logout" />Log out</button></form>
+    }
+</div>
