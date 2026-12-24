@@ -1,0 +1,31 @@
+# systemd unit of the BrickController2 web host (installed by install-linux.sh).
+[Unit]
+Description=BrickController2 web UI
+Documentation=https://github.com/J0EK3R/brickcontroller2
+After=bluetooth.target network-online.target
+Wants=bluetooth.target network-online.target
+
+[Service]
+Type=simple
+User=brickcontroller2
+Group=brickcontroller2
+# The stock D-Bus policy lets members of "bluetooth" talk to org.bluez.
+SupplementaryGroups=bluetooth
+# Raw HCI management socket (advertising fast path) needs these two capabilities.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+StateDirectory=brickcontroller2
+Environment=XDG_DATA_HOME=/var/lib/brickcontroller2
+Environment=DOTNET_gcServer=0
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=0
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+ExecStart=/opt/brickcontroller2/brickcontroller2 --data-dir /var/lib/brickcontroller2 --url http://0.0.0.0:8790
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
