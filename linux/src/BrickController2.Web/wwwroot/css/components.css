@@ -245,3 +245,20 @@ a.lv-name:hover { color: var(--accent); }
   .st-tree { display: none; }
   .st-select { display: block; }
 }
+
+/* ---- input page: live controller panels and the event log ---- */
+.input-axes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 16px; margin: 10px 0; }
+.input-axis { display: grid; grid-template-columns: 52px 1fr 48px; gap: 8px; align-items: center; font-size: var(--fs-s); }
+.input-axis .val { font-family: var(--mono); text-align: right; }
+.axis-bar { position: relative; height: 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.axis-bar::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.axis-bar > i { position: absolute; top: 0; bottom: 0; background: var(--accent); }
+.input-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.lamp { min-width: 38px; padding: 4px 8px; text-align: center; font-size: var(--fs-s); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); }
+.lamp.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.input-tools { flex-wrap: wrap; }
+.input-tools select { width: auto; }
+.input-log { max-height: 320px; overflow: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--mono); font-size: 12px; }
+.input-log .log-row { display: grid; grid-template-columns: 96px 100px 60px 1fr 52px; gap: 8px; padding: 2px 8px; border-bottom: 1px solid var(--border); }
+.input-log .log-row .v { text-align: right; }
+@media (max-width: 640px) { .input-log .log-row { grid-template-columns: 84px 1fr 52px; } .input-log .log-row .c, .input-log .log-row .e { display: none; } }
