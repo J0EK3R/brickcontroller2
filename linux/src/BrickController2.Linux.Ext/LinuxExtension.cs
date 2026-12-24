@@ -1,4 +1,5 @@
 // LinuxExtension: the ILinuxHostExtension that brings the MCP server and the MQTT client into the Linux host.
+using System;
 using System.Collections.Generic;
 using Autofac;
 using BrickController2.Linux.Ext.Mcp;
@@ -80,6 +81,17 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterType<LinuxUiNavigator>().As<IUiNavigator>().SingleInstance();
             builder.RegisterType<LinuxUiDispatcher>().As<IUiDispatcher>().SingleInstance();
             builder.RegisterType<LinuxMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
+
+            // EmbedIO logs every MCP request through Swan to the console (about one line per request, so tens per second
+            // while a client drives motors); the journal gains nothing from it. Warnings and errors stay.
+            // BC2_MCP_REQUEST_LOG=on keeps the request lines too.
+            if (!string.Equals(Environment.GetEnvironmentVariable("BC2_MCP_REQUEST_LOG"), "on", StringComparison.OrdinalIgnoreCase))
+            {
+                SwanConsoleFilter.Install();
+            }
+
+            // thread pool / timer measurements for the advertising_shaper tool; started as soon as the container is built
+            builder.RegisterType<RuntimeLoadMonitor>().As<BrickController2.McpServer.Diagnostics.IRuntimeLoadDiagnostics>().AsSelf().SingleInstance().AutoActivate();
         }
     }
 }

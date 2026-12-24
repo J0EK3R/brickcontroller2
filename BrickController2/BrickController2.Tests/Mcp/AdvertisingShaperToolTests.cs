@@ -180,6 +180,24 @@ public class AdvertisingShaperToolTests
     }
 
     [Fact]
+    public async Task RuntimeMeasurements_AreReportedAndResetWithTheCounters()
+    {
+        using var harness = new ControlHarness();
+        var runtime = new Mock<BrickController2.McpServer.Diagnostics.IRuntimeLoadDiagnostics>();
+        runtime.Setup(r => r.GetSnapshot()).Returns(new BrickController2.McpServer.Diagnostics.RuntimeLoadSnapshot(
+            850.4, null, 3.2, null, 900, null, 12, 9, 6, 4, 4, 5, 3));
+        var tool = new AdvertisingShaperTool(harness.Gate, null, runtime.Object);
+
+        var json = await ControlHarness.Run(tool, "{}");
+
+        json["supported"]!.GetValue<bool>().Should().BeFalse();
+        json["runtime"]!["poolQueueLatencyMs"]!.GetValue<double>().Should().Be(850.4);
+        json["runtime"]!["minWorkerThreads"]!.GetValue<int>().Should().Be(4);
+        json["runtime"]!["stallsWithBacklog"]!.GetValue<long>().Should().Be(3);
+        runtime.Verify(r => r.Reset(), Times.Never);
+    }
+
+    [Fact]
     public async Task RestartSet_IsRestartedAfterTheChangeAndAnswersPerSet()
     {
         var (tool, shaper, harness) = Create();
