@@ -226,7 +226,7 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
                 Interlocked.Increment(ref _callbacksMissing);
                 if (ex is MgmtCommandException mgmt && Array.IndexOf(LostStatuses, mgmt.Status) >= 0)
                 {
-                    MarkLost(instance);
+                    await MarkLostAsync(instance).ConfigureAwait(false);
                 }
 
                 return false;
@@ -325,9 +325,10 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
     }
 
     /// <summary>
-    /// The kernel dropped the instance: deactivate, give the number back and raise <see cref="Lost"/> once.
+    /// The kernel dropped the instance: deactivate, untrack it in the transport (otherwise the keep-alive would bring the
+    /// stale telegram back and refresh it for ever, owned by nobody), give the number back and raise <see cref="Lost"/> once.
     /// </summary>
-    private void MarkLost(int instance)
+    private async Task MarkLostAsync(int instance)
     {
         bool dropped, raise = false;
         lock (_lock)
@@ -344,6 +345,8 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
 
         if (dropped)
         {
+            // the transport untracks first, so the removal may fail (adapter off) without leaving the instance tracked
+            await RemoveQuietlyAsync(instance).ConfigureAwait(false);
             _pool.Release(instance);
         }
 

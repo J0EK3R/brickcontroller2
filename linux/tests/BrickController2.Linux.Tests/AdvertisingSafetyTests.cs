@@ -465,6 +465,23 @@ public class KernelTimeoutTests
     }
 
     [Fact]
+    public async Task ALostSlotIsUntrackedSoTheKeepAliveNeverBringsItsTelegramBack()
+    {
+        var (transport, kernel, clock) = Create();
+        using var slot = new LinuxAdvertisingSlot(transport, new AdvertisingInstancePool(), NullLogger.Instance);
+        await slot.StartAsync(AdvertisingInterval.Low, TxPowerLevel.High, 0xF0FF, [1]);
+
+        kernel.PoweredOff = true; // adapter reset / power off / rfkill
+        (await slot.UpdateAsync(0xF0FF, [2])).Should().BeFalse();
+        slot.IsActive.Should().BeFalse("the slot reported Lost");
+
+        kernel.PoweredOff = false; // the adapter is back
+        Run(transport, kernel, clock, seconds: 10, keepAlive: true);
+
+        kernel.Active.Should().BeEmpty("nobody owns the stale telegram any more, the keep-alive must not re-create it");
+    }
+
+    [Fact]
     public async Task ADeviceWithoutShaperKeepsItsCurrentValueAliveAfterAnAdapterReset()
     {
         var (transport, kernel, clock) = Create();
