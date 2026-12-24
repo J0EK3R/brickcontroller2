@@ -1,0 +1,273 @@
+@page "/devices/{Id}/channel/{Channel:int}"
+@inherits PollingComponentBase
+@inject IDeviceManager DeviceManager
+@inject ManualConnectionService Manual
+@inject CircuitPresenceHandler Circuit
+@inject PlaySession Play
+@inject IDialogService Dialogs
+@inject ITranslationService T
+
+@if (_device is null || _config is null)
+{
+    <PageHeader Title="Channel not available" BackHref="devices" />
+    <EmptyState Icon="sliders" Title="This channel has no servo or stepper setup"><a class="btn primary" href="devices">Back to devices</a></EmptyState>
+    return;
+}
+
+<PageHeader Title="@($"{T.Translate("ChannelSetup")} - {T.Translate("Channel")} {Channel}")" Subtitle="@_device.Name" BackHref="@($"devices/{Uri.EscapeDataString(_device.Id)}")">
+    <Actions>
+        <StateBadge State="_device.DeviceState" />
+    </Actions>
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="msg err" id="channel-error">@_error</div>
+}
+
+<div class="stack">
+    <div class="card">
+        <div class="form-grid">
+            <label>@T.Translate("ChannelType")</label>
+            <div class="segmented" id="channel-type">
+                @foreach (var type in ChannelTestConfig.TestableTypes.Where(t => _device.IsOutputTypeSupported(Channel, t)))
+                {
+                    var tt = type;
+                    <button class="@(_config.OutputType == tt ? "on" : "")" @onclick="() => _config = _config with { OutputType = tt }">@TypeLabel(tt)</button>
+                }
+            </div>
+
+            @if (_config.OutputType == ChannelOutputType.ServoMotor)
+            {
+                <label>@T.Translate("ServoAngle")</label>
+                <div class="row"><input id="max-servo-angle" type="number" min="1" max="360" value="@_config.MaxServoAngle" @onchange="e => _config = _config with { MaxServoAngle = Angle(e) }" />
+                    <button @onclick="() => _config = _config with { MaxServoAngle = DEFAULT_MAX_SERVO_ANGLE }">@T.Translate("Reset")</button></div>
+                <label>@T.Translate("BaseAngle")</label>
+                <div class="row"><input id="servo-base-angle" type="number" min="-360" max="360" value="@_config.ServoBaseAngle" @onchange="e => _config = _config with { ServoBaseAngle = Angle(e) }" />
+                    <button @onclick="() => _config = _config with { ServoBaseAngle = DEFAULT_SERVO_BASE_ANGLE }">@T.Translate("Reset")</button></div>
+            }
+            else
+            {
+                <label>@T.Translate("StepperAngle")</label>
+                <div class="row"><input id="stepper-angle" type="number" min="1" max="360" value="@_config.StepperAngle" @onchange="e => _config = _config with { StepperAngle = Angle(e) }" />
+                    <button @onclick="() => _config = _config with { StepperAngle = DEFAULT_STEPPER_ANGLE }">@T.Translate("Reset")</button></div>
+            }
+        </div>
+        <p class="hint" style="margin-top:10px">These values are only used for the test here. Set them in the controller action of a creation to keep them.</p>
+    </div>
+
+    <div class="card">
+        <h2 style="margin-top:0">@T.Translate("TestDeviceChannel")</h2>
+        @if (!Connected)
+        {
+            <div class="row"><button class="primary" id="channel-connect" disabled="@_busy" @onclick="() => EnsureConnectedAsync(true)"><Icon Name="link" />Connect</button><span class="muted">The device is connecting automatically when you test.</span></div>
+        }
+        else if (_config.OutputType == ChannelOutputType.ServoMotor)
+        {
+            <div class="row">
+                <button id="servo-left" disabled="@_busy" @onclick="() => TestAsync(-1f, false)">&minus;100 %</button>
+                <button id="servo-center" disabled="@_busy" @onclick="() => TestAsync(0f, false)">0</button>
+                <button id="servo-right" disabled="@_busy" @onclick="() => TestAsync(1f, false)">+100 %</button>
+            </div>
+            <div class="row" style="margin-top:10px">
+                @if (_device.CanAutoCalibrateOutput(Channel))
+                {
+                    <button id="servo-calibrate" disabled="@_busy" @onclick="CalibrateAsync"><Icon Name="refresh" />@T.Translate("AutoCalibrate")</button>
+                }
+                @if (_device.CanResetOutput(Channel))
+                {
+                    <button id="servo-reset" disabled="@_busy" @onclick="ResetBaseAsync">@T.Translate("Reset")</button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="row">
+                <button id="stepper-back" disabled="@_busy" @onclick="() => TestAsync(-1f, true)">@T.Translate("StepBack")</button>
+                <button id="stepper-forward" disabled="@_busy" @onclick="() => TestAsync(1f, true)">@T.Translate("StepForward")</button>
+            </div>
+        }
+        @if (_lastTest is not null)
+        {
+            <div class="hint" id="channel-last" style="margin-top:8px">@_lastTest</div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+
+    [Parameter] public int Channel { get; set; }
+
+    private Device? _device;
+    private ChannelTestConfig? _config;
+    private ChannelTestConfig? _connectedWith;
+    private string? _error;
+    private string? _lastTest;
+    private bool _busy;
+
+    private bool Connected => _device?.DeviceState == DeviceState.Connected;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _device = DeviceManager.GetDeviceById(Id);
+        var type = _device is null || Channel < 0 || Channel >= _device.NumberOfChannels ? null : ChannelTestConfig.FirstSupported(_device, Channel);
+        _config = type is null ? null : new ChannelTestConfig(type.Value);
+    }
+
+    // servo and stepper need the output processing of the device, so the connection depends on the test values
+    private bool NeedsReconnect => _connectedWith is null || _connectedWith != _config;
+
+    private string TypeLabel(ChannelOutputType type) => type == ChannelOutputType.ServoMotor ? "Servo" : "Stepper";
+
+    private static int Angle(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var v) ? v : ChannelTestConfig.MinAngle;
+
+    /// <summary>
+    /// Connects (or reconnects after the test values changed) with output processing on.
+    /// </summary>
+    private async Task<bool> EnsureConnectedAsync(bool force = false)
+    {
+        if (_device is null || _config is null)
+        {
+            return false;
+        }
+
+        if (Connected && !NeedsReconnect && !force)
+        {
+            return true;
+        }
+
+        if (Play.State != PlayState.Idle)
+        {
+            _error = "A play session is running; stop it before testing a channel.";
+            return false;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            if (Manual.IsHeld(_device))
+            {
+                await Manual.DisconnectAsync(_device);
+            }
+
+            var config = _config;
+            var result = DeviceConnectionResult.Ok;
+            await Dialogs.ShowProgressDialogAsync(false,
+                async (_, _) => result = await Manual.ConnectAsync(_device, Circuit.CircuitId, [config.ToConfiguration(Channel)], true),
+                T.Translate("ConnectingTo"), _device.Name);
+            if (result != DeviceConnectionResult.Ok)
+            {
+                _error = $"Could not connect ({result}). Is the device switched on and in range?";
+                return false;
+            }
+
+            _connectedWith = config;
+            return true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Servo: moves to a position and stays; stepper: one step that is released again after half a second.
+    /// </summary>
+    private async Task TestAsync(float value, bool release)
+    {
+        if (!await EnsureConnectedAsync())
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            Manual.ApplyOutput(_device!, Channel, value);
+            _lastTest = $"Output {value:0.#} sent to channel {Channel}";
+            if (release)
+            {
+                await Task.Delay(500);
+                Manual.ApplyOutput(_device!, Channel, 0f);
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Auto calibration needs the output processing off, so the device is connected without it first.
+    /// </summary>
+    private async Task CalibrateAsync()
+    {
+        await WithoutProcessingAsync(async token =>
+        {
+            var result = await _device!.AutoCalibrateOutputAsync(Channel, token);
+            if (result.Success)
+            {
+                _config = _config! with { ServoBaseAngle = (int)(result.BaseServoAngle * 180) };
+            }
+        }, T.Translate("Calibrating"));
+    }
+
+    /// <summary>
+    /// Moves the servo to the base angle that is entered.
+    /// </summary>
+    private async Task ResetBaseAsync()
+    {
+        var angle = _config!.ServoBaseAngle;
+        await WithoutProcessingAsync(token => _device!.ResetOutputAsync(Channel, angle / 180f, token), T.Translate("Reseting"));
+    }
+
+    private async Task WithoutProcessingAsync(Func<CancellationToken, Task> action, string title)
+    {
+        _busy = true;
+        try
+        {
+            if (Manual.IsHeld(_device!))
+            {
+                await Manual.DisconnectAsync(_device!);
+            }
+
+            var result = await Manual.ConnectAsync(_device!, Circuit.CircuitId, [], false);
+            if (result != DeviceConnectionResult.Ok)
+            {
+                _error = $"Could not connect ({result}).";
+                return;
+            }
+
+            await Dialogs.ShowProgressDialogAsync(false, (_, token) => action(token), title, null, T.Translate("Cancel"));
+            // the processing was off: the next test connects again with the (possibly changed) values
+            _connectedWith = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnPoll()
+    {
+        if (_device is not null && Connected)
+        {
+            Manual.Touch(_device);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        if (_device is not null && Manual.IsHeld(_device))
+        {
+            _ = Manual.DisconnectAsync(_device);
+        }
+
+        base.Dispose();
+    }
+}

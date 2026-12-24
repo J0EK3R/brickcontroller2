@@ -1,0 +1,36 @@
+/* App shell: sidebar on desktop, bottom tab bar on phones; page header; responsive grids. */
+.app { display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-height: 100vh; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--border); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+.sidebar .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; padding: 4px 10px 2px; color: var(--accent); }
+.sidebar .version { font-size: 11.5px; color: var(--muted); padding: 0 10px 12px; }
+.sidebar a, .tabbar a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; min-height: var(--touch); }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a.active { background: var(--accent); color: var(--accent-text); }
+.sidebar .spacer { flex: 1; }
+.sidebar form { margin: 0; }
+.sidebar .side-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.content { padding: 18px 24px 40px; min-width: 0; max-width: 1180px; width: 100%; }
+.tabbar { display: none; }
+
+.page-header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; }
+.page-header .titles { flex: 1 1 240px; min-width: 0; }
+.page-header .subtitle { color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.page-header .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.stack { display: flex; flex-direction: column; gap: var(--gap); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--gap); }
+.cards.wide { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); }
+
+@media (max-width: 899px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .content { padding: 12px 12px calc(var(--tabbar-h) + 24px); }
+  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabbar-h); background: var(--panel); border-top: 1px solid var(--border); z-index: 20; padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar a { flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; padding: 4px 2px; border-radius: 0; }
+  .tabbar a.active { color: var(--accent); font-weight: 600; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .cards.wide { grid-template-columns: minmax(0, 1fr); }
+  h1 { font-size: 21px; }
+}

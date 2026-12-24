@@ -23,6 +23,17 @@
     </table>
 </div>
 
+@if (Extensions is { Names.Count: > 0 } extensions)
+{
+    <h2>Integrations</h2>
+    <div class="card" id="st-integrations">
+        @foreach (var line in extensions.StatusLines())
+        {
+            <div class="integration-line">@line</div>
+        }
+    </div>
+}
+
 @if (Info.Simulate && Services.GetService(typeof(BrickController2.Linux.Simulation.SimulatedBluetoothLEService)) is BrickController2.Linux.Simulation.SimulatedBluetoothLEService sim)
 {
     <h2>Simulation</h2>
@@ -48,6 +59,13 @@
 
 @code {
     private bool _bluetoothOn;
+
+    /// <summary>
+    /// The loaded host extensions (MCP / MQTT), or null when the host runs without any.
+    /// </summary>
+    private BrickController2.Linux.Extensions.ExtensionRegistry? Extensions =>
+        Services.GetService(typeof(BrickController2.Linux.Extensions.ExtensionRegistry)) as BrickController2.Linux.Extensions.ExtensionRegistry;
+
     private TimeSpan Uptime => DateTimeOffset.UtcNow - Info.StartedAt;
 
     /// <inheritdoc />
