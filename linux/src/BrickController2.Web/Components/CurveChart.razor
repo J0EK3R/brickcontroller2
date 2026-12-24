@@ -1,0 +1,16 @@
+@* Small SVG line chart of a response curve: input -1..1 horizontal, output -100..100 % vertical. *@
+<svg class="curve" viewBox="0 0 220 220" role="img" aria-label="Response curve">
+    <line x1="10" y1="110" x2="210" y2="110" class="axis" />
+    <line x1="110" y1="10" x2="110" y2="210" class="axis" />
+    <polyline class="line" fill="none" points="@PointsText" />
+</svg>
+
+@code {
+    /// <summary>
+    /// Samples (input -1..1, output percent -100..100).
+    /// </summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(double Input, double Output)> Points { get; set; } = [];
+
+    private string PointsText => string.Join(' ', Points.Select(p =>
+        FormattableString.Invariant($"{110 + p.Input * 100:0.#},{110 - p.Output:0.#}")));
+}

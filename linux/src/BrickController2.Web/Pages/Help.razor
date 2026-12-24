@@ -1,0 +1,45 @@
+@page "/help"
+@page "/help/{*Topic}"
+@inject HelpPages Pages
+@inject IJSRuntime JS
+
+<PageHeader Title="Help" Subtitle="The same help texts as the app." />
+
+<div class="help-layout">
+    <nav class="card help-nav" aria-label="Help topics">
+        @foreach (var entry in Pages.Topics)
+        {
+            <a href="help/@entry.Path" class="@(entry.Path == Topic ? "active" : "")">@entry.Title</a>
+        }
+    </nav>
+    <div class="card help-body" id="help-body">
+        @if (_html is null)
+        {
+            <p class="muted">@(string.IsNullOrEmpty(Topic) ? "Choose a topic on the left." : "This topic has no help text.")</p>
+        }
+        else
+        {
+            @((MarkupString)_html)
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? Topic { get; set; }
+
+    private string? _html;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        _html = null;
+        if (string.IsNullOrEmpty(Topic))
+        {
+            return;
+        }
+
+        // the language follows the browser (Accept-Language is applied to the culture of the request)
+        var rendered = await Pages.RenderAsync(Topic, System.Globalization.CultureInfo.CurrentUICulture);
+        _html = rendered?.Html;
+    }
+}

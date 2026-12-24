@@ -1,0 +1,259 @@
+@page "/events/{EventId:int}/actions/new"
+@page "/actions/{ActionId:int}"
+@inject ICreationManager CreationManager
+@inject IDeviceManager DeviceManager
+@inject ITranslationService T
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+@if (_model is null || _event is null || _profile is null)
+{
+    <PageHeader Title="Action not found" BackHref="creations" />
+    return;
+}
+
+<PageHeader Title="@(_model.Existing is null ? "New action" : "Edit action")" Subtitle="@($"{_event.ControllerId} · {_event.EventType} {_event.EventCode}")" BackHref="@($"profiles/{_profile.Id}")">
+    <Actions>
+        <button class="primary" id="f-save" @onclick="SaveAsync"><Icon Name="check" />Save</button>
+    </Actions>
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="msg err" id="action-error">@_error</div>
+}
+
+<div class="split">
+<div class="stack">
+    <div class="card">
+        <h2>Target</h2>
+        <div class="form-grid">
+            <label for="f-device">Device</label>
+            <div class="row"><select id="f-device" class="grow" value="@_model.Draft.DeviceId" @onchange="OnDeviceChanged">
+                @foreach (var device in _model.Devices)
+                {
+                    <option value="@device.Id">@device.Name (@Names.Of(device.DeviceType))</option>
+                }
+            </select>
+            @if (_model.Device is { } d)
+            {
+                <a class="btn icon" title="Device settings" href="devices/@Uri.EscapeDataString(d.Id)"><Icon Name="device" /></a>
+            }</div>
+
+            @if (_model.SupportsDeviceScope)
+            {
+                <label>Scope</label>
+                <div class="segmented" id="f-scope">
+                    <button class="@(_model.IsChannelScope ? "on" : "")" @onclick="() => _model.SetScope(true)">Channel</button>
+                    <button class="@(!_model.IsChannelScope ? "on" : "")" @onclick="() => _model.SetScope(false)">Device</button>
+                </div>
+            }
+
+            @if (_model.IsChannelScope && _model.Device is { } dev)
+            {
+                <label for="f-channel">Channel</label>
+                <select id="f-channel" value="@_model.Draft.Channel" @onchange="e => _model.SetChannel(int.Parse(e.Value!.ToString()!))">
+                    @for (var channel = 0; channel < dev.NumberOfChannels; channel++)
+                    {
+                        <option value="@channel">@T.Translate("Channel") @channel</option>
+                    }
+                </select>
+            }
+
+            @if (_model.ShowInvert)
+            {
+                <label for="f-invert">Invert</label>
+                <input id="f-invert" type="checkbox" class="switch" @bind="_model.Draft.IsInvert" />
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Behaviour</h2>
+        <div class="form-grid">
+            @if (_model.ShowButtonType)
+            {
+                <label for="f-buttontype">Button type</label>
+                <select id="f-buttontype" value="@_model.Draft.ButtonType" @onchange="e => _model.SetButtonType(Enum.Parse<ControllerButtonType>(e.Value!.ToString()!))">
+                    @foreach (var type in _model.ButtonTypes)
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            }
+            @if (_model.ShowAxisType)
+            {
+                <label for="f-axistype">Axis type</label>
+                <select id="f-axistype" @bind="_model.Draft.AxisType">
+                    @foreach (var type in _model.AxisTypes)
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            }
+            @if (_model.ShowCharacteristic)
+            {
+                <label for="f-char">Characteristic</label>
+                <select id="f-char" @bind="_model.Draft.AxisCharacteristic">
+                    @foreach (var type in Enum.GetValues<ControllerAxisCharacteristic>())
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            }
+            @if (_model.ShowSequence)
+            {
+                <label for="f-sequence">Sequence</label>
+                <div class="row">
+                    <select id="f-sequence" class="grow" @bind="_model.Draft.SequenceName">
+                        <option value="">-- choose --</option>
+                        @foreach (var name in _model.SequenceNames)
+                        {
+                            <option value="@name">@name</option>
+                        }
+                    </select>
+                    @if (_model.SequenceNames.Contains(_model.Draft.SequenceName) && CreationManager.Sequences.FirstOrDefault(s => s.Name == _model.Draft.SequenceName) is { } seq)
+                    {
+                        <a class="btn icon" title="Open sequence editor" href="sequences/@seq.Id"><Icon Name="sequence" /></a>
+                    }
+                </div>
+                @if (_model.SequenceNames.Count == 0)
+                {
+                    <span></span><span class="hint">There are no sequences yet. <a href="sequences">Create one</a>.</span>
+                }
+            }
+            @if (_model.ShowMacro)
+            {
+                <label for="f-macro">Macro</label>
+                <select id="f-macro" value="@_model.Draft.MacroId" @onchange="e => OnMacroChanged(e.Value?.ToString())">
+                    <option value="">-- choose --</option>
+                    @foreach (var macro in _model.Macros)
+                    {
+                        <option value="@macro.Id">@T.Translate(macro.NameKey)</option>
+                    }
+                </select>
+                @if (_model.ShowMacroChoice)
+                {
+                    <label for="f-macrochoice">Macro option</label>
+                    <select id="f-macrochoice" value="@_model.SelectedChoiceIndex" @onchange="e => _model.SetMacroChoice(int.Parse(e.Value!.ToString()!))">
+                        @for (var i = 0; i < _model.SelectedMacro!.Choices.Count; i++)
+                        {
+                            <option value="@i">@T.Translate(_model.SelectedMacro.Choices[i].LabelKey)</option>
+                        }
+                    </select>
+                }
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Output</h2>
+        <div class="form-grid">
+            @if (_model.ShowOutputType)
+            {
+                <label for="f-outputtype">Output type</label>
+                <div class="row">
+                    <select id="f-outputtype" class="grow" @bind="_model.Draft.ChannelOutputType">
+                        @foreach (var type in _model.OutputTypes)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                    <a class="btn icon" title="Channel setup" href="devices/@Uri.EscapeDataString(_model.Draft.DeviceId)/channel/@_model.Draft.Channel"><Icon Name="sliders" /></a>
+                </div>
+            }
+            @if (_model.ShowMaxOutput)
+            {
+                <label for="f-max">Maximum output</label>
+                <Slider Id="f-max" Min="0" Max="100" Step="5" Unit="%" @bind-Value="_model.Draft.MaxOutputPercent" />
+            }
+            @if (_model.ShowServo)
+            {
+                <label for="f-servo">Maximum servo angle</label>
+                <Slider Id="f-servo" Min="0" Max="180" Step="5" Unit="°" @bind-Value="_model.Draft.MaxServoAngle" />
+                <label for="f-servobase">Servo base angle</label>
+                <Slider Id="f-servobase" Min="-180" Max="179" Step="5" Unit="°" @bind-Value="_model.Draft.ServoBaseAngle" />
+            }
+            @if (_model.ShowStepper)
+            {
+                <label for="f-stepper">Stepper angle</label>
+                <Slider Id="f-stepper" Min="0" Max="180" Step="5" Unit="°" @bind-Value="_model.Draft.StepperAngle" />
+            }
+            @if (_model.ShowZones)
+            {
+                <label for="f-active">Active zone</label>
+                <Slider Id="f-active" Min="10" Max="100" Step="1" Unit="%" @bind-Value="_model.Draft.AxisActiveZonePercent" />
+                <label for="f-dead">Dead zone</label>
+                <Slider Id="f-dead" Min="0" Max="100" Step="1" Unit="%" @bind-Value="_model.Draft.AxisDeadZonePercent" />
+            }
+        </div>
+    </div>
+</div>
+
+@if (_model.ShowCharacteristic)
+{
+    <div class="card" id="curve-card">
+        <h2>Response curve</h2>
+        <p class="hint">Stick position (horizontal) against the output (vertical) with the dead zone, active zone, characteristic, invert and maximum output you chose.</p>
+        <CurveChart Points="_model.Curve()" />
+    </div>
+}
+</div>
+
+@code {
+    [Parameter] public int? EventId { get; set; }
+    [Parameter] public int? ActionId { get; set; }
+
+    private ActionEditorModel? _model;
+    private ControllerEvent? _event;
+    private ControllerProfile? _profile;
+    private string? _error;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        var events = CreationManager.Creations.SelectMany(c => c.ControllerProfiles).SelectMany(p => p.ControllerEvents).ToList();
+        ControllerAction? existing = null;
+        if (ActionId is { } actionId)
+        {
+            existing = events.SelectMany(e => e.ControllerActions).FirstOrDefault(a => a.Id == actionId);
+            _event = events.FirstOrDefault(e => e.ControllerActions.Contains(existing!));
+        }
+        else
+        {
+            _event = events.FirstOrDefault(e => e.Id == EventId);
+        }
+
+        _profile = CreationManager.Creations.SelectMany(c => c.ControllerProfiles).FirstOrDefault(p => p.ControllerEvents.Contains(_event!));
+        _model = _event is null ? null : new ActionEditorModel(DeviceManager, CreationManager, _event.EventType, existing);
+    }
+
+    private void OnDeviceChanged(ChangeEventArgs e)
+    {
+        if (DeviceManager.GetDeviceById(e.Value?.ToString()) is { } device)
+        {
+            _model!.SetDevice(device);
+        }
+    }
+
+    private void OnMacroChanged(string? id)
+    {
+        if (_model!.Macros.FirstOrDefault(m => m.Id == id) is { } macro)
+        {
+            _model.SetMacro(macro);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = _model!.Validate();
+        if (_error is not null)
+        {
+            return;
+        }
+
+        await _model.SaveAsync(_event!);
+        Toasts.Show("Action saved.");
+        Nav.NavigateTo($"profiles/{_profile!.Id}");
+    }
+}
