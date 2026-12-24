@@ -1,0 +1,120 @@
+@page "/share"
+@inject SharingService Sharing
+@inject ICreationManager CreationManager
+@inject ToastService Toasts
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageHeader Title="Import" Subtitle="Load a creation, a controller profile or a sequence that was exported from BrickController2." BackHref="more" />
+
+@if (_error is not null)
+{
+    <div class="msg err" id="import-error">@_error</div>
+}
+@if (_done is not null)
+{
+    <div class="msg info" id="import-done">@_done</div>
+}
+
+<div class="card stack">
+    <div class="drop">
+        <Icon Name="import" />
+        <div>Choose an export file (.json) or drop it here</div>
+        <input type="file" id="import-file" accept=".json,application/json" @onchange="OnFile" />
+    </div>
+    <div class="field">
+        <span>Or paste the exported text</span>
+        <textarea id="import-text" rows="6" @bind="_text" @bind:event="oninput" placeholder='{"ct":"bc2c", ...}'></textarea>
+    </div>
+    @if (_text.Trim().Length > 0)
+    {
+        var kind = SharingService.Detect(_text);
+        <div class="row">
+            <span class="badge @(kind == ShareKind.Unknown ? "bad" : "ok")" id="import-kind">@(kind == ShareKind.Unknown ? "not recognised" : kind.ToString())</span>
+            @if (kind == ShareKind.Profile)
+            {
+                <label class="row">Into creation
+                    <select id="import-target" @bind="_targetId">
+                        @foreach (var creation in Snapshots.Take(CreationManager.Creations))
+                        {
+                            <option value="@creation.Id">@creation.Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            <button class="primary" id="import-go" disabled="@(kind == ShareKind.Unknown)" @onclick="() => ImportAsync(kind)"><Icon Name="import" />Import</button>
+        </div>
+        <p class="hint">If the name is already used, a number is appended.</p>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "creation")] public int? CreationId { get; set; }
+
+    private const int MaxChars = 2_000_000;
+    private string _text = string.Empty;
+    private string? _error;
+    private string? _done;
+    private int _targetId;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _targetId = CreationId ?? CreationManager.Creations.FirstOrDefault()?.Id ?? 0;
+    }
+
+    /// <summary>
+    /// Reads the chosen file in the browser (FileReader) and shows its text for the import.
+    /// </summary>
+    private async Task OnFile(ChangeEventArgs e)
+    {
+        _error = null;
+        try
+        {
+            var text = await JS.InvokeAsync<string?>("bc2.readFile", "import-file");
+            if (text is not null && text.Length > MaxChars)
+            {
+                _error = "The file is too large to import.";
+                return;
+            }
+
+            _text = text ?? string.Empty;
+        }
+        catch (JSException ex)
+        {
+            _error = "The file could not be read: " + ex.Message;
+        }
+    }
+
+    private async Task ImportAsync(ShareKind kind)
+    {
+        _error = null;
+        _done = null;
+        try
+        {
+            switch (kind)
+            {
+                case ShareKind.Creation:
+                    var creation = await Sharing.ImportCreationAsync(_text);
+                    _done = $"Imported the creation \"{creation.Name}\".";
+                    break;
+                case ShareKind.Profile:
+                    var target = CreationManager.Creations.FirstOrDefault(c => c.Id == _targetId) ?? throw new InvalidOperationException("Choose a creation first.");
+                    var profile = await Sharing.ImportProfileAsync(target, _text);
+                    _done = $"Imported the profile \"{profile.Name}\" into \"{target.Name}\".";
+                    break;
+                default:
+                    var sequence = await Sharing.ImportSequenceAsync(_text);
+                    _done = $"Imported the sequence \"{sequence.Name}\".";
+                    break;
+            }
+
+            _text = string.Empty;
+            Toasts.Show("Imported.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

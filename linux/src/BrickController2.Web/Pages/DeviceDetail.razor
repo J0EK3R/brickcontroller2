@@ -1,5 +1,6 @@
 @page "/devices/{Id}"
 @inherits PollingComponentBase
+@inject HelpPages Help
 @inject IDeviceManager DeviceManager
 @inject ICreationManager CreationManager
 @inject ManualConnectionService Manual
@@ -55,6 +56,10 @@
             else
             {
                 <button id="disconnect" @onclick="DisconnectAsync" disabled="@_busy">Disconnect</button>
+            }
+            @if (Help.Has("devices/" + _device.DeviceType.ToString().ToLowerInvariant()))
+            {
+                <a class="btn" id="device-help" href="help/devices/@_device.DeviceType.ToString().ToLowerInvariant()"><Icon Name="help" />Help</a>
             }
             <button class="danger" id="stop-all" @onclick="StopAll" disabled="@(!Connected)"><Icon Name="stop" />Stop all outputs</button>
             @if (_device.HasSettings)

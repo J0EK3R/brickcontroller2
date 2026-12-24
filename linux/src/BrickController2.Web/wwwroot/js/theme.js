@@ -38,6 +38,35 @@ window.bc2 = {
       return ok;
     } catch (e) { return false; }
   },
+  // Offers a text as a file download (export of creations, profiles and sequences).
+  download: function (fileName, text) {
+    var blob = new Blob([text], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  },
+  // Reads the first file of a file input as text (import of exported creations); null when nothing is chosen.
+  readFile: function (id) {
+    var input = document.getElementById(id);
+    var file = input && input.files && input.files[0];
+    if (!file) { return Promise.resolve(null); }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsText(file);
+    });
+  },
+  // Full screen toggle of the play page.
+  fullscreen: function () {
+    if (document.fullscreenElement) { document.exitFullscreen(); }
+    else if (document.documentElement.requestFullscreen) { document.documentElement.requestFullscreen(); }
+  },
   // Focuses the first input of the open dialog (called after the dialog was rendered).
   focusDialog: function () {
     var el = document.querySelector('.modal input, .modal button.primary');
