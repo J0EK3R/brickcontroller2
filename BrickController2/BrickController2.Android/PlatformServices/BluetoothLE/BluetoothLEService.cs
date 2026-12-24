@@ -132,7 +132,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             BluetoothLeAdvertiser? advertiser = _bluetoothAdapter?.BluetoothLeAdvertiser;
 
             return advertiser != null
-                ? new AdvertisingSetSlot(advertiser, _logger, Interlocked.Increment(ref _advertisingSetCounter), _shaperOptions.StartTimeout)
+                ? new AdvertisingSetSlot(advertiser, _logger, Interlocked.Increment(ref _advertisingSetCounter), _shaperOptions.StartTimeout, _shaperOptions.AdvertisingIntervalMs, _shaperOptions.AdvertisingType)
                 : null;
         }
     }

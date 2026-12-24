@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace BrickController2.PlatformServices.BluetoothLE
 {
@@ -18,7 +20,47 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// Applies runtime changes (values are not persisted). The caller validates the ranges.
         /// </summary>
         void Apply(AdvertisingShaperChange change);
+
+        /// <summary>
+        /// Stops the given advertising sets (all of them before any is started again) and starts them again with the latest
+        /// telegram of their streams. Devices stay connected, streams keep their sets, no update is lost (TEST BUILD tool).
+        /// </summary>
+        /// <param name="sets">numbers of the sets as in <see cref="AdvertisingSlotCallbackInfo"/> order (the index in the list of running
+        /// sets), null restarts every running set</param>
+        /// <param name="cancellationToken">cancels the wait for busy sets; sets already stopped are still started again</param>
+        /// <returns>what happened to every requested set</returns>
+        Task<AdvertisingRestartResult> RestartSetsAsync(IReadOnlyList<int>? sets, CancellationToken cancellationToken = default);
     }
+
+    /// <summary>
+    /// The advertising type a set is started with (mapped to the connectable / scannable flags of the legacy parameters).
+    /// </summary>
+    public enum AdvertisingSetType
+    {
+        /// <summary>connectable and scannable (ADV_IND), the behaviour of the app so far</summary>
+        Connectable,
+
+        /// <summary>scannable but not connectable (ADV_SCAN_IND)</summary>
+        Scannable,
+
+        /// <summary>neither connectable nor scannable (ADV_NONCONN_IND)</summary>
+        NonConnectable,
+    }
+
+    /// <summary>
+    /// Outcome of the restart of one set.
+    /// </summary>
+    /// <param name="Set">number of the set as requested</param>
+    /// <param name="Started">true if the set runs again with the latest telegram</param>
+    /// <param name="StopConfirmed">true if the platform confirmed the stop (stop callback seen); false if the wait ended without it</param>
+    /// <param name="Note">reason if the set was not restarted or the start failed, null on success</param>
+    public sealed record AdvertisingRestartedSet(int Set, bool Started, bool StopConfirmed, string? Note);
+
+    /// <summary>
+    /// Outcome of a restart request.
+    /// </summary>
+    /// <param name="Sets">one entry per requested set, in request order</param>
+    public sealed record AdvertisingRestartResult(IReadOnlyList<AdvertisingRestartedSet> Sets);
 
     /// <summary>
     /// Runtime changes of the shaper; null leaves a value as it is.
@@ -28,12 +70,33 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// <param name="RepeatBudgetMs">repeat budget in milliseconds</param>
     /// <param name="ResetCounters">set all counters to zero</param>
     /// <param name="MinUpdateIntervalMs">minimum spacing in milliseconds the handlers keep between two updates of a stream</param>
-    public sealed record AdvertisingShaperChange(int? MaxSets = null, int? DwellMs = null, int? RepeatBudgetMs = null, bool ResetCounters = false, int? MinUpdateIntervalMs = null);
+    /// <param name="AdvertisingIntervalMs">advertising interval in milliseconds for the next start of a set, 0 = the value the device requests</param>
+    /// <param name="AdvertisingType">advertising type for the next start of a set</param>
+    public sealed record AdvertisingShaperChange(
+        int? MaxSets = null,
+        int? DwellMs = null,
+        int? RepeatBudgetMs = null,
+        bool ResetCounters = false,
+        int? MinUpdateIntervalMs = null,
+        int? AdvertisingIntervalMs = null,
+        AdvertisingSetType? AdvertisingType = null);
 
     /// <summary>
     /// The tuning values that can change at runtime.
     /// </summary>
-    public sealed record AdvertisingShaperSettings(int MaxSets, int DwellMs, int RepeatBudgetMs, int OverdueAfterMs, int HotWindowMs, int StartTimeoutMs, int MinUpdateIntervalMs);
+    /// <remarks>
+    /// <paramref name="AdvertisingIntervalMs"/> (0 = as requested by the device) and <paramref name="AdvertisingType"/> apply to the next start of a set.
+    /// </remarks>
+    public sealed record AdvertisingShaperSettings(
+        int MaxSets,
+        int DwellMs,
+        int RepeatBudgetMs,
+        int OverdueAfterMs,
+        int HotWindowMs,
+        int StartTimeoutMs,
+        int MinUpdateIntervalMs,
+        int AdvertisingIntervalMs = 0,
+        AdvertisingSetType AdvertisingType = AdvertisingSetType.Connectable);
 
     /// <summary>
     /// Cumulative counters since the start of the app or the last reset.
@@ -100,6 +163,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// <param name="UpdatesIssued">number of updates issued to the platform</param>
     /// <param name="CallbacksReceived">number of callbacks received (start, update, stop)</param>
     /// <param name="CallbacksMissing">number of waits that ended without a callback (timeout)</param>
+    /// <param name="StartedType">advertising type the set was really started with (null if the platform does not tell)</param>
+    /// <param name="StartedIntervalMs">advertising interval in milliseconds the set was really started with (after clamping by the platform limits)</param>
     public sealed record AdvertisingSlotCallbackInfo(
         AdvertisingCallbackStamp? LastStart,
         AdvertisingCallbackStamp? LastUpdate,
@@ -107,7 +172,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
         DateTimeOffset? LastUpdateIssuedAt,
         long UpdatesIssued,
         long CallbacksReceived,
-        long CallbacksMissing);
+        long CallbacksMissing,
+        string? StartedType = null,
+        double? StartedIntervalMs = null);
 
     /// <summary>
     /// State of one stream (one advertising device handler).

@@ -93,10 +93,22 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// merged by the shaper anyway.
         /// </summary>
         /// <remarks>
-        /// TEST BUILD VALUE: 100 ms, the same pacing as the code without the shaper, to test whether the 20 ms
-        /// updates of the handlers trigger the silent episodes of the phone's Bluetooth stack. The production
-        /// default is 20 ms. Changeable at runtime (MCP tool advertising_shaper, minUpdateIntervalMs).
+        /// 20 ms (the test with 100 ms pacing showed no benefit). Changeable at runtime (MCP tool advertising_shaper,
+        /// minUpdateIntervalMs).
         /// </remarks>
-        public TimeSpan MinUpdateInterval { get; set; } = TimeSpan.FromMilliseconds(100);
+        public TimeSpan MinUpdateInterval { get; set; } = TimeSpan.FromMilliseconds(20);
+
+        /// <summary>
+        /// Advertising interval in milliseconds that every new set is started with; 0 = the interval the device requests.
+        /// Read when a set is created, so a change applies to the next start (or restart) of a set. Changeable at runtime
+        /// (MCP tool advertising_shaper, advertisingIntervalMs).
+        /// </summary>
+        public int AdvertisingIntervalMs { get; set; }
+
+        /// <summary>
+        /// Advertising type every new set is started with (connectable = the behaviour of the app so far). Read when a set
+        /// is created, so a change applies to the next start (or restart) of a set.
+        /// </summary>
+        public AdvertisingSetType AdvertisingType { get; set; } = AdvertisingSetType.Connectable;
     }
 }

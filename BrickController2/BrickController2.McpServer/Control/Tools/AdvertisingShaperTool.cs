@@ -1,4 +1,5 @@
 // Tool advertising_shaper: state, counters and runtime tuning of the advertising shaper (test builds).
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,12 +11,13 @@ namespace BrickController2.McpServer.Control.Tools;
 
 /// <summary>
 /// Reads the state of the advertising shaper (streams, sets, set limit, mode, counters, per stream delays) and, when
-/// "allow control" is on, changes its tuning values at runtime. Without arguments it only reads. Changes are not persisted.
+/// "allow control" is on, changes its tuning values at runtime and restarts advertising sets. Without arguments it only reads.
+/// Changes are not persisted.
 /// Platforms without a shaper answer <c>supported=false</c>.
 /// </summary>
 public sealed class AdvertisingShaperTool : IMcpTool
 {
-    private static readonly string[] Properties = ["maxSets", "dwellMs", "repeatBudgetMs", "minUpdateIntervalMs", "resetCounters"];
+    private static readonly string[] Properties = ["maxSets", "dwellMs", "repeatBudgetMs", "minUpdateIntervalMs", "resetCounters", "restartSet", "restartAllSets", "advertisingIntervalMs", "advertisingType"];
     private readonly ControlGate _gate;
     private readonly IAdvertisingShaperDiagnostics? _diagnostics;
 
@@ -38,7 +40,9 @@ public sealed class AdvertisingShaperTool : IMcpTool
         "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
         + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC, per set the last start/update/stop callback with time and status, last issued update, updates issued, callbacks received and missing; reset by resetCounters). "
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
-        + "dwellMs, repeatBudgetMs, minUpdateIntervalMs (spacing the handlers keep between two updates of a stream, reported in settings), resetCounters.";
+        + "dwellMs, repeatBudgetMs, minUpdateIntervalMs (spacing the handlers keep between two updates of a stream, default 20 ms, reported in settings), resetCounters. "
+        + "Experiments on a silent phone: restartSet (set number as in timings.sets) or restartAllSets stop the Android set(s) and start them again with the latest telegram of their streams; devices stay connected, no update is lost; restartAllSets stops ALL sets first and only then starts them one by one; the answer lists per set whether it started ('restart'). "
+        + "advertisingIntervalMs (20..1000, 0 = as requested by the device; Android refuses intervals below 100 ms, such a set starts with 100 ms, see startedIntervalMs) and advertisingType (connectable = default, scannable, nonconnectable) are used at the NEXT START of a set, so they take effect with a restart (or when a set is created); settings report them and timings.sets what each set was really started with (startedType, startedIntervalMs).";
 
     /// <inheritdoc />
     public bool IsReadOnly => false;
@@ -49,26 +53,73 @@ public sealed class AdvertisingShaperTool : IMcpTool
         ("maxSets", ControlSchema.Integer("Largest number of advertising sets to use.", 1, 32, 32)),
         ("dwellMs", ControlSchema.Integer("Time a telegram stays on a set when multiplexing.", 20, 1000, 120)),
         ("repeatBudgetMs", ControlSchema.Integer("Time within which every stream should be repeated when multiplexing.", 100, 2000, 500)),
-        ("minUpdateIntervalMs", ControlSchema.Integer("Minimum spacing the handlers keep between two updates of a stream.", 20, 1000, 100)),
-        ("resetCounters", ControlSchema.Boolean("Set all counters to zero.", false)));
+        ("minUpdateIntervalMs", ControlSchema.Integer("Minimum spacing the handlers keep between two updates of a stream.", 20, 1000, 20)),
+        ("resetCounters", ControlSchema.Boolean("Set all counters to zero.", false)),
+        ("restartSet", ControlSchema.Integer("Stop one running set (number as in timings.sets) and start it again with the latest telegram of its stream.", 0, 31)),
+        ("restartAllSets", ControlSchema.Boolean("Stop ALL running sets first, then start them again one by one with the latest telegrams.", false)),
+        ("advertisingIntervalMs", ControlSchema.Integer("Advertising interval of sets started from now on (take effect with a restart); 0 = the interval the device requests.", 0, 1000, 0)),
+        ("advertisingType", Schema.String("Advertising type of sets started from now on (take effect with a restart): connectable (default), scannable, nonconnectable.", "connectable", "scannable", "nonconnectable")));
 
     /// <inheritdoc />
-    public Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
+    public async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         if (_diagnostics is null)
         {
-            return Task.FromResult(new JsonObject { ["supported"] = false, ["message"] = "Not supported: this platform has no advertising shaper." });
+            return new JsonObject { ["supported"] = false, ["message"] = "Not supported: this platform has no advertising shaper." };
         }
 
+        // everything is validated before anything is applied
         var args = ControlArgs.From(arguments, Properties);
         var change = Parse(args);
-        if (change != new AdvertisingShaperChange())
+        var restart = ParseRestart(args, _diagnostics.GetSnapshot().Sets);
+        if (change != new AdvertisingShaperChange() || restart is not null)
         {
             _gate.RequireControl();
+        }
+
+        if (change != new AdvertisingShaperChange())
+        {
             _diagnostics.Apply(change);
         }
 
-        return Task.FromResult(Describe(_diagnostics.GetSnapshot()));
+        // the restart comes after the change, so a new interval / type is used by it
+        var restarted = restart is null ? null : await _diagnostics.RestartSetsAsync(restart, cancellationToken).ConfigureAwait(false);
+        var answer = Describe(_diagnostics.GetSnapshot());
+        if (restarted is not null)
+        {
+            answer["restart"] = DescribeRestart(restarted);
+        }
+
+        return answer;
+    }
+
+    // The sets to restart: null = no restart requested, an empty list is never returned (restartAllSets with no set is a no-op answer).
+    private static System.Collections.Generic.IReadOnlyList<int>? ParseRestart(ControlArgs args, int runningSets)
+    {
+        var all = args.GetBool("restartAllSets", false);
+        if (args.Has("restartSet") && all)
+        {
+            throw new McpArgumentException("Use either restartSet or restartAllSets, not both.");
+        }
+
+        if (args.Has("restartSet"))
+        {
+            var set = args.GetInt("restartSet", 0, 0, 31);
+            return set < runningSets ? [set] : throw new McpArgumentException($"restartSet {set}: no such set ({runningSets} running, numbers start at 0).");
+        }
+
+        return all ? Enumerable.Range(0, runningSets).ToList() : null;
+    }
+
+    private static JsonObject DescribeRestart(AdvertisingRestartResult result)
+    {
+        var sets = new JsonArray();
+        foreach (var set in result.Sets)
+        {
+            sets.Add(new JsonObject { ["set"] = set.Set, ["started"] = set.Started, ["stopConfirmed"] = set.StopConfirmed, ["note"] = set.Note });
+        }
+
+        return new JsonObject { ["restarted"] = sets, ["allStarted"] = result.Sets.All(s => s.Started) };
     }
 
     // Validates every argument before anything is applied.
@@ -77,7 +128,24 @@ public sealed class AdvertisingShaperTool : IMcpTool
         args.Has("dwellMs") ? args.GetInt("dwellMs", 120, 20, 1000) : null,
         args.Has("repeatBudgetMs") ? args.GetInt("repeatBudgetMs", 500, 100, 2000) : null,
         args.GetBool("resetCounters", false),
-        args.Has("minUpdateIntervalMs") ? args.GetInt("minUpdateIntervalMs", 100, 20, 1000) : null);
+        args.Has("minUpdateIntervalMs") ? args.GetInt("minUpdateIntervalMs", 20, 20, 1000) : null,
+        args.Has("advertisingIntervalMs") ? ParseAdvertisingInterval(args) : null,
+        args.Has("advertisingType") ? ParseAdvertisingType(args.GetString("advertisingType")!) : null);
+
+    // 0 = the interval the device requests, otherwise 20..1000 ms.
+    private static int ParseAdvertisingInterval(ControlArgs args)
+    {
+        var value = args.GetInt("advertisingIntervalMs", 0, 0, 1000);
+        return value is > 0 and < 20 ? throw new McpArgumentException("Argument 'advertisingIntervalMs' must be 0 or between 20 and 1000.") : value;
+    }
+
+    private static AdvertisingSetType ParseAdvertisingType(string text) => text.ToLowerInvariant() switch
+    {
+        "connectable" => AdvertisingSetType.Connectable,
+        "scannable" => AdvertisingSetType.Scannable,
+        "nonconnectable" => AdvertisingSetType.NonConnectable,
+        _ => throw new McpArgumentException("Argument 'advertisingType' must be connectable, scannable or nonconnectable."),
+    };
 
     private static JsonObject Describe(AdvertisingShaperSnapshot s)
     {
@@ -117,6 +185,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
                 ["hotWindowMs"] = s.Settings.HotWindowMs,
                 ["startTimeoutMs"] = s.Settings.StartTimeoutMs,
                 ["minUpdateIntervalMs"] = s.Settings.MinUpdateIntervalMs,
+                ["advertisingIntervalMs"] = s.Settings.AdvertisingIntervalMs,
+                ["advertisingType"] = s.Settings.AdvertisingType.ToString().ToLowerInvariant(),
             },
             ["counters"] = new JsonObject
             {
@@ -168,6 +238,8 @@ public sealed class AdvertisingShaperTool : IMcpTool
                 ["updatesIssued"] = c.UpdatesIssued,
                 ["callbacksReceived"] = c.CallbacksReceived,
                 ["callbacksMissing"] = c.CallbacksMissing,
+                ["startedType"] = c.StartedType?.ToLowerInvariant(),
+                ["startedIntervalMs"] = c.StartedIntervalMs is { } started ? Round(started) : null,
             });
         }
 

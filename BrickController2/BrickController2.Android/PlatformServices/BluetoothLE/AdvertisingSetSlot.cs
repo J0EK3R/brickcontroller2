@@ -30,6 +30,8 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private readonly TimeSpan _startTimeout;
     private readonly ILogger _logger;
     private readonly int _index;
+    private readonly int _intervalOverrideMs;
+    private readonly AdvertisingSetType _type;
 
     // The pending completion sources are exchanged atomically by the callbacks (binder thread) and the
     // operations (caller thread), so a result is consumed exactly once.
@@ -76,8 +78,12 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// <param name="index">number of the set (used in log messages)</param>
     /// <param name="startTimeout">time the start callback may take; longer than the other callbacks because a slow start
     /// is not a failure (a success returns at once)</param>
-    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0, TimeSpan? startTimeout = null)
+    /// <param name="intervalOverrideMs">advertising interval in milliseconds that replaces the one the device requests, 0 = use the device's</param>
+    /// <param name="type">advertising type (connectable / scannable flags of the legacy parameters)</param>
+    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0, TimeSpan? startTimeout = null, int intervalOverrideMs = 0, AdvertisingSetType type = AdvertisingSetType.Connectable)
     {
+        _intervalOverrideMs = intervalOverrideMs;
+        _type = type;
         _startTimeout = startTimeout ?? WaitAsyncTimeout;
         _advertiser = advertiser;
         _logger = logger;
@@ -105,6 +111,10 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private long _updatesIssued;
     private long _callbacksReceived;
 
+    // what the set was really started with (diagnostics, written by StartAsync)
+    private volatile string? _startedType;
+    private double _startedIntervalMs;
+
     /// <inheritdoc />
     public AdvertisingSlotCallbackInfo? CallbackInfo
     {
@@ -118,7 +128,9 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
                 issued == 0 ? null : new DateTimeOffset(issued, TimeSpan.Zero),
                 Interlocked.Read(ref _updatesIssued),
                 Interlocked.Read(ref _callbacksReceived),
-                Volatile.Read(ref _callbackTimeouts));
+                Volatile.Read(ref _callbackTimeouts),
+                _startedType,
+                _startedType == null ? null : Volatile.Read(ref _startedIntervalMs));
         }
     }
 
@@ -136,18 +148,41 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
             return Task.FromResult(false);
         }
 
+        int interval = ResolveInterval(advertisingInterval);
         _parameters = new AdvertisingSetParameters.Builder()
             .SetLegacyMode(true)
-            .SetConnectable(true)
-            .SetScannable(true)
-            .SetInterval(advertisingInterval.ToInterval())
+            .SetConnectable(_type == AdvertisingSetType.Connectable)
+            .SetScannable(_type != AdvertisingSetType.NonConnectable)
+            .SetInterval(interval)
             .SetTxPowerLevel(txPowerLevel.ToTxPowerLevel())
             .Build();
+        Volatile.Write(ref _startedIntervalMs, interval * IntervalUnitMs);
+        _startedType = _type.ToString();
         _manufacturerId = manufacturerId;
         _latestData = rawData;
         _stopRequested = false;
 
         return StartCoreAsync();
+    }
+
+    /// <summary>
+    /// Length of one unit of the Android advertising interval in milliseconds.
+    /// </summary>
+    private const double IntervalUnitMs = 0.625;
+
+    /// <summary>
+    /// The interval this set starts with in Android units: the override if one is set (clamped to the limits of the platform,
+    /// IntervalMin is 160 units = 100 ms, so a shorter override is raised to that), else the one the device requested.
+    /// </summary>
+    private int ResolveInterval(AdvertisingInterval requested)
+    {
+        if (_intervalOverrideMs <= 0)
+        {
+            return requested.ToInterval();
+        }
+
+        int units = (int)Math.Round(_intervalOverrideMs / IntervalUnitMs);
+        return Math.Clamp(units, AdvertisingSetParameters.IntervalMin, AdvertisingSetParameters.IntervalMax);
     }
 
     /// <summary>

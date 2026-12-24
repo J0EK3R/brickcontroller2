@@ -582,11 +582,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         {
             SlotState slotState = new(slot);
             _setsStarted++;
-            slot.Lost += _ =>
-            {
-                slotState.Lost = true;
-                Wake();
-            };
+            SubscribeLost(slot, slotState);
 
             _probeDelay = _options.InitialProbeDelay;
             _noSetDelay = _options.RestartDelay;
@@ -606,6 +602,18 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 slotState.DwellEnd += Ticks(Dwell) * index / Math.Max(wanted, 1);
             }
+        }
+
+        /// <summary>
+        /// Marks the set as lost when its slot reports that the platform dropped it.
+        /// </summary>
+        private void SubscribeLost(IAdvertisingSlot slot, SlotState slotState)
+        {
+            slot.Lost += _ =>
+            {
+                slotState.Lost = true;
+                Wake();
+            };
         }
 
         /// <summary>
@@ -1020,6 +1028,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
 
             stream.RecordHandOver(operation, completedAt, _time);
+            slotState.RememberStart(stream, operation);
             slotState.Owner = stream;
             stream.Slot = slotState;
             stream.HandedVersion = operation.Version;
@@ -1190,7 +1199,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
                         (int)_options.OverdueAfter.TotalMilliseconds,
                         (int)_options.HotWindow.TotalMilliseconds,
                         (int)_options.StartTimeout.TotalMilliseconds,
-                        (int)_options.MinUpdateInterval.TotalMilliseconds),
+                        (int)_options.MinUpdateInterval.TotalMilliseconds,
+                        _options.AdvertisingIntervalMs,
+                        _options.AdvertisingType),
                     new AdvertisingShaperCounters(_setsStarted, _startFailures, _lastStartFailure, _lastStartFailureAt, _setsLost, _updatesDone, _updatesFailed, timeouts),
                     new AdvertisingShaperTimings(
                         _syncUpdate.ToRecord(), _syncStart.ToRecord(), _syncStop.ToRecord(), _round.ToRecord(), _timerLateness.ToRecord(), _heartbeatLateness.ToRecord(),
@@ -1215,6 +1226,17 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 {
                     // read by the handlers on every round (IBluetoothLEAdvertiserDevice.MinUpdateInterval), so it takes effect at once
                     _options.MinUpdateInterval = TimeSpan.FromMilliseconds(minUpdate);
+                }
+
+                if (change.AdvertisingIntervalMs is { } advertisingInterval)
+                {
+                    // read when a set is created: applies to the next start or restart of a set
+                    _options.AdvertisingIntervalMs = advertisingInterval;
+                }
+
+                if (change.AdvertisingType is { } advertisingType)
+                {
+                    _options.AdvertisingType = advertisingType;
                 }
 
                 if (change.RepeatBudgetMs is { } budget)
@@ -1243,6 +1265,236 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
 
             Wake();
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// Ownership: a set is claimed by marking it busy, exactly like a running operation, so the scheduling round neither
+        /// hands data to it nor removes it as surplus while it is restarted. All claimed sets are stopped first and only then
+        /// started again, one after the other, each with the newest data of its owner. A set that cannot be started is removed
+        /// and its stream is queued again; the normal rounds then start a replacement. Every new platform set is booked in the
+        /// state before it is started, so a dispose of the shaper during the restart cannot leak it.
+        /// </remarks>
+        public async Task<AdvertisingRestartResult> RestartSetsAsync(IReadOnlyList<int>? sets, CancellationToken cancellationToken = default)
+        {
+            List<int> requested;
+            lock (_lock)
+            {
+                requested = sets?.ToList() ?? Enumerable.Range(0, _slots.Count).ToList();
+            }
+
+            Dictionary<int, AdvertisingRestartedSet> results = new();
+            List<(int Number, SlotState State)> claimed = await ClaimSetsAsync(requested, results, cancellationToken).ConfigureAwait(false);
+
+            // 1. stop every claimed set and wait for the stop callbacks: the stack may need zero active sets to recover
+            bool[] stopConfirmed = await Task.WhenAll(claimed.Select(c => StopForRestartAsync(c.State))).ConfigureAwait(false);
+
+            // 2. start them again, one after the other
+            for (int i = 0; i < claimed.Count; i++)
+            {
+                results[claimed[i].Number] = await StartAgainAsync(claimed[i].Number, claimed[i].State, stopConfirmed[i]).ConfigureAwait(false);
+            }
+
+            Wake();
+            return new AdvertisingRestartResult(requested.Select(n => results[n]).ToList());
+        }
+
+        /// <summary>
+        /// Claims the sets for a restart by marking them busy. A set with an operation in flight is waited for (bounded);
+        /// sets that do not exist or stay busy get their result entry at once.
+        /// </summary>
+        private async Task<List<(int Number, SlotState State)>> ClaimSetsAsync(List<int> requested, Dictionary<int, AdvertisingRestartedSet> results, CancellationToken cancellationToken)
+        {
+            List<(int Number, SlotState State)> claimed = new();
+            List<int> open = requested.Distinct().ToList();
+            long begin = Stopwatch.GetTimestamp();
+
+            while (open.Count > 0)
+            {
+                lock (_lock)
+                {
+                    foreach (int number in open.ToList())
+                    {
+                        if (_disposed || number < 0 || number >= _slots.Count)
+                        {
+                            results[number] = new AdvertisingRestartedSet(number, false, false, _disposed ? "the shaper is disposed" : "no such set");
+                            open.Remove(number);
+                        }
+                        else if (!_slots[number].Busy)
+                        {
+                            SlotState state = _slots[number];
+                            state.Busy = true;
+                            claimed.Add((number, state));
+                            open.Remove(number);
+                        }
+                    }
+                }
+
+                if (open.Count == 0)
+                {
+                    break;
+                }
+
+                if (cancellationToken.IsCancellationRequested || Stopwatch.GetElapsedTime(begin) > _options.StartTimeout + _options.SlotOperationTimeout)
+                {
+                    foreach (int number in open)
+                    {
+                        results[number] = new AdvertisingRestartedSet(number, false, false, "an operation on the set did not finish in time");
+                    }
+
+                    break;
+                }
+
+                // a running operation completes on its own; real time on purpose (the operations run on the thread pool)
+                await Task.Delay(5, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return claimed;
+        }
+
+        /// <summary>
+        /// Stops the platform set of a claimed set.
+        /// </summary>
+        /// <returns>true if the stop callback was seen (the slot counts waits that ended without callback)</returns>
+        private async Task<bool> StopForRestartAsync(SlotState state)
+        {
+            IAdvertisingSlot slot = state.Slot;
+            int timeoutsBefore = slot.CallbackTimeouts;
+            await TryAsync(async () =>
+            {
+                await slot.StopAsync().ConfigureAwait(false);
+                return true;
+            }, "stop").ConfigureAwait(false);
+
+            return slot.CallbackTimeouts == timeoutsBefore;
+        }
+
+        /// <summary>
+        /// Replaces the stopped platform set of a claimed set by a new one that starts with the newest data, and gives the set back.
+        /// </summary>
+        private async Task<AdvertisingRestartedSet> StartAgainAsync(int number, SlotState state, bool stopConfirmed)
+        {
+            IAdvertisingSlot oldSlot = state.Slot;
+            IAdvertisingSlot? newSlot = null;
+            string? note = null;
+            try
+            {
+                newSlot = _offloadSlotCalls ? await Task.Run(_slotFactory).ConfigureAwait(false) : _slotFactory();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Advertising shaper: creating an advertising set for a restart failed");
+            }
+
+            (byte[] data, ushort manufacturerId, AdvertisingInterval interval, TxPowerLevel txPower, long version) values;
+            bool proceed;
+            lock (_lock)
+            {
+                proceed = newSlot != null && !_disposed && _slots.Contains(state);
+                if (proceed)
+                {
+                    // book the new platform set before it is started: Dispose of the shaper then reaches it
+                    state.Slot = newSlot!;
+                    SubscribeLost(newSlot!, state);
+                }
+
+                values = state.StartValues();
+            }
+
+            // the old platform set was stopped; a shaper Dispose may have disposed it already (harmless)
+            TryDispose(oldSlot);
+
+            if (!proceed)
+            {
+                if (newSlot != null)
+                {
+                    TryDispose(newSlot);
+                }
+
+                lock (_lock)
+                {
+                    state.Busy = false;
+                    note = _disposed ? "the shaper is disposed" : newSlot == null ? "no set could be created" : "the set was removed meanwhile";
+                }
+
+                return new AdvertisingRestartedSet(number, false, stopConfirmed, note);
+            }
+
+            IAdvertisingSlot startingSlot = newSlot!;
+            bool started = await TryAsync(
+                () => startingSlot.StartAsync(values.interval, values.txPower, values.manufacturerId, values.data),
+                "start",
+                _options.StartTimeout + _options.SlotOperationTimeout).ConfigureAwait(false);
+
+            if (!started)
+            {
+                // also stops a start callback that arrives late
+                await DiscardSlotAsync(startingSlot).ConfigureAwait(false);
+                note = startingSlot.LastFailure ?? "no start callback in time";
+            }
+
+            lock (_lock)
+            {
+                state.Busy = false;
+                if (_disposed)
+                {
+                    TryDispose(startingSlot);
+                    return new AdvertisingRestartedSet(number, false, stopConfirmed, "the shaper is disposed");
+                }
+
+                if (started && _slots.Contains(state))
+                {
+                    BookRestartedSet(state, values.version);
+                }
+                else if (started)
+                {
+                    // removed meanwhile (lost): nobody owns this platform set any more
+                    TryDispose(startingSlot);
+                    note = "the set was removed meanwhile";
+                    started = false;
+                }
+                else
+                {
+                    DropFailedRestart(state);
+                }
+            }
+
+            return new AdvertisingRestartedSet(number, started, stopConfirmed, note);
+        }
+
+        /// <summary>
+        /// A restarted set carries the data of <paramref name="version"/>; a newer value that arrived meanwhile is handed over by the
+        /// next round (under the lock).
+        /// </summary>
+        private void BookRestartedSet(SlotState state, long version)
+        {
+            long now = Now();
+            if (state.Owner is { } owner && version >= 0)
+            {
+                owner.HandedVersion = version;
+                owner.HandedAt = now;
+                owner.LastAirStart = now;
+                if (owner.Version == version)
+                {
+                    owner.SettledVersion = version;
+                }
+            }
+
+            state.DwellEnd = now + Ticks(Dwell);
+        }
+
+        /// <summary>
+        /// A set that could not be started again is removed; its stream is queued again and the rounds start a replacement (under the lock).
+        /// </summary>
+        private void DropFailedRestart(SlotState state)
+        {
+            _startFailures++;
+            _lastStartFailure = state.Slot.LastFailure ?? "restart: no start callback in time";
+            _lastStartFailureAt = _time.GetUtcNow();
+            Detach(state);
+            _slots.Remove(state);
+            _nextStart = Math.Max(_nextStart, Now() + Ticks(_options.RestartDelay));
+            LogSetCount();
         }
 
         /// <summary>
@@ -1369,7 +1621,26 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// </summary>
         private sealed class SlotState(IAdvertisingSlot slot)
         {
-            public IAdvertisingSlot Slot { get; } = slot;
+            /// <summary>the platform set; replaced (under the lock) when the set is restarted</summary>
+            public IAdvertisingSlot Slot { get; set; } = slot;
+
+            // the last data and parameters handed to the set: a restart of a set without owner starts with them
+            private byte[] _lastData = Array.Empty<byte>();
+            private ushort _lastManufacturerId;
+            private AdvertisingInterval _lastInterval;
+            private TxPowerLevel _lastTxPower;
+
+            /// <summary>Remembers what was handed to the set (under the lock).</summary>
+            public void RememberStart(AdvertisingStream stream, Operation operation)
+                => (_lastData, _lastManufacturerId, _lastInterval, _lastTxPower) = (operation.Data, operation.ManufacturerId, stream.Interval, stream.TxPower);
+
+            /// <summary>
+            /// The data and parameters a restart starts with: the newest of the owner, else what the set had last (under the lock).
+            /// </summary>
+            public (byte[] Data, ushort ManufacturerId, AdvertisingInterval Interval, TxPowerLevel TxPower, long Version) StartValues()
+                => Owner is { } owner
+                    ? (owner.Data, owner.ManufacturerId, owner.Interval, owner.TxPower, owner.Version)
+                    : (_lastData, _lastManufacturerId, _lastInterval, _lastTxPower, -1);
 
             /// <summary>the stream whose data is on this set, null if the set is free</summary>
             public AdvertisingStream? Owner { get; set; }
