@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using Autofac;
 using BrickController2.Linux.Composition;
 using BrickController2.Linux.Extensions;
+using BrickController2.UI.Services.Dialog;
 
 namespace BrickController2.Linux.Ext.Tests;
 
@@ -28,7 +29,7 @@ public sealed class ExtensionHost : IDisposable
         Clipboard = new ClipboardRelay();
         var context = new LinuxExtensionContext(_dir, true, Clipboard);
         var options = new LinuxHostOptions { DataDirectory = _dir, Simulate = true };
-        Container = HostComposition.Build(options, null, [new ExtensionsModule([Extension], context, Clipboard)]);
+        Container = HostComposition.Build(options, null, [new TestWebSeams(), new ExtensionsModule([Extension], context, Clipboard)]);
     }
 
     /// <summary>
@@ -76,5 +77,18 @@ public sealed class ExtensionHost : IDisposable
         {
             // best effort
         }
+    }
+}
+
+/// <summary>
+/// Stands in for the part of the web layer the extension modules depend on: the core dialog service (the web host
+/// registers it in its own module, which these tests deliberately do not reference).
+/// </summary>
+internal sealed class TestWebSeams : Module
+{
+    /// <inheritdoc />
+    protected override void Load(ContainerBuilder builder)
+    {
+        builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();
     }
 }
