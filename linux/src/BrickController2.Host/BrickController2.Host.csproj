@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- The executable: Kestrel + Blazor Server + Autofac, command line verbs, auth. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>BrickController2.Host</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Autofac.Extensions.DependencyInjection" />
+    <ProjectReference Include="..\BrickController2.Web\BrickController2.Web.csproj" />
+    <ProjectReference Include="..\BrickController2.Linux\BrickController2.Linux.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrickController2.Linux.Tests" />
+  </ItemGroup>
+
+</Project>

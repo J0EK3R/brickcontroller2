@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Everything platform specific for the headless Linux host: Bluetooth (BlueZ), preferences, input and the
+    composition of the unchanged BrickController2 core business logic. No ASP.NET dependency in here.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Autofac" />
+    <PackageReference Include="Autofac.Extensions.DependencyInjection" />
+    <ProjectReference Include="..\..\..\BrickController2\BrickController2\BrickController2.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Android advertising crypto platform services are pure C# (CryptTools); reuse them as they are. -->
+    <Compile Include="..\..\..\BrickController2\BrickController2.Android\PlatformServices\DeviceManagement\**\*PlatformService.cs" LinkBase="LinkedAndroid" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrickController2.Linux.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+</Project>

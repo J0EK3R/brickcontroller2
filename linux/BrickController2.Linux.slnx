@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/core/">
+    <Project Path="../BrickController2/BrickController2/BrickController2.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/BrickController2.Linux/BrickController2.Linux.csproj" />
+    <Project Path="src/BrickController2.Web/BrickController2.Web.csproj" />
+    <Project Path="src/BrickController2.Host/BrickController2.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BrickController2.Linux.Tests/BrickController2.Linux.Tests.csproj" />
+  </Folder>
+</Solution>
