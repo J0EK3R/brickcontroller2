@@ -104,6 +104,12 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// <inheritdoc />
     public Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
     {
+        // a start queued on the pool thread can run after the slot was disposed: it must not start a set
+        if (_disposed)
+        {
+            return Task.FromResult(false);
+        }
+
         _parameters = new AdvertisingSetParameters.Builder()
             .SetLegacyMode(true)
             .SetConnectable(true)
@@ -193,7 +199,11 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     {
         if (!_disposed)
         {
+            // Publish the flag BEFORE reading _startPending: a start issued concurrently either sees _disposed
+            // (and stops its own set, see StopIfDisposedDuringStart) or is seen here as pending.
             _stopRequested = true;
+            _disposed = true;
+            Interlocked.MemoryBarrier();
 
             try
             {
@@ -206,8 +216,6 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
             {
                 _logger.LogWarning(ex, "Advertising set {Index}: stopping on dispose failed", _index);
             }
-
-            _disposed = true;
         }
 
         base.Dispose(disposing);
@@ -230,6 +238,8 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
             // possible exception: IllegalArgumentException
             _advertiser.StartAdvertisingSet(_parameters, BuildData(_manufacturerId, _latestData), null, null, null, this);
 
+            StopIfDisposedDuringStart();
+
             await WaitForResultAsync(advertisingStarted, "starting the advertising set", _startTimeout).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -240,6 +250,21 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         }
 
         return IsActive;
+    }
+
+    /// <summary>
+    /// Closes the race between a start and a concurrent dispose: Dispose may have looked at the (not yet set) pending
+    /// flag before the start call was issued. The start then checks the flag again after the call and stops the
+    /// set it just requested, otherwise it would transmit without an owner. A second stop is harmless.
+    /// </summary>
+    private void StopIfDisposedDuringStart()
+    {
+        // pairs with the barrier in Dispose: either this sees _disposed or Dispose sees _startPending
+        Interlocked.MemoryBarrier();
+        if (_disposed)
+        {
+            _advertiser.StopAdvertisingSet(this);
+        }
     }
 
     /// <summary>
