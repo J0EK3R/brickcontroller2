@@ -1,0 +1,223 @@
+// WebEndpoints: session guard, login/logout pages, token regeneration and /healthz in front of the Blazor endpoints.
+using System;
+using System.Net;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+
+namespace BrickController2.Host;
+
+/// <summary>
+/// Middleware of the web UI. Only <c>/healthz</c>, <c>/login</c> and <c>/logout</c> are reachable without a valid
+/// session cookie; pages, static files and the <c>/_blazor</c> circuit all need it.
+/// </summary>
+public sealed class WebEndpoints
+{
+    private readonly WebAuth _auth;
+    private readonly TokenStore _tokens;
+    private readonly string _version;
+
+    /// <summary>
+    /// Creates the endpoint set.
+    /// </summary>
+    /// <param name="auth">Authenticator.</param>
+    /// <param name="tokens">Token file store.</param>
+    /// <param name="version">Version text for /healthz.</param>
+    public WebEndpoints(WebAuth auth, TokenStore tokens, string version)
+    {
+        _auth = auth;
+        _tokens = tokens;
+        _version = version;
+    }
+
+    /// <summary>
+    /// The session guard.
+    /// </summary>
+    public async Task GuardAsync(HttpContext ctx, RequestDelegate next)
+    {
+        var path = ctx.Request.Path.Value ?? "/";
+        switch (path)
+        {
+            case "/healthz":
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.WriteAsync($"{{\"status\":\"ok\",\"version\":\"{_version}\"}}");
+                return;
+            case "/login":
+                await LoginAsync(ctx);
+                return;
+            case "/logout":
+                Logout(ctx);
+                return;
+        }
+
+        if (!_auth.CookieValid(ctx.Request.Cookies[WebAuth.CookieName]))
+        {
+            await DenyAsync(ctx);
+            return;
+        }
+
+        if (path == "/settings/token/regenerate")
+        {
+            Regenerate(ctx);
+            return;
+        }
+
+        // CSWSH / DNS rebinding guard for the circuit: a browser supplied Origin must name this host
+        if (path.StartsWith("/_blazor", StringComparison.Ordinal) && !OriginOk(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        await next(ctx);
+    }
+
+    /// <summary>
+    /// Pages are redirected to the login form, everything else gets 401.
+    /// </summary>
+    private static async Task DenyAsync(HttpContext ctx)
+    {
+        var wantsPage = HttpMethods.IsGet(ctx.Request.Method)
+            && !ctx.Request.Path.StartsWithSegments("/_blazor")
+            && !ctx.Request.Path.StartsWithSegments("/_framework")
+            && !ctx.Request.Path.StartsWithSegments("/_content");
+        if (wantsPage)
+        {
+            ctx.Response.Redirect("/login");
+            return;
+        }
+
+        ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await ctx.Response.WriteAsync("unauthorized");
+    }
+
+    /// <summary>
+    /// GET shows the form, POST checks the token and sets the cookie.
+    /// </summary>
+    private async Task LoginAsync(HttpContext ctx)
+    {
+        if (!_auth.Required || (HttpMethods.IsGet(ctx.Request.Method) && _auth.CookieValid(ctx.Request.Cookies[WebAuth.CookieName])))
+        {
+            ctx.Response.Redirect("/");
+            return;
+        }
+
+        if (HttpMethods.IsGet(ctx.Request.Method))
+        {
+            await PageAsync(ctx, StatusCodes.Status200OK, null);
+            return;
+        }
+
+        if (!HttpMethods.IsPost(ctx.Request.Method))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        if (!OriginOk(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var client = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (_auth.IsThrottled(client))
+        {
+            await PageAsync(ctx, StatusCodes.Status429TooManyRequests, "Too many failed attempts, wait a minute.");
+            return;
+        }
+
+        var form = await ctx.Request.ReadFormAsync();
+        if (!_auth.TokenMatches(form["token"].ToString()))
+        {
+            _auth.RecordFailure(client);
+            await PageAsync(ctx, StatusCodes.Status401Unauthorized, "Wrong token.");
+            return;
+        }
+
+        SetCookie(ctx);
+        ctx.Response.Redirect("/");
+    }
+
+    /// <summary>
+    /// The session cookie: not readable by scripts, never sent cross-site.
+    /// </summary>
+    private void SetCookie(HttpContext ctx) => ctx.Response.Cookies.Append(WebAuth.CookieName, _auth.IssueCookie(), new CookieOptions
+    {
+        HttpOnly = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/",
+        MaxAge = WebAuth.Lifetime,
+        IsEssential = true,
+    });
+
+    /// <summary>
+    /// Deletes the cookie (POST only, same-origin).
+    /// </summary>
+    private static void Logout(HttpContext ctx)
+    {
+        if (HttpMethods.IsPost(ctx.Request.Method) && OriginOk(ctx.Request))
+        {
+            ctx.Response.Cookies.Delete(WebAuth.CookieName, new CookieOptions { Path = "/" });
+        }
+
+        ctx.Response.Redirect("/login");
+    }
+
+    /// <summary>
+    /// POST /settings/token/regenerate: new token, this browser stays logged in.
+    /// </summary>
+    private void Regenerate(HttpContext ctx)
+    {
+        if (!HttpMethods.IsPost(ctx.Request.Method))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        // a form post of our own page always carries its Origin; the strict cookie already blocks cross-site posts
+        if (!ctx.Request.Headers.ContainsKey("Origin") || !OriginOk(ctx.Request) || TokenStore.IsFromEnvironment)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        _auth.SetToken(_tokens.Regenerate());
+        SetCookie(ctx);
+        ctx.Response.Redirect("/settings?regenerated=1");
+    }
+
+    /// <summary>
+    /// A browser supplied Origin must name this server.
+    /// </summary>
+    private static bool OriginOk(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue("Origin", out var origin) || origin.Count == 0)
+        {
+            return true;
+        }
+
+        return Uri.TryCreate(origin[0], UriKind.Absolute, out var uri)
+            && string.Equals(uri.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Renders the self-contained login page.
+    /// </summary>
+    private static async Task PageAsync(HttpContext ctx, int status, string? error)
+    {
+        ctx.Response.StatusCode = status;
+        ctx.Response.ContentType = "text/html; charset=utf-8";
+        var message = error is null ? string.Empty : $"<p style=\"color:#cf222e\">{WebUtility.HtmlEncode(error)}</p>";
+        await ctx.Response.WriteAsync($$"""
+            <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="color-scheme" content="light dark"><title>BrickController2 - login</title>
+            <style>body{font:16px system-ui,sans-serif;max-width:340px;margin:80px auto;padding:0 12px}
+            input,button{font:inherit;padding:8px;width:100%;box-sizing:border-box;margin:6px 0}
+            button{background:#d9381e;color:#fff;border:0;border-radius:6px;cursor:pointer}h1{color:#d9381e;font-size:22px}</style></head>
+            <body><h1>BrickController2</h1><form method="post" action="/login">
+            <label for="token">Access token</label><input id="token" name="token" type="password" autocomplete="current-password" autofocus>
+            {{message}}<button type="submit">Log in</button></form>
+            <p style="color:#6a737d;font-size:13px">Show the token on the device with <code>brickcontroller2 --show-token</code>.</p></body></html>
+            """);
+    }
+}
