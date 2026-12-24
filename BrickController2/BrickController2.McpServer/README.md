@@ -41,7 +41,7 @@ Nothing in the core project is changed and the block has no compile-time referen
 `DeviceType.ToString()` at runtime (`MKH4` today, so raw works only in channels that contain that device).
 
 ### Switches (settings page, group MCP, both off by default, both ask for confirmation when switched on)
-* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`, `scan_devices`, `rename_device`, `delete_device`. While off every call answers `control_disabled`.
+* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`, `scan_devices`, `add_manual_devices`, `rename_device`, `delete_device`. While off every call answers `control_disabled`.
 * **MCP allow raw send** (persisted, off by default, switching *allow control* off clears it; it may be switched on while control is off and then stays on, but is only effective together with *allow control*): `send_raw`, answers `raw_disabled` otherwise. The row title carries a warning sign (⚠).
 
 Anyone with the token can move your models while *allow control* is on: enable it only on a trusted network and regenerate the token afterwards.
@@ -82,6 +82,13 @@ Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
   so the answer lists only `added[]` (`deviceId name deviceType address`) plus `knownBefore`, `total`, `scanOk` (`false` = the scan reported an error like the app's "error during scanning"; `added` is kept and a `warning` is set).
   Needs no UI thread. Refused with `scan_busy` (the devices page or another `scan_devices` scans), `bluetooth_off` and `advertise_busy` (an `advertise_raw` runs: scanning next to advertising may disturb both). Connected devices are not touched.
   Codes: `control_disabled scan_busy bluetooth_off advertise_busy cancelled`.
+* `list_manual_devices {}` (read-only, no *allow control* needed): the devices of the app page "Manually add devices" (everything from `IManualDeviceManager`, available entries only, page order):
+  `devices[]` (`deviceId` as in `list_devices`, `deviceType vendor typeName address name exists`; `name` = default name the app gives, `exists` = a stored device has the same type and address), `total`, `existing`.
+* `add_manual_devices {ids?, deviceType?}`: creates manual devices like the apply button of that page: the same `IDeviceManager.CreateDeviceAsync` call with the same default name and settings, stored in the database and visible in the UI at once
+  (the core adds to the collection on the UI thread itself, so no UI hop here). `ids` (1..100, e.g. `["MK6#Device1"]`, case-insensitive) and/or `deviceType` (all manual devices of that type, e.g. `MK6`); at least one, duplicates are merged.
+  Answer: `results[]` (`deviceId`, `status` = `added` | `already_exists` | `unknown` | `failed`, `name`, `message` for `unknown`/`failed`) and the counts `added alreadyExisting unknown failed`. One bad id does not stop the others; a device that exists is never duplicated or changed.
+  Refused as a whole with `scan_busy` (a scan runs), `unknown_device_type` (nothing matches `deviceType`) and `cancelled` (devices reported so far are stored). Runs one at a time with rename/delete. Connected devices and an open "Manually add devices" page are not affected
+  (the page only creates entries it still shows as missing and the core skips existing devices). Codes: `control_disabled scan_busy unknown_device_type cancelled`.
 * `rename_device {deviceId, name}`: renames a stored device (`Device.RenameDeviceAsync`). The name is trimmed, 1..100 characters (the cap is an MCP side sanity limit, the app has none), no control characters; duplicate names are allowed like in the app.
   Answer: `deviceId oldName name changed` (`changed:false` and no write when the trimmed name is the same). Codes: `control_disabled unknown_device device_in_use device_busy scan_busy rename_failed`.
 * `delete_device {deviceId}`: deletes a stored device (`IDeviceManager.DeleteDeviceAsync`, on the UI thread). **No cascade, like the app**: creations keep the device id and show it as Missing; the answer lists them in `referencedBy[]` (`creation`, `profile`, distinct)
