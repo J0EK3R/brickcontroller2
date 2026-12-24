@@ -102,6 +102,7 @@ public static class HostRunner
         await app.Services.GetRequiredService<IDeviceManager>().LoadDevicesAsync();
         await app.Services.GetRequiredService<ICreationManager>().LoadCreationsAndSequencesAsync();
 
+        RaiseThreadPoolMinimum();
         app.Logger.LogInformation("BrickController2 {Version} listening on {Url} (data: {Data}, simulate: {Sim})", Version, url, dataDir, cli.Simulate);
         await app.RunAsync(cancel);
         return 0;
@@ -131,6 +132,23 @@ public static class HostRunner
 
         return dir;
     }
+
+    /// <summary>
+    /// Smallest number of thread-pool threads the pool creates at once. The default is the number of cores (four on a
+    /// Raspberry Pi); beyond it the pool adds a thread only every 0.5 to 1 s, so a few blocked threads (socket calls,
+    /// locks, synchronous logging) would delay every timer of the process by that much. Only raises, never lowers; idle
+    /// threads cost nothing.
+    /// </summary>
+    internal static void RaiseThreadPoolMinimum()
+    {
+        System.Threading.ThreadPool.GetMinThreads(out var workers, out var io);
+        System.Threading.ThreadPool.SetMinThreads(Math.Max(workers, MinPoolThreads), Math.Max(io, MinPoolThreads));
+    }
+
+    /// <summary>
+    /// Pool minimum of the host.
+    /// </summary>
+    private const int MinPoolThreads = 32;
 
     /// <summary>
     /// True when every URL of the semicolon separated list is a loopback address.
@@ -163,6 +181,8 @@ public static class HostRunner
         builder.WebHost.UseStaticWebAssets();
         builder.WebHost.UseUrls(url.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         builder.Logging.AddProvider(new LogBufferProvider(logBuffer));
+        // one request line per page request would fill the journal (and the console pipe) for no use; problems still show
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
         var buffer = logBuffer;
         // optional extensions (MCP, MQTT, ...) next to the executable; their modules are registered after the web services

@@ -80,7 +80,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     private readonly Dictionary<int, TrackedInstance> _tracked = new();
     private readonly Func<TimeSpan> _clock;
     private readonly bool _runTimer;
-    private Timer? _keepAliveTimer;
+    private Thread? _keepAliveThread;
 
     /// <summary>
     /// Lifetime the kernel gives every instance, in seconds (timeout field of the parameters). When the process dies or hangs
@@ -252,13 +252,34 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     }
 
     /// <summary>
-    /// Starts the keep-alive timer when the first instance is tracked.
+    /// Starts the keep-alive thread when the first instance is tracked. A dedicated thread, not a pool timer: a busy or
+    /// starved thread pool must never delay the refresh that keeps a held telegram alive.
     /// </summary>
     private void StartTimer()
     {
-        if (_runTimer && _keepAliveTimer is null)
+        if (_runTimer && _keepAliveThread is null)
         {
-            _keepAliveTimer = new Timer(_ => KeepAliveOnce(), null, KeepAliveInterval, KeepAliveInterval);
+            _keepAliveThread = new Thread(KeepAliveLoop) { IsBackground = true, Name = "bc2-adv-keepalive" };
+            _keepAliveThread.Start();
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the tracked instances once per keep-alive interval for as long as the process lives.
+    /// </summary>
+    private void KeepAliveLoop()
+    {
+        while (true)
+        {
+            Thread.Sleep(KeepAliveInterval);
+            try
+            {
+                KeepAliveOnce();
+            }
+            catch (Exception)
+            {
+                // KeepAliveOnce already tolerates command failures; anything else must not end the thread, the next tick tries again
+            }
         }
     }
 
