@@ -7,11 +7,19 @@
     <meta name="color-scheme" content="light dark" />
     <base href="/" />
     <title>BrickController2</title>
-    <link rel="stylesheet" href="@Assets["_content/BrickController2.Web/app.css"]" />
+    <script>
+        // apply the stored theme before the first paint (no flash); the same key as js/theme.js
+        try { var t = localStorage.getItem('bc2-theme'); if (t === 'dark' || t === 'light') { document.documentElement.setAttribute('data-theme', t); } } catch (e) { }
+    </script>
+    <link rel="stylesheet" href="@Assets["_content/BrickController2.Web/css/tokens.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/BrickController2.Web/css/base.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/BrickController2.Web/css/layout.css"]" />
+    <link rel="stylesheet" href="@Assets["_content/BrickController2.Web/css/components.css"]" />
     <HeadOutlet @rendermode="Mode" />
 </head>
 <body>
     <Routes @rendermode="Mode" />
+    <script src="@Assets["_content/BrickController2.Web/js/theme.js"]"></script>
     <script src="_framework/blazor.web.js"></script>
 </body>
 </html>

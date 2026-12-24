@@ -113,7 +113,7 @@ else
     {
         if (firstRender)
         {
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BrickController2.Web/play-input.js");
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BrickController2.Web/js/play-input.js");
             _ref = DotNetObjectReference.Create(this);
             var browser = await _module.InvokeAsync<string>("start", _ref);
             Input.Attach(Circuit.CircuitId, browser);
