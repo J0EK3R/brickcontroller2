@@ -1,0 +1,27 @@
+@* On-screen gamepad. Pure markup: wiring and the values come from play-input.js (standard mapping indexes in data-btn). *@
+<div class="pad" id="onscreen-pad">
+    <div class="side">
+        <div class="shoulders">
+            <button class="pbtn" data-btn="6" id="btn-l2">L2</button>
+            <button class="pbtn" data-btn="4" id="btn-l1">L1</button>
+        </div>
+        <div class="stick" id="stick-left" data-axisx="0" data-axisy="1"><div class="knob"></div></div>
+        <div class="dpad">
+            <span></span><button class="pbtn" data-btn="12" id="btn-up">&#9650;</button><span></span>
+            <button class="pbtn" data-btn="14" id="btn-left">&#9664;</button><span></span><button class="pbtn" data-btn="15" id="btn-right">&#9654;</button>
+            <span></span><button class="pbtn" data-btn="13" id="btn-down">&#9660;</button><span></span>
+        </div>
+    </div>
+    <div class="side">
+        <div class="shoulders">
+            <button class="pbtn" data-btn="5" id="btn-r1">R1</button>
+            <button class="pbtn" data-btn="7" id="btn-r2">R2</button>
+        </div>
+        <div class="stick" id="stick-right" data-axisx="2" data-axisy="3"><div class="knob"></div></div>
+        <div class="abxy">
+            <span></span><button class="pbtn" data-btn="3" id="btn-y">Y</button><span></span>
+            <button class="pbtn" data-btn="2" id="btn-x">X</button><span></span><button class="pbtn" data-btn="1" id="btn-b">B</button>
+            <span></span><button class="pbtn" data-btn="0" id="btn-a">A</button><span></span>
+        </div>
+    </div>
+</div>
