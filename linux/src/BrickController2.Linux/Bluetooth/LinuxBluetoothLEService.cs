@@ -125,11 +125,14 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// </summary>
     /// <remarks>
     /// The kernel does not list such an instance (only numbers up to the count of active instances are visible), so the
-    /// numbers are tried one by one: every number from the top of the range down to the one above bluetoothd's own.
-    /// bluetoothd takes the lowest free numbers and reports their count (<c>ActiveInstances</c>), this host takes numbers
-    /// from the top. A number without an instance answers "invalid parameters" and is skipped. When the count of bluetoothd
-    /// cannot be read only the top numbers this host may use are cleared (a motor that keeps running is worse than a lost
-    /// foreign advertisement) and a warning is logged.
+    /// numbers are tried one by one. Only numbers this host can hand out are cleared: bluetoothd takes the lowest free numbers
+    /// and reports their count (<c>ActiveInstances</c>), so the pool of this host starts above that count and the cleanup
+    /// covers exactly that range, from the top of the controller's range downwards. A number without an instance answers
+    /// "invalid parameters" and is skipped. Trade-off: this host owns every number above bluetoothd's count, so with five
+    /// parallel devices a bluetoothd advertisement registered later could collide with the last number; the controller has
+    /// only five. When the count of bluetoothd cannot be read the pool keeps the whole range but only the top
+    /// <see cref="MinClearedWithoutCount"/> numbers are cleared (a motor that keeps running is worse than a lost foreign
+    /// advertisement, but a foreign advertisement must not be removed on a guess); a warning is logged.
     /// </remarks>
     /// <returns>The numbers that really held an instance and were removed.</returns>
     public async Task<IReadOnlyList<int>> RemoveOrphanedInstancesAsync()
@@ -143,11 +146,15 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         try
         {
             var bluezCount = await _client.GetActiveAdvertisingInstancesAsync().ConfigureAwait(false);
-            var lowest = bluezCount is { } own
-                ? own + 1
-                : Math.Max(1, transport.MaxInstances - MinClearedWithoutCount + 1);
-            if (bluezCount is null)
+            int lowest;
+            if (bluezCount is { } own)
             {
+                lowest = own + 1;
+                _instances.Lowest = lowest; // the hand-out range of this host
+            }
+            else
+            {
+                lowest = Math.Max(1, transport.MaxInstances - MinClearedWithoutCount + 1);
                 _logger.LogWarning("The number of bluetoothd's own advertising instances cannot be read: only clearing {Lowest}..{Highest}", lowest, transport.MaxInstances);
             }
 
