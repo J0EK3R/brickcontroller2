@@ -3,193 +3,75 @@
 @using BrickController2.PlatformServices.InputDevice
 @inject ICreationManager CreationManager
 @inject IDeviceManager DeviceManager
+@inject IDialogService Dialogs
+@inject ToastService Toasts
 @inject PlaySession Play
+@inject NavigationManager Nav
 
 @if (_profile is null || _creation is null)
 {
-    <h1>Profile not found</h1>
-    <a class="btn" href="creations">Back</a>
+    <PageHeader Title="Profile not found" BackHref="creations" />
     return;
 }
 
-<h1>@_creation.Name &ndash; @_profile.Name</h1>
-<p class="muted">Each action connects an input (stick, trigger, button of the controller) to a device channel.
-    Sequences, macros and import/export are not available in the web UI yet.</p>
+<PageHeader Title="@_profile.Name" Subtitle="@_creation.Name" BackHref="@($"creations/{_creation.Id}")">
+    <Actions>
+        <button id="add-input-list" @onclick="PickInputAsync"><Icon Name="plus" />Add input from list</button>
+        <button id="add-input" class="primary" @onclick="ListenAsync"><Icon Name="plus" />Add input (press a key)</button>
+        <a class="btn primary" href="play?creation=@_creation.Id&profile=@_profile.Id"><Icon Name="play" />Play</a>
+    </Actions>
+</PageHeader>
 
-@if (_error is not null)
+@{
+    var events = Snapshots.Take(_profile.ControllerEvents);
+}
+@if (events.Count == 0)
 {
-    <div class="msg err" id="profile-error">@_error</div>
+    <EmptyState Icon="sliders" Title="No inputs yet" Text="Add an input (a stick, trigger or button) and connect it to a device channel." />
 }
 
-@foreach (var controllerEvent in Snapshots.Take(_profile.ControllerEvents))
+@foreach (var group in events.GroupBy(e => e.ControllerId).OrderBy(g => g.Key))
 {
-    <div class="card controller-event">
-        <div class="row">
-            <strong class="grow">@controllerEvent.ControllerId &middot; @controllerEvent.EventType @controllerEvent.EventCode</strong>
-            <button @onclick="() => DeleteEventAsync(controllerEvent)">Remove input</button>
-        </div>
-        <table>
-            @foreach (var action in Snapshots.Take(controllerEvent.ControllerActions))
-            {
-                <tr class="action">
-                    <td>@DeviceName(action.DeviceId) / channel @action.Channel</td>
-                    <td class="muted">@Describe(action)</td>
-                    <td>
+    <h2>@(string.IsNullOrEmpty(group.Key) ? "Any controller" : group.Key)</h2>
+    <div class="cards wide">
+        @foreach (var controllerEvent in group.OrderBy(e => e.EventType).ThenBy(e => e.EventCode))
+        {
+            <div class="card controller-event" data-event="@controllerEvent.EventType @controllerEvent.EventCode">
+                <div class="row">
+                    <span class="badge info">@controllerEvent.EventType</span>
+                    <strong class="grow">@controllerEvent.EventCode</strong>
+                    <a class="btn" href="events/@controllerEvent.Id/actions/new"><Icon Name="plus" />Action</a>
+                    <button class="danger icon" title="Remove input" aria-label="Remove input" @onclick="() => DeleteEventAsync(controllerEvent)"><Icon Name="delete" /></button>
+                </div>
+                @foreach (var action in Snapshots.Take(controllerEvent.ControllerActions))
+                {
+                    <div class="action-row action" data-action="@action.Id">
+                        <div class="grow">
+                            <div><strong>@DeviceName(action.DeviceId)</strong> &middot; @ChannelText(action)</div>
+                            <div class="muted">@Describe(action)</div>
+                        </div>
                         @if (!Play.ValidateAction(action))
                         {
-                            <span class="badge bad">device missing</span>
+                            <span class="badge bad" title="The device, sequence or macro of this action no longer exists">needs attention</span>
                         }
-                    </td>
-                    <td><button @onclick="() => StartEdit(controllerEvent, action)">Edit</button>
-                        <button class="danger" @onclick="() => DeleteActionAsync(action)">Delete</button></td>
-                </tr>
-            }
-        </table>
-        <button style="margin-top:6px" @onclick="() => StartAdd(controllerEvent)">Add action to this input</button>
+                        <a class="btn icon" title="Edit" aria-label="Edit" href="actions/@action.Id"><Icon Name="edit" /></a>
+                        <button class="icon danger" title="Delete" aria-label="Delete" @onclick="() => DeleteActionAsync(action)"><Icon Name="delete" /></button>
+                    </div>
+                }
+                @if (controllerEvent.ControllerActions.Count == 0)
+                {
+                    <div class="muted">No actions on this input.</div>
+                }
+            </div>
+        }
     </div>
 }
-
-@if (_form is null)
-{
-    <button id="new-action" class="primary" @onclick="() => StartAdd(null)">New action</button>
-}
-else
-{
-    <div class="card" id="action-form">
-        <h2>@(_form.Existing is null ? "New action" : "Edit action")</h2>
-        <div class="form-grid">
-            @if (_form.Existing is null)
-            {
-                <label>Controller</label>
-                <input id="f-controller" @bind="_form.ControllerId" />
-                <label>Input</label>
-                <select id="f-input" @bind="_form.Input">
-                    @foreach (var input in BrowserGamepadMapper.AllCodes)
-                    {
-                        <option value="@(input.Type + ":" + input.Code)">@input.Type @input.Code</option>
-                    }
-                </select>
-            }
-            <label>Device</label>
-            <select id="f-device" @bind="_form.DeviceId" @bind:after="OnDeviceChanged">
-                @foreach (var device in Snapshots.Take(DeviceManager.Devices))
-                {
-                    <option value="@device.Id">@device.Name (@device.DeviceType)</option>
-                }
-            </select>
-            <label>Channel</label>
-            <select id="f-channel" @bind="_form.Channel">
-                @for (var channel = 0; channel < ChannelCount; channel++)
-                {
-                    <option value="@channel">@channel</option>
-                }
-            </select>
-            <label>Output type</label>
-            <select id="f-outputtype" @bind="_form.OutputType">
-                @foreach (var type in Enum.GetValues<ChannelOutputType>().Where(OutputTypeSupported))
-                {
-                    <option value="@type">@type</option>
-                }
-            </select>
-            <label>Invert</label>
-            <input id="f-invert" type="checkbox" @bind="_form.Invert" />
-            <label>Maximum output %</label>
-            <input id="f-max" type="number" min="1" max="100" @bind="_form.MaxOutputPercent" />
-            @if (_form.IsAxis)
-            {
-                <label>Axis behaviour</label>
-                <select id="f-axistype" @bind="_form.AxisType">
-                    @foreach (var type in AxisTypes)
-                    {
-                        <option value="@type">@type</option>
-                    }
-                </select>
-                <label>Characteristic</label>
-                <select id="f-char" @bind="_form.Characteristic">
-                    @foreach (var type in Enum.GetValues<ControllerAxisCharacteristic>())
-                    {
-                        <option value="@type">@type</option>
-                    }
-                </select>
-                <label>Dead zone %</label>
-                <input id="f-dead" type="number" min="0" max="99" @bind="_form.DeadZonePercent" />
-                <label>Active zone %</label>
-                <input id="f-active" type="number" min="1" max="100" @bind="_form.ActiveZonePercent" />
-            }
-            else
-            {
-                <label>Button behaviour</label>
-                <select id="f-buttontype" @bind="_form.ButtonType">
-                    @foreach (var type in ButtonTypes)
-                    {
-                        <option value="@type">@type</option>
-                    }
-                </select>
-            }
-            @if (_form.OutputType == ChannelOutputType.ServoMotor)
-            {
-                <label>Maximum servo angle</label>
-                <input type="number" min="0" max="360" @bind="_form.MaxServoAngle" />
-                <label>Servo base angle</label>
-                <input type="number" min="-360" max="360" @bind="_form.ServoBaseAngle" />
-            }
-            @if (_form.OutputType == ChannelOutputType.StepperMotor)
-            {
-                <label>Stepper angle</label>
-                <input type="number" min="0" max="360" @bind="_form.StepperAngle" />
-            }
-        </div>
-        <div class="row" style="margin-top:10px">
-            <button id="f-save" class="primary" @onclick="SaveAsync">Save</button>
-            <button @onclick="() => _form = null">Cancel</button>
-        </div>
-    </div>
-}
-
-<p><a class="btn" href="creations/@_creation.Id">Back to profiles</a></p>
 
 @code {
-    /// <summary>
-    /// Editable copy of an action plus the input it belongs to.
-    /// </summary>
-    private sealed class ActionForm
-    {
-        public ControllerAction? Existing { get; init; }
-        public string ControllerId { get; set; } = "Controller 1";
-        public string Input { get; set; } = "Axis:X";
-        public string DeviceId { get; set; } = string.Empty;
-        public int Channel { get; set; }
-        public ChannelOutputType OutputType { get; set; }
-        public bool Invert { get; set; }
-        public int MaxOutputPercent { get; set; } = 100;
-        public ControllerAxisType AxisType { get; set; }
-        public ControllerButtonType ButtonType { get; set; }
-        public ControllerAxisCharacteristic Characteristic { get; set; }
-        public int DeadZonePercent { get; set; }
-        public int ActiveZonePercent { get; set; } = 100;
-        public int MaxServoAngle { get; set; } = ControllerDefaults.DEFAULT_MAX_SERVO_ANGLE;
-        public int ServoBaseAngle { get; set; } = ControllerDefaults.DEFAULT_SERVO_BASE_ANGLE;
-        public int StepperAngle { get; set; } = ControllerDefaults.DEFAULT_STEPPER_ANGLE;
-        public bool IsAxis => Input.StartsWith("Axis", StringComparison.Ordinal);
-    }
-
-    // The behaviours the web UI offers; sequence and macro behaviours are left out in this version.
-    private static readonly ControllerAxisType[] AxisTypes = [ControllerAxisType.Normal, ControllerAxisType.Train, ControllerAxisType.Accelerator];
-    private static readonly ControllerButtonType[] ButtonTypes =
-    [
-        ControllerButtonType.Normal, ControllerButtonType.SimpleToggle, ControllerButtonType.Alternating,
-        ControllerButtonType.Circular, ControllerButtonType.PingPong, ControllerButtonType.Stop, ControllerButtonType.Accelerator,
-    ];
-
     [Parameter] public int Id { get; set; }
 
     private Creation? _creation;
     private ControllerProfile? _profile;
-    private ActionForm? _form;
-    private ControllerEvent? _formEvent;
-    private string? _error;
-
-    private int ChannelCount => Math.Max(1, DeviceManager.GetDeviceById(_form?.DeviceId)?.NumberOfChannels ?? 4);
 
     /// <inheritdoc />
     protected override void OnParametersSet()
@@ -198,124 +80,91 @@ else
         _profile = _creation?.ControllerProfiles.FirstOrDefault(p => p.Id == Id);
     }
 
-    private bool OutputTypeSupported(ChannelOutputType type)
-        => DeviceManager.GetDeviceById(_form?.DeviceId)?.IsOutputTypeSupported(_form?.Channel ?? 0, type) ?? type == ChannelOutputType.NormalMotor;
+    private string DeviceName(string deviceId) => DeviceManager.GetDeviceById(deviceId)?.Name ?? deviceId + " (missing)";
 
-    private string DeviceName(string deviceId) => DeviceManager.GetDeviceById(deviceId)?.Name ?? deviceId;
-
-    private static string Describe(ControllerAction a) =>
-        $"{(a.AxisType != ControllerAxisType.Normal ? a.AxisType : a.ButtonType)}, max {a.MaxOutputPercent}%{(a.IsInvert ? ", inverted" : "")}, {a.ChannelOutputType}";
+    private static string ChannelText(ControllerAction a) => a.Channel == ControllerAction.NoChannel ? "device macro" : $"channel {a.Channel}";
 
     /// <summary>
-    /// Opens the form for a new action (optionally for an existing input).
+    /// One line that summarises the behaviour of an action.
     /// </summary>
-    private void StartAdd(ControllerEvent? controllerEvent)
+    private static string Describe(ControllerAction a)
     {
-        _formEvent = controllerEvent;
-        _form = new ActionForm
+        var behaviour = a.AxisType != ControllerAxisType.Normal ? a.AxisType.ToString() : a.ButtonType.ToString();
+        var parts = new List<string> { behaviour, a.ChannelOutputType.ToString() };
+        if (a.ChannelOutputType == ChannelOutputType.NormalMotor && a.ButtonType != ControllerButtonType.Macro)
         {
-            ControllerId = controllerEvent?.ControllerId is { Length: > 0 } id ? id : "Controller 1",
-            Input = controllerEvent is null ? "Axis:X" : $"{controllerEvent.EventType}:{controllerEvent.EventCode}",
-            DeviceId = Snapshots.Take(DeviceManager.Devices).FirstOrDefault()?.Id ?? string.Empty,
-        };
-        _error = _form.DeviceId.Length == 0 ? "Add a device first (Devices page)." : null;
-        if (_error is not null)
+            parts.Add($"max {a.MaxOutputPercent}%");
+        }
+
+        if (a.IsInvert)
         {
-            _form = null;
+            parts.Add("inverted");
+        }
+
+        if (a.SequenceName.Length > 0 && (a.ButtonType == ControllerButtonType.Sequence || a.AxisType == ControllerAxisType.Sequence))
+        {
+            parts.Add("sequence " + a.SequenceName);
+        }
+
+        if (a.MacroId.Length > 0 && (a.ButtonType == ControllerButtonType.Macro || a.AxisType == ControllerAxisType.Macro))
+        {
+            parts.Add("macro " + a.MacroId);
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// Waits for a key / button / stick of a connected controller (or the on-screen pad) and adds that input.
+    /// </summary>
+    private async Task ListenAsync()
+    {
+        var result = await Dialogs.ShowGameControllerEventDialogAsync("Add input",
+            "Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button.", "Cancel", default);
+        if (result.IsOk)
+        {
+            await AddEventAsync(string.IsNullOrEmpty(result.ControllerId) ? "Controller 1" : result.ControllerId, result.EventType, result.EventCode);
         }
     }
 
     /// <summary>
-    /// Opens the form for an existing action.
+    /// Lets the user pick an input from the list of everything the web gamepad mapper knows.
     /// </summary>
-    private void StartEdit(ControllerEvent controllerEvent, ControllerAction a)
+    private async Task PickInputAsync()
     {
-        _formEvent = controllerEvent;
-        _form = new ActionForm
+        var labels = BrowserGamepadMapper.AllCodes.Select(c => $"{c.Type} {c.Code}").ToList();
+        var result = await Dialogs.ShowSelectionDialogAsync(labels, "Choose an input", "Cancel", default);
+        if (result.IsOk)
         {
-            Existing = a,
-            ControllerId = controllerEvent.ControllerId,
-            Input = $"{controllerEvent.EventType}:{controllerEvent.EventCode}",
-            DeviceId = a.DeviceId,
-            Channel = a.Channel,
-            OutputType = a.ChannelOutputType,
-            Invert = a.IsInvert,
-            MaxOutputPercent = a.MaxOutputPercent,
-            AxisType = a.AxisType,
-            ButtonType = a.ButtonType,
-            Characteristic = a.AxisCharacteristic,
-            DeadZonePercent = a.AxisDeadZonePercent,
-            ActiveZonePercent = a.AxisActiveZonePercent,
-            MaxServoAngle = a.MaxServoAngle,
-            ServoBaseAngle = a.ServoBaseAngle,
-            StepperAngle = a.StepperAngle,
-        };
-    }
-
-    /// <summary>
-    /// Keeps channel and output type inside what the chosen device supports.
-    /// </summary>
-    private void OnDeviceChanged()
-    {
-        if (_form is null)
-        {
-            return;
-        }
-
-        _form.Channel = Math.Min(_form.Channel, ChannelCount - 1);
-        if (!OutputTypeSupported(_form.OutputType))
-        {
-            _form.OutputType = ChannelOutputType.NormalMotor;
+            var code = BrowserGamepadMapper.AllCodes[labels.IndexOf(result.SelectedItem)];
+            await AddEventAsync("Controller 1", code.Type, code.Code);
         }
     }
 
-    /// <summary>
-    /// Validates and stores the form.
-    /// </summary>
-    private async Task SaveAsync()
+    private async Task AddEventAsync(string controllerId, InputDeviceEventType type, string code)
     {
-        if (_form is null || _profile is null)
+        if (_profile is null)
         {
             return;
         }
 
-        var device = DeviceManager.GetDeviceById(_form.DeviceId);
-        if (device is null)
-        {
-            _error = "Choose a device.";
-            return;
-        }
-
-        if (_form.MaxOutputPercent is < 1 or > 100 || _form.ActiveZonePercent is < 1 or > 100 || _form.DeadZonePercent is < 0 or > 99)
-        {
-            _error = "Percent values are out of range.";
-            return;
-        }
-
-        var f = _form;
-        var axisType = f.IsAxis ? f.AxisType : ControllerAxisType.Normal;
-        var buttonType = f.IsAxis ? ControllerButtonType.Normal : f.ButtonType;
-        if (f.Existing is { } existing)
-        {
-            await CreationManager.UpdateControllerActionAsync(existing, f.DeviceId, f.Channel, f.Invert, buttonType, axisType, f.Characteristic,
-                f.MaxOutputPercent, f.ActiveZonePercent, f.DeadZonePercent, f.OutputType, f.MaxServoAngle, f.ServoBaseAngle, f.StepperAngle,
-                existing.SequenceName, existing.MacroId, existing.MacroChoice);
-        }
-        else
-        {
-            var parts = f.Input.Split(':');
-            var eventType = Enum.Parse<InputDeviceEventType>(parts[0]);
-            var controllerEvent = await CreationManager.AddOrGetControllerEventAsync(_profile, f.ControllerId.Trim(), eventType, parts[1]);
-            await CreationManager.AddOrUpdateControllerActionAsync(controllerEvent, f.DeviceId, f.Channel, f.Invert, buttonType, axisType, f.Characteristic,
-                f.MaxOutputPercent, f.ActiveZonePercent, f.DeadZonePercent, f.OutputType, f.MaxServoAngle, f.ServoBaseAngle, f.StepperAngle,
-                string.Empty, string.Empty, default);
-        }
-
-        _error = null;
-        _form = null;
+        var controllerEvent = await CreationManager.AddOrGetControllerEventAsync(_profile, controllerId, type, code);
+        Nav.NavigateTo($"events/{controllerEvent.Id}/actions/new");
     }
 
-    private async Task DeleteActionAsync(ControllerAction action) => await CreationManager.DeleteControllerActionAsync(action);
+    private async Task DeleteEventAsync(ControllerEvent controllerEvent)
+    {
+        if (await Dialogs.ShowQuestionDialogAsync("Remove input", $"Remove {controllerEvent.EventCode} with all its actions?", "Remove", "Cancel", default))
+        {
+            await CreationManager.DeleteControllerEventAsync(controllerEvent);
+        }
+    }
 
-    private async Task DeleteEventAsync(ControllerEvent controllerEvent) => await CreationManager.DeleteControllerEventAsync(controllerEvent);
+    private async Task DeleteActionAsync(ControllerAction action)
+    {
+        if (await Dialogs.ShowQuestionDialogAsync("Delete action", "Delete this action?", "Delete", "Cancel", default))
+        {
+            await CreationManager.DeleteControllerActionAsync(action);
+        }
+    }
 }

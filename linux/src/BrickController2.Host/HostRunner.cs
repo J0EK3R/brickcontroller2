@@ -171,7 +171,9 @@ public static class HostRunner
         builder.Host.ConfigureContainer<ContainerBuilder>(cb =>
             HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer), new ExtensionsModule(extensions, extensionContext, clipboard)]));
 
-        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents()
+            // imports and pasted exports are bigger than the 32 KB default of a circuit message
+            .AddHubOptions(options => options.MaximumReceiveMessageSize = 4 * 1024 * 1024);
         builder.Services.AddScoped<CircuitPresenceHandler>();
         builder.Services.AddScoped<ToastService>();
         builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
