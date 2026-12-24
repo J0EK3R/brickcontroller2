@@ -37,7 +37,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
 
     /// <inheritdoc />
     public string Description =>
-        "Diagnostics of the Android advertising shaper. Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
+        "Diagnostics of the advertising shaper (Android, Linux). Without arguments: streams, running sets, set limit (null = unknown), mode, overload, pinned streams, "
         + "tuning values, counters since app start or resetCounters, and per stream the set, hand-over count, longest/average delay between a changed value and the set operation, longest time without a set, timings (longest synchronous slot calls by kind, longest scheduling round, timer lateness, heartbeat lateness, GC, per set the last start/update/stop callback with time and status, last issued update, updates issued, callbacks received and missing; reset by resetCounters). "
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
         + "dwellMs, repeatBudgetMs, minUpdateIntervalMs (spacing the handlers keep between two updates of a stream, default 20 ms, reported in settings), resetCounters. "
