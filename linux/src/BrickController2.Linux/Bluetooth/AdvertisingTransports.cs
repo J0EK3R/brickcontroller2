@@ -2,6 +2,8 @@
 // plus the selection logic of the "auto" setting.
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -68,7 +70,7 @@ public interface IMgmtChannel : IDisposable
 /// Transport that talks to the kernel management API: the data of an instance is replaced by one command without a
 /// D-Bus round trip. Needs CAP_NET_ADMIN. Instance numbers are taken from the top of the controller's range.
 /// </summary>
-public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
+public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisingInstanceCleaner
 {
     private readonly IMgmtChannel _channel;
     private readonly ushort _controller;
@@ -106,6 +108,23 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
         }
 
         return new MgmtAdvertisingTransport(channel, controller, features);
+    }
+
+    /// <inheritdoc />
+    public bool RemoveIfPresent(int instance)
+    {
+        lock (_lock)
+        {
+            _configured.TryRemove(instance, out _);
+            var reply = _channel.Execute(MgmtProtocol.RemoveAdvertising(_controller, (byte)instance), MgmtProtocol.OpRemoveAdvertising);
+            if (reply.Status == StatusInvalidParameters)
+            {
+                return false;
+            }
+
+            Check(reply);
+            return true;
+        }
     }
 
     /// <summary>
@@ -159,23 +178,32 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
     {
         lock (_lock)
         {
-            if (_features.SupportsIntervals)
+            try
             {
-                // parameters once per instance, then only the data: replaces the data of the running instance
-                if (!_configured.ContainsKey(instance))
+                if (_features.SupportsIntervals)
                 {
-                    var units = MgmtProtocol.IntervalUnits(BlueZAdvertisingTransport.IntervalMilliseconds(interval));
-                    Check(_channel.Execute(
-                        MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, MgmtProtocol.FlagParamIntervals, units, units, 127),
-                        MgmtProtocol.OpAddExtAdvParams));
-                    _configured[instance] = true;
-                }
+                    // parameters once per instance, then only the data: replaces the data of the running instance
+                    if (!_configured.ContainsKey(instance))
+                    {
+                        var units = MgmtProtocol.IntervalUnits(BlueZAdvertisingTransport.IntervalMilliseconds(interval));
+                        Check(_channel.Execute(
+                            MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, MgmtProtocol.FlagParamIntervals, units, units, 127),
+                            MgmtProtocol.OpAddExtAdvParams));
+                        _configured[instance] = true;
+                    }
 
-                Check(_channel.Execute(MgmtProtocol.AddExtendedAdvertisingData(_controller, (byte)instance, adData), MgmtProtocol.OpAddExtAdvData));
+                    Check(_channel.Execute(MgmtProtocol.AddExtendedAdvertisingData(_controller, (byte)instance, adData), MgmtProtocol.OpAddExtAdvData));
+                }
+                else
+                {
+                    Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, 0, adData), MgmtProtocol.OpAddAdvertising));
+                }
             }
-            else
+            catch
             {
-                Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, 0, adData), MgmtProtocol.OpAddAdvertising));
+                // the kernel may have lost the instance (adapter reset): the next attempt must send the parameters again
+                _configured.TryRemove(instance, out _);
+                throw;
             }
         }
     }

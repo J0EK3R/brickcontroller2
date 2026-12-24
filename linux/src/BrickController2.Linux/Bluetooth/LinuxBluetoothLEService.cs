@@ -1,6 +1,8 @@
 // LinuxBluetoothLEService: IBluetoothLEService on top of BlueZ (scan, known devices) and an advertising transport.
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.Linux.BlueZ;
@@ -115,6 +117,105 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         // the transport is resolved lazily and synchronously here: the core calls this from synchronous code
         var transport = GetTransportAsync().GetAwaiter().GetResult();
         return transport is null ? null : new LinuxAdvertiserDevice(transport, _instances, _logger);
+    }
+
+    /// <summary>
+    /// Removes advertising instances an earlier run of this host left in the kernel (they keep transmitting their last
+    /// telegram for ever, for example the last motor command). Runs at service start.
+    /// </summary>
+    /// <remarks>
+    /// The kernel does not list such an instance (only numbers up to the count of active instances are visible), so the
+    /// numbers are tried one by one: every number from the top of the range down to the one above bluetoothd's own.
+    /// bluetoothd takes the lowest free numbers and reports their count (<c>ActiveInstances</c>), this host takes numbers
+    /// from the top. A number without an instance answers "invalid parameters" and is skipped. When the count of bluetoothd
+    /// cannot be read only the top numbers this host may use are cleared (a motor that keeps running is worse than a lost
+    /// foreign advertisement) and a warning is logged.
+    /// </remarks>
+    /// <returns>The numbers that really held an instance and were removed.</returns>
+    public async Task<IReadOnlyList<int>> RemoveOrphanedInstancesAsync()
+    {
+        var transport = await GetTransportAsync().ConfigureAwait(false);
+        if (transport is not IAdvertisingInstanceCleaner cleaner)
+        {
+            return []; // BlueZ advertisements end with the D-Bus connection: nothing can be orphaned
+        }
+
+        try
+        {
+            var bluezCount = await _client.GetActiveAdvertisingInstancesAsync().ConfigureAwait(false);
+            var lowest = bluezCount is { } own
+                ? own + 1
+                : Math.Max(1, transport.MaxInstances - MinClearedWithoutCount + 1);
+            if (bluezCount is null)
+            {
+                _logger.LogWarning("The number of bluetoothd's own advertising instances cannot be read: only clearing {Lowest}..{Highest}", lowest, transport.MaxInstances);
+            }
+
+            var removed = new List<int>();
+            for (var number = transport.MaxInstances; number >= lowest; number--)
+            {
+                if (cleaner.RemoveIfPresent(number))
+                {
+                    removed.Add(number);
+                }
+            }
+
+            if (removed.Count > 0)
+            {
+                _logger.LogWarning("Removed advertising instance(s) {Instances} that were still active", string.Join(",", removed));
+            }
+
+            return removed;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or BlueZException)
+        {
+            _logger.LogWarning(ex, "Clearing the advertising instances failed");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// How many numbers from the top are cleared when the number of bluetoothd's own instances is unknown.
+    /// </summary>
+    private const int MinClearedWithoutCount = 3;
+
+    /// <summary>
+    /// Orderly end of the advertising: removes every instance this process still holds and then whatever
+    /// else of this host is left in the kernel, so no telegram stays on air after the process is gone.
+    /// </summary>
+    public async Task ShutdownAdvertisingAsync()
+    {
+        if (await GetTransportAsync().ConfigureAwait(false) is null)
+        {
+            return;
+        }
+
+        await RemoveAsync(_instances.InUse(), "of this process").ConfigureAwait(false);
+        foreach (var number in _instances.InUse())
+        {
+            _instances.Release(number);
+        }
+
+        await RemoveOrphanedInstancesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Removes instances one by one; a failure of one does not stop the others.
+    /// </summary>
+    private async Task RemoveAsync(IReadOnlyList<int> numbers, string what)
+    {
+        foreach (var number in numbers)
+        {
+            try
+            {
+                await _transport!.RemoveAsync(number).ConfigureAwait(false);
+                _logger.LogInformation("Removed advertising instance {Instance} ({What})", number, what);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Removing advertising instance {Instance} failed", number);
+            }
+        }
     }
 
     /// <summary>

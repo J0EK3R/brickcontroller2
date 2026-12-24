@@ -27,6 +27,12 @@ public interface IBlueZClient : IAsyncDisposable
     Task<bool> HasAdvertisingManagerAsync();
 
     /// <summary>
+    /// Number of advertisements bluetoothd itself holds (<c>ActiveInstances</c> of LEAdvertisingManager1); null when it
+    /// cannot be read. Used to tell the instances of bluetoothd from orphans of an earlier run of this host.
+    /// </summary>
+    Task<int?> GetActiveAdvertisingInstancesAsync();
+
+    /// <summary>
     /// Starts LE discovery with duplicate data reporting.
     /// </summary>
     Task StartDiscoveryAsync();
