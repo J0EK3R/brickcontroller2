@@ -12,29 +12,45 @@ namespace BrickController2.Host;
 /// </summary>
 public sealed class HostSettings
 {
-    /// <summary>Default URL: all interfaces, port 8790.</summary>
+    /// <summary>
+    /// Default URL: all interfaces, port 8790.
+    /// </summary>
     public const string DefaultUrl = "http://0.0.0.0:8790";
 
-    /// <summary>Web section.</summary>
+    /// <summary>
+    /// Web section.
+    /// </summary>
     public WebSection Web { get; set; } = new();
 
-    /// <summary>Bluetooth section.</summary>
+    /// <summary>
+    /// Bluetooth section.
+    /// </summary>
     public BluetoothSection Bluetooth { get; set; } = new();
 
-    /// <summary>Web options.</summary>
+    /// <summary>
+    /// Web options.
+    /// </summary>
     public sealed class WebSection
     {
-        /// <summary>Listen URL(s), separated by semicolons.</summary>
+        /// <summary>
+        /// Listen URL(s), separated by semicolons.
+        /// </summary>
         public string Url { get; set; } = DefaultUrl;
     }
 
-    /// <summary>Bluetooth options.</summary>
+    /// <summary>
+    /// Bluetooth options.
+    /// </summary>
     public sealed class BluetoothSection
     {
-        /// <summary>Adapter name, for example hci0.</summary>
+        /// <summary>
+        /// Adapter name, for example hci0.
+        /// </summary>
         public string Adapter { get; set; } = "hci0";
 
-        /// <summary>Advertising backend: auto, bluez or mgmt.</summary>
+        /// <summary>
+        /// Advertising backend: auto, bluez or mgmt.
+        /// </summary>
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public AdvertiserKind Advertiser { get; set; } = AdvertiserKind.Auto;
     }

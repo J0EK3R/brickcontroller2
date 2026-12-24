@@ -35,10 +35,14 @@ public sealed class LinuxBluetoothLEDevice : IBluetoothLEDevice
         _devicePath = devicePath;
     }
 
-    /// <summary>Time allowed for BlueZ to resolve the GATT database after connecting.</summary>
+    /// <summary>
+    /// Time allowed for BlueZ to resolve the GATT database after connecting.
+    /// </summary>
     public TimeSpan ServicesResolveTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    /// <summary>Delay between two retries after an "InProgress" error.</summary>
+    /// <summary>
+    /// Delay between two retries after an "InProgress" error.
+    /// </summary>
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(40);
 
     /// <inheritdoc />

@@ -11,19 +11,29 @@ namespace BrickController2.Linux.BlueZ;
 /// </summary>
 public interface IBlueZClient : IAsyncDisposable
 {
-    /// <summary>True when the configured adapter exists.</summary>
+    /// <summary>
+    /// True when the configured adapter exists.
+    /// </summary>
     Task<bool> AdapterExistsAsync();
 
-    /// <summary>True when the adapter is powered on.</summary>
+    /// <summary>
+    /// True when the adapter is powered on.
+    /// </summary>
     Task<bool> IsPoweredAsync();
 
-    /// <summary>True when the adapter offers LEAdvertisingManager1.</summary>
+    /// <summary>
+    /// True when the adapter offers LEAdvertisingManager1.
+    /// </summary>
     Task<bool> HasAdvertisingManagerAsync();
 
-    /// <summary>Starts LE discovery with duplicate data reporting.</summary>
+    /// <summary>
+    /// Starts LE discovery with duplicate data reporting.
+    /// </summary>
     Task StartDiscoveryAsync();
 
-    /// <summary>Stops discovery (no error when it is not running).</summary>
+    /// <summary>
+    /// Stops discovery (no error when it is not running).
+    /// </summary>
     Task StopDiscoveryAsync();
 
     /// <summary>
@@ -33,38 +43,60 @@ public interface IBlueZClient : IAsyncDisposable
     /// <returns>Dispose to unsubscribe.</returns>
     IDisposable SubscribeDeviceUpdates(Action<BlueZDeviceInfo> callback);
 
-    /// <summary>The device with the given address if BlueZ knows it (cache), else null.</summary>
+    /// <summary>
+    /// The device with the given address if BlueZ knows it (cache), else null.
+    /// </summary>
     Task<BlueZDeviceInfo?> FindDeviceAsync(string address);
 
-    /// <summary>Connects the device.</summary>
+    /// <summary>
+    /// Connects the device.
+    /// </summary>
     Task ConnectAsync(string devicePath, CancellationToken token);
 
-    /// <summary>Disconnects the device.</summary>
+    /// <summary>
+    /// Disconnects the device.
+    /// </summary>
     Task DisconnectAsync(string devicePath);
 
-    /// <summary>Waits until BlueZ resolved the GATT database of the connected device.</summary>
+    /// <summary>
+    /// Waits until BlueZ resolved the GATT database of the connected device.
+    /// </summary>
     /// <returns>False on timeout or when the device disconnected meanwhile.</returns>
     Task<bool> WaitServicesResolvedAsync(string devicePath, TimeSpan timeout, CancellationToken token);
 
-    /// <summary>The GATT services of a connected device.</summary>
+    /// <summary>
+    /// The GATT services of a connected device.
+    /// </summary>
     Task<IReadOnlyList<BlueZServiceInfo>> GetServicesAsync(string devicePath);
 
-    /// <summary>Reports connection state changes of a device.</summary>
+    /// <summary>
+    /// Reports connection state changes of a device.
+    /// </summary>
     IDisposable SubscribeConnection(string devicePath, Action<bool> connectedChanged);
 
-    /// <summary>Reports value changes (notifications) of a characteristic.</summary>
+    /// <summary>
+    /// Reports value changes (notifications) of a characteristic.
+    /// </summary>
     IDisposable SubscribeCharacteristic(string characteristicPath, Action<byte[]> valueChanged);
 
-    /// <summary>Reads a characteristic.</summary>
+    /// <summary>
+    /// Reads a characteristic.
+    /// </summary>
     Task<byte[]> ReadValueAsync(string characteristicPath, CancellationToken token);
 
-    /// <summary>Writes a characteristic, with or without response.</summary>
+    /// <summary>
+    /// Writes a characteristic, with or without response.
+    /// </summary>
     Task WriteValueAsync(string characteristicPath, byte[] data, bool withResponse, CancellationToken token);
 
-    /// <summary>Enables notifications of a characteristic.</summary>
+    /// <summary>
+    /// Enables notifications of a characteristic.
+    /// </summary>
     Task StartNotifyAsync(string characteristicPath);
 
-    /// <summary>Disables notifications of a characteristic.</summary>
+    /// <summary>
+    /// Disables notifications of a characteristic.
+    /// </summary>
     Task StopNotifyAsync(string characteristicPath);
 
     /// <summary>
@@ -76,6 +108,8 @@ public interface IBlueZClient : IAsyncDisposable
     /// <param name="intervalMs">Requested advertising interval in milliseconds.</param>
     Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs);
 
-    /// <summary>Unregisters and removes an advertisement.</summary>
+    /// <summary>
+    /// Unregisters and removes an advertisement.
+    /// </summary>
     Task UnregisterAdvertisementAsync(int advertisementId);
 }
