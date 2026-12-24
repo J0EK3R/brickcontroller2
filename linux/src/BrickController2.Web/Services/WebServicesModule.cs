@@ -14,14 +14,17 @@ public sealed class WebServicesModule : Module
 {
     private readonly HostInfo _hostInfo;
     private readonly LogBuffer _logBuffer;
+    private readonly IWebAccess _access;
 
     /// <summary>
     /// Creates the module.
     /// </summary>
     /// <param name="hostInfo">Facts about the host.</param>
     /// <param name="logBuffer">Log buffer shared with the logger provider.</param>
-    public WebServicesModule(HostInfo hostInfo, LogBuffer logBuffer)
+    /// <param name="access">Login state of the web UI.</param>
+    public WebServicesModule(HostInfo hostInfo, LogBuffer logBuffer, IWebAccess access)
     {
+        _access = access;
         _hostInfo = hostInfo;
         _logBuffer = logBuffer;
     }
@@ -30,6 +33,7 @@ public sealed class WebServicesModule : Module
     protected override void Load(ContainerBuilder builder)
     {
         builder.RegisterInstance(_hostInfo);
+        builder.RegisterInstance(_access);
         builder.RegisterInstance(_logBuffer);
         builder.RegisterInstance(new PlayOptions());
         builder.Register(_ => new CircuitRegistry()).AsSelf().As<ICircuitRegistry>().SingleInstance();

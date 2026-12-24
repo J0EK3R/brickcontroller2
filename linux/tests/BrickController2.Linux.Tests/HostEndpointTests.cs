@@ -24,15 +24,15 @@ public sealed class RunningHost : IAsyncDisposable
     private readonly TempDir _dir = new();
     private readonly string? _oldXdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
 
-    private RunningHost(int port)
+    private RunningHost(int port, bool requireToken)
     {
         Port = port;
         Client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{port}"),
         };
-        _run = HostRunner.RunAsync(["--simulate", "--data-dir", _dir.Path, "--url", $"http://127.0.0.1:{port}"],
-            TextWriter.Null, TextWriter.Null, _stop.Token);
+        string[] args = ["--simulate", "--data-dir", _dir.Path, "--url", $"http://127.0.0.1:{port}"];
+        _run = HostRunner.RunAsync(requireToken ? [.. args, "--require-token"] : args, TextWriter.Null, TextWriter.Null, _stop.Token);
     }
 
     /// <summary>
@@ -53,14 +53,15 @@ public sealed class RunningHost : IAsyncDisposable
     /// <summary>
     /// Starts a host and waits until /healthz answers.
     /// </summary>
-    public static async Task<RunningHost> StartAsync()
+    /// <param name="requireToken">True (default) starts with the login on, false with the default (off).</param>
+    public static async Task<RunningHost> StartAsync(bool requireToken = true)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
 
-        var host = new RunningHost(port);
+        var host = new RunningHost(port, requireToken);
         var up = await Wait.UntilAsync(() => host._run.IsCompleted || host.IsHealthy(), 20000);
         if (host._run.IsCompleted)
         {
@@ -246,10 +247,94 @@ public class HostEndpointTests
         regenerated.ToString().Trim().Should().NotBe(token);
     }
 
-    private static Task<HttpResponseMessage> Post(RunningHost host, string path, string cookie, bool withOrigin)
+    [Fact]
+    public async Task DefaultHostNeedsNoLoginButStillChecksTheOrigin()
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent([]) };
-        request.Headers.Add("Cookie", cookie);
+        await using var host = await RunningHost.StartAsync(requireToken: false);
+
+        var page = await host.GetAsync("/devices");
+        page.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await host.GetAsync("/_framework/blazor.web.js")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await host.GetAsync("/login")).StatusCode.Should().Be(HttpStatusCode.Redirect);
+
+        // a foreign Origin is still refused on the circuit and on the state changing posts
+        var foreign = new HttpRequestMessage(HttpMethod.Get, "/_blazor/negotiate");
+        foreign.Headers.Add("Origin", "http://evil.example");
+        (await host.Client.SendAsync(foreign)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await Post(host, "/settings/access", null, withOrigin: false, "required=true")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await host.GetAsync("/devices")).StatusCode.Should().Be(HttpStatusCode.OK, "the refused post changed nothing");
+    }
+
+    [Fact]
+    public async Task SwitchingOnKeepsTheCurrentBrowserLoggedInAndPersists()
+    {
+        await using var host = await RunningHost.StartAsync(requireToken: false);
+
+        var on = await Post(host, "/settings/access", null, withOrigin: true, "required=true");
+
+        on.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        var cookie = on.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        (await host.GetAsync("/devices", cookie)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await host.GetAsync("/devices")).StatusCode.Should().Be(HttpStatusCode.Redirect, "a fresh browser must log in now");
+        File.ReadAllText(Path.Combine(host.DataDir, "settings.json")).Should().Contain("\"RequireToken\": true");
+
+        var off = await Post(host, "/settings/access", cookie, withOrigin: true, "required=false");
+
+        off.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        (await host.GetAsync("/devices")).StatusCode.Should().Be(HttpStatusCode.OK);
+        File.ReadAllText(Path.Combine(host.DataDir, "settings.json")).Should().Contain("\"RequireToken\": false");
+    }
+
+    [Fact]
+    public async Task SwitchingOffNeedsASessionWhileTheLoginIsRequired()
+    {
+        await using var host = await RunningHost.StartAsync();
+
+        var anonymous = await Post(host, "/settings/access", null, withOrigin: true, "required=false");
+
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await host.GetAsync("/devices")).StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
+
+    [Fact]
+    public async Task SettingsFileRequireTokenStartsTheHostWithTheLogin()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(Path.Combine(dir.Path, "settings.json"), """{ "web": { "requireToken": true } }""");
+        var port = FreePort();
+        using var stop = new CancellationTokenSource();
+        var run = HostRunner.RunAsync(["--simulate", "--data-dir", dir.Path, "--url", $"http://127.0.0.1:{port}"], TextWriter.Null, TextWriter.Null, stop.Token);
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+
+        HttpStatusCode? status = null;
+        await Wait.UntilAsync(() =>
+        {
+            try { status = client.GetAsync("/devices").GetAwaiter().GetResult().StatusCode; return true; }
+            catch (HttpRequestException) { return run.IsCompleted; }
+        }, 20000);
+        await stop.CancelAsync();
+        await run;
+
+        status.Should().Be(HttpStatusCode.Redirect);
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static Task<HttpResponseMessage> Post(RunningHost host, string path, string? cookie, bool withOrigin, string body = "")
+    {
+        var content = new StringContent(body, System.Text.Encoding.UTF8, "application/x-www-form-urlencoded");
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
+        if (cookie is not null)
+        {
+            request.Headers.Add("Cookie", cookie);
+        }
         if (withOrigin)
         {
             request.Headers.Add("Origin", $"http://127.0.0.1:{host.Port}");

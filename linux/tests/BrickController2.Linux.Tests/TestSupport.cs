@@ -54,6 +54,18 @@ public sealed class TempDir : IDisposable
 }
 
 /// <summary>
+/// Login state for service level tests: no login.
+/// </summary>
+public sealed class StubAccess : IWebAccess
+{
+    public bool Required => false;
+
+    public string Token => "test-token";
+
+    public bool TokenFromEnvironment => false;
+}
+
+/// <summary>
 /// A fully composed host (real core, simulated Bluetooth, web services) with fast timings, for service level tests.
 /// </summary>
 public sealed class Harness : IDisposable
@@ -65,8 +77,8 @@ public sealed class Harness : IDisposable
     {
         Environment.SetEnvironmentVariable("XDG_DATA_HOME", _dir.Path);
         var options = new LinuxHostOptions { DataDirectory = _dir.Path, Simulate = true };
-        var info = new HostInfo("test", DateTimeOffset.UtcNow, _dir.Path, true, "hci0", "auto", "http://test", true);
-        Container = HostComposition.Build(options, null, [new WebServicesModule(info, new LogBuffer())], b =>
+        var info = new HostInfo("test", DateTimeOffset.UtcNow, _dir.Path, true, "hci0", "auto", "http://test");
+        Container = HostComposition.Build(options, null, [new WebServicesModule(info, new LogBuffer(), new StubAccess())], b =>
         {
             // fast watchdog and a short circuit grace so the dead-man tests run in a blink
             b.RegisterInstance(new PlayOptions { WatchdogInterval = TimeSpan.FromMilliseconds(30), ConnectTimeout = TimeSpan.FromSeconds(10) });
