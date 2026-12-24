@@ -1,0 +1,150 @@
+@page "/"
+@page "/devices"
+@inherits PollingComponentBase
+@inject IDeviceManager DeviceManager
+@inject ScanService Scan
+@inject HostInfo Info
+
+<h1>Devices</h1>
+
+@if (!_bluetoothOn)
+{
+    <div class="msg err" id="bt-off">Bluetooth is off or no adapter was found.</div>
+}
+@if (!string.IsNullOrEmpty(Scan.LastMessage))
+{
+    <div class="msg err">@Scan.LastMessage</div>
+}
+
+<div class="row" style="margin-bottom:12px">
+    @if (Scan.IsScanning)
+    {
+        <button id="scan-stop" @onclick="Scan.Stop">Stop scan</button>
+        <span class="muted">Scanning ... new devices appear below.</span>
+    }
+    else
+    {
+        <button id="scan-start" class="primary" @onclick="StartScanAsync">Scan for devices</button>
+        @if (Scan.LastFoundCount > 0)
+        {
+            <span class="muted">The last scan added @Scan.LastFoundCount device(s).</span>
+        }
+    }
+</div>
+
+@if (_devices.Count == 0)
+{
+    <p class="muted">No devices yet. Switch the device on (pairing / advertising mode) and press "Scan for devices".</p>
+}
+
+@foreach (var device in _devices)
+{
+    <div class="card device" data-address="@device.Address">
+        <div class="row">
+            @if (_renaming == device.Id)
+            {
+                <input id="rename-input" @bind="_newName" @onkeydown="@(e => OnRenameKey(e, device))" />
+                <button class="primary" id="rename-save" @onclick="() => RenameAsync(device)">Save</button>
+                <button @onclick="() => _renaming = null">Cancel</button>
+            }
+            else
+            {
+                <strong class="grow">@device.Name</strong>
+                <span class="badge @StateClass(device)">@device.DeviceState</span>
+            }
+        </div>
+        <div class="muted">@TypeName(device) &middot; @device.Address @(device.FirmwareVersion != "-" ? "· firmware " + device.FirmwareVersion : "") @(device.BatteryVoltage != "-" ? "· battery " + device.BatteryVoltage + device.BatteryVoltageSign : "")</div>
+        <div class="row" style="margin-top:8px">
+            <a class="btn" href="devices/@Uri.EscapeDataString(device.Id)">Open</a>
+            <button @onclick="() => StartRename(device)">Rename</button>
+            <button class="danger" @onclick="() => DeleteAsync(device)">Delete</button>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<Device> _devices = [];
+    private bool _bluetoothOn = true;
+    private string? _renaming;
+    private string _newName = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        // the device list is loaded once by the host at start; reading it here is enough
+        _devices = Snapshots.Take(DeviceManager.Devices);
+        _bluetoothOn = await DeviceManager.IsBluetoothOnAsync();
+    }
+
+    /// <inheritdoc />
+    protected override void OnPoll() => _devices = Snapshots.Take(DeviceManager.Devices);
+
+    /// <summary>
+    /// Starts a scan.
+    /// </summary>
+    private async Task StartScanAsync()
+    {
+        _bluetoothOn = await DeviceManager.IsBluetoothOnAsync();
+        await Scan.StartAsync();
+    }
+
+    /// <summary>
+    /// Shows the rename editor for a device.
+    /// </summary>
+    private void StartRename(Device device)
+    {
+        _renaming = device.Id;
+        _newName = device.Name;
+    }
+
+    /// <summary>
+    /// Saves the new name.
+    /// </summary>
+    private async Task RenameAsync(Device device)
+    {
+        if (!string.IsNullOrWhiteSpace(_newName))
+        {
+            await device.RenameDeviceAsync(_newName.Trim());
+        }
+
+        _renaming = null;
+    }
+
+    /// <summary>
+    /// Enter saves, Escape cancels.
+    /// </summary>
+    private async Task OnRenameKey(KeyboardEventArgs e, Device device)
+    {
+        if (e.Key == "Enter")
+        {
+            await RenameAsync(device);
+        }
+        else if (e.Key == "Escape")
+        {
+            _renaming = null;
+        }
+    }
+
+    /// <summary>
+    /// Deletes a device (a connected device is disconnected first).
+    /// </summary>
+    private async Task DeleteAsync(Device device)
+    {
+        if (device.DeviceState != DeviceState.Disconnected)
+        {
+            await device.DisconnectAsync();
+        }
+
+        await DeviceManager.DeleteDeviceAsync(device);
+        _devices = Snapshots.Take(DeviceManager.Devices);
+    }
+
+    private static string StateClass(Device device) => device.DeviceState switch
+    {
+        DeviceState.Connected => "ok",
+        DeviceState.Disconnected => "",
+        _ => "warn",
+    };
+
+    private static string TypeName(Device device) => device.DeviceType.ToString().Replace('_', ' ');
+}
