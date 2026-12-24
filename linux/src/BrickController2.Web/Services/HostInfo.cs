@@ -13,6 +13,7 @@ namespace BrickController2.Web.Services;
 /// <param name="Adapter">Configured Bluetooth adapter name.</param>
 /// <param name="Advertiser">Configured advertising backend.</param>
 /// <param name="Url">URL(s) the host listens on.</param>
+/// <param name="Shaper">Advertising shaper mode for the status page ("off" or "on, N hardware set(s)").</param>
 public sealed record HostInfo(
     string Version,
     DateTimeOffset StartedAt,
@@ -20,4 +21,5 @@ public sealed record HostInfo(
     bool Simulate,
     string Adapter,
     string Advertiser,
-    string Url);
+    string Url,
+    string Shaper = "off");

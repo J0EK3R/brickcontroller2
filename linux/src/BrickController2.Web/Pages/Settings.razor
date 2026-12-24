@@ -64,10 +64,11 @@
             <dt>Listen URL</dt><dd>@Info.Url</dd>
             <dt>Bluetooth adapter</dt><dd>@Info.Adapter</dd>
             <dt>Advertising backend</dt><dd>@Info.Advertiser</dd>
+            <dt>Advertising shaper</dt><dd>@Info.Shaper</dd>
             <dt>Simulation</dt><dd>@(Info.Simulate ? "yes" : "no")</dd>
         </dl>
         <p class="hint" style="margin-top:8px">These values come from the command line and <code>settings.json</code> in the data folder
-            (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt).
+            (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt, <code>Bluetooth:AdvertisingShaper</code> = true | false, <code>Bluetooth:AdvertisingSets</code> = 1..32).
             Edit the file and restart the service to change them.</p>
     </div>
     </div>;

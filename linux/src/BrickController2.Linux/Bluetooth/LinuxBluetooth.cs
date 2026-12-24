@@ -34,8 +34,13 @@ public static class LinuxBluetooth
                     () => OpenManagementTransport(options.Adapter),
                     async () => await client.HasAdvertisingManagerAsync() ? new BlueZAdvertisingTransport(client) : null,
                     logger),
-                logger);
-        }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: the lifecycle service needs the real service
+                logger,
+                options.AdvertisingShaper,
+                options.AdvertisingSets);
+        }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: lifecycle service and diagnostics need the real service
+
+        // the shaper diagnostics (MCP tool advertising_shaper) come from the undecorated service
+        builder.Register(c => c.Resolve<LinuxBluetoothLEService>().AdvertisingShaperDiagnostics).As<IAdvertisingShaperDiagnostics>().SingleInstance();
     }
 
     /// <summary>

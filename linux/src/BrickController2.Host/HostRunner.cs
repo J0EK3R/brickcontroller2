@@ -1,6 +1,7 @@
 // HostRunner: wires command line, data folder, settings, auth, Blazor and the BrickController2 core into one web host.
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -134,6 +135,23 @@ public static class HostRunner
     }
 
     /// <summary>
+    /// The shaper switch: BC2_ADVERTISING_SHAPER=on|off overrides settings.json (so a systemd drop-in can switch it).
+    /// </summary>
+    private static bool ShaperFromEnvironment(bool fromFile)
+        => Environment.GetEnvironmentVariable("BC2_ADVERTISING_SHAPER")?.Trim().ToLowerInvariant() switch
+        {
+            "on" or "true" or "1" => true,
+            "off" or "false" or "0" => false,
+            _ => fromFile,
+        };
+
+    /// <summary>
+    /// The number of hardware sets: BC2_ADVERTISING_SETS overrides settings.json.
+    /// </summary>
+    private static int SetsFromEnvironment(int fromFile)
+        => int.TryParse(Environment.GetEnvironmentVariable("BC2_ADVERTISING_SETS"), NumberStyles.None, CultureInfo.InvariantCulture, out var sets) ? sets : fromFile;
+
+    /// <summary>
     /// Smallest number of thread-pool threads the pool creates at once. The default is the number of cores (four on a
     /// Raspberry Pi); beyond it the pool adds a thread only every 0.5 to 1 s, so a few blocked threads (socket calls,
     /// locks, synchronous logging) would delay every timer of the process by that much. Only raises, never lowers; idle
@@ -168,9 +186,12 @@ public static class HostRunner
             Simulate = cli.Simulate,
             Adapter = settings.Bluetooth.Adapter,
             Advertiser = settings.Bluetooth.Advertiser,
+            AdvertisingShaper = ShaperFromEnvironment(settings.Bluetooth.AdvertisingShaper),
+            AdvertisingSets = LinuxBluetoothLEService.ClampSets(SetsFromEnvironment(settings.Bluetooth.AdvertisingSets)),
         };
         var info = new HostInfo(Version, DateTimeOffset.UtcNow, dataDir, cli.Simulate, options.Adapter,
-            options.Advertiser.ToString().ToLowerInvariant(), url);
+            options.Advertiser.ToString().ToLowerInvariant(), url,
+            options.AdvertisingShaper ? $"on, {options.AdvertisingSets} hardware set(s)" : "off");
         logBuffer = new LogBuffer();
         // the login is off unless settings.json or --require-token ask for it; --no-auth wins over both
         var auth = new WebAuth(tokens.GetOrCreate(), !cli.NoAuth && (cli.RequireToken || settings.Web.RequireToken));
