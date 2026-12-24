@@ -10,6 +10,13 @@ Settings > Access token, then log in with the token shown there (or the one the 
 - A single legacy advertising set is shared: several advertising vendors in parallel are time-sliced.
 - The connection is plain HTTP; use it in a trusted network or put a reverse proxy in front.
 
+## Timers and the thread pool
+
+The thread pool creates threads at once only up to its minimum (the number of cores, four on a Pi) and then adds one every 0.5 to 1 s.
+A few blocked pool threads therefore delay every timer of the process by up to a second (measured: eight blocked threads delay a
+100 ms timer by 900 ms with four cores, by 3 ms with a minimum of 32). The host raises the minimum to 32 at start, runs the keep-alive
+of the advertising instances on its own thread, and does not log ASP.NET page requests (below Warning).
+
 ## Advertising instances outlive the process
 
 The kernel owns the advertising instances (management API). When the process ends without removing them, the controller keeps
