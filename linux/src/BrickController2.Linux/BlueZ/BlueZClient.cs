@@ -13,6 +13,13 @@ using Tmds.DBus.Protocol;
 namespace BrickController2.Linux.BlueZ;
 
 /// <summary>
+/// Writes the body of a method call. <see cref="MessageWriter"/> is a mutable struct, so it must be passed by
+/// reference; a plain <c>Action</c> would write into a copy and the call would go out with an empty body.
+/// </summary>
+/// <param name="writer">Writer positioned after the header.</param>
+public delegate void WriteBody(ref MessageWriter writer);
+
+/// <summary>
 /// Talks to bluetoothd. All D-Bus specifics (message writing, signature strings, variant decoding) stay in this class.
 /// </summary>
 public sealed class BlueZClient : IBlueZClient
@@ -75,7 +82,7 @@ public sealed class BlueZClient : IBlueZClient
             ["Transport"] = VariantValue.String("le"),
             ["DuplicateData"] = VariantValue.Bool(true),
         };
-        await CallAsync(_adapterPath, AdapterInterface, "SetDiscoveryFilter", "a{sv}", w => w.WriteDictionary(filter)).ConfigureAwait(false);
+        await CallAsync(_adapterPath, AdapterInterface, "SetDiscoveryFilter", "a{sv}", (ref MessageWriter w) => w.WriteDictionary(filter)).ConfigureAwait(false);
         try
         {
             await CallAsync(_adapterPath, AdapterInterface, "StartDiscovery").ConfigureAwait(false);
@@ -251,12 +258,12 @@ public sealed class BlueZClient : IBlueZClient
 
     /// <inheritdoc />
     public Task<byte[]> ReadValueAsync(string characteristicPath, CancellationToken token)
-        => CallAsync(characteristicPath, CharacteristicInterface, "ReadValue", "a{sv}", w => w.WriteDictionary(new Dictionary<string, VariantValue>()),
+        => CallAsync(characteristicPath, CharacteristicInterface, "ReadValue", "a{sv}", (ref MessageWriter w) => w.WriteDictionary(new Dictionary<string, VariantValue>()),
             (Message m, object? _) => m.GetBodyReader().ReadArrayOfByte().ToArray());
 
     /// <inheritdoc />
     public Task WriteValueAsync(string characteristicPath, byte[] data, bool withResponse, CancellationToken token)
-        => CallAsync(characteristicPath, CharacteristicInterface, "WriteValue", "aya{sv}", w =>
+        => CallAsync(characteristicPath, CharacteristicInterface, "WriteValue", "aya{sv}", (ref MessageWriter w) =>
         {
             w.WriteArray(data);
             w.WriteDictionary(new Dictionary<string, VariantValue> { ["type"] = VariantValue.String(withResponse ? "request" : "command") });
@@ -281,7 +288,7 @@ public sealed class BlueZClient : IBlueZClient
         _advertisements[advertisementId] = advertisement;
         try
         {
-            await CallAsync(_adapterPath, AdvertisingManagerInterface, "RegisterAdvertisement", "oa{sv}", w =>
+            await CallAsync(_adapterPath, AdvertisingManagerInterface, "RegisterAdvertisement", "oa{sv}", (ref MessageWriter w) =>
             {
                 w.WriteObjectPath(path);
                 w.WriteDictionary(new Dictionary<string, VariantValue>());
@@ -305,7 +312,7 @@ public sealed class BlueZClient : IBlueZClient
 
         try
         {
-            await CallAsync(_adapterPath, AdvertisingManagerInterface, "UnregisterAdvertisement", "o", w => w.WriteObjectPath(advertisement.Path)).ConfigureAwait(false);
+            await CallAsync(_adapterPath, AdvertisingManagerInterface, "UnregisterAdvertisement", "o", (ref MessageWriter w) => w.WriteObjectPath(advertisement.Path)).ConfigureAwait(false);
         }
         catch (BlueZException)
         {
@@ -352,21 +359,27 @@ public sealed class BlueZClient : IBlueZClient
     /// <summary>
     /// Calls a method without a result.
     /// </summary>
-    private Task CallAsync(string path, string iface, string member, string? signature = null, Action<MessageWriter>? body = null)
+    private Task CallAsync(string path, string iface, string member, string? signature = null, WriteBody? body = null)
         => CallAsync<object?>(path, iface, member, signature, body, (_, _) => null);
 
     /// <summary>
     /// Calls a method and maps D-Bus errors to <see cref="BlueZException"/>.
     /// </summary>
-    private async Task<T> CallAsync<T>(string path, string iface, string member, string? signature, Action<MessageWriter>? body, MessageValueReader<T> reader)
+    private async Task<T> CallAsync<T>(string path, string iface, string member, string? signature, WriteBody? body, MessageValueReader<T> reader)
     {
         await EnsureConnectedAsync().ConfigureAwait(false);
         MessageBuffer message;
-        using (var writer = _connection.GetMessageWriter())
+        // no "using": a using variable is readonly and cannot be passed by reference to the body writer
+        var writer = _connection.GetMessageWriter();
+        try
         {
             writer.WriteMethodCallHeader(destination: Service, path: path, @interface: iface, member: member, signature: signature);
-            body?.Invoke(writer);
+            body?.Invoke(ref writer);
             message = writer.CreateMessage();
+        }
+        finally
+        {
+            writer.Dispose();
         }
 
         try
@@ -383,7 +396,7 @@ public sealed class BlueZClient : IBlueZClient
     /// <c>Properties.Get</c>.
     /// </summary>
     private Task<VariantValue> GetPropertyAsync(string path, string iface, string name)
-        => CallAsync(path, PropertiesInterface, "Get", "ss", w =>
+        => CallAsync(path, PropertiesInterface, "Get", "ss", (ref MessageWriter w) =>
         {
             w.WriteString(iface);
             w.WriteString(name);

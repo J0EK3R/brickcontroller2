@@ -140,12 +140,20 @@ internal sealed class FakeMgmtChannel : IMgmtChannel
     public byte[] FeatureBytes { get; set; } = [0xFF, 0x01, 0x00, 0x00, 31, 31, 5, 0];
     public byte FailWithStatus { get; set; }
 
+    /// <summary>Number of leading non-read commands that fail with <see cref="FailWithStatus"/> before it is reset to success.</summary>
+    public int FailuresBeforeSuccess { get; set; } = int.MaxValue;
+
     public MgmtReply Execute(byte[] packet, ushort opcode)
     {
         Sent.Add(packet);
-        return opcode == MgmtProtocol.OpReadAdvertisingFeatures
-            ? new MgmtReply(opcode, 0, FeatureBytes)
-            : new MgmtReply(opcode, FailWithStatus, []);
+        if (opcode == MgmtProtocol.OpReadAdvertisingFeatures)
+        {
+            return new MgmtReply(opcode, 0, FeatureBytes);
+        }
+
+        // a scripted number of failures, then success
+        var failing = FailWithStatus != 0 && FailuresBeforeSuccess-- > 0;
+        return new MgmtReply(opcode, failing ? FailWithStatus : (byte)0, []);
     }
 
     public void Dispose()
@@ -197,6 +205,33 @@ public class AdvertisingTransportTests
         await transport.RemoveAsync(3);
 
         channel.Sent.Select(p => BitConverter.ToUInt16(p, 0)).Should().Equal(MgmtProtocol.OpAddAdvertising, MgmtProtocol.OpAddAdvertising, MgmtProtocol.OpRemoveAdvertising);
+    }
+
+    [Fact]
+    public async Task BusyControllerIsRetriedUntilTheAddSucceeds()
+    {
+        // 0x03 = "Failed": the controller refused because a scan was just started (measured on the Raspberry Pi 5)
+        var channel = new FakeMgmtChannel { FeatureBytes = [0x0F, 0x00, 0x00, 0x00, 31, 31, 3, 0] };
+        var transport = MgmtAdvertisingTransport.TryCreate(channel, 0)!;
+        channel.Sent.Clear();
+        channel.FailWithStatus = 0x03;
+        channel.FailuresBeforeSuccess = 2;
+
+        await transport.SetAsync(3, 0xF0FF, [1], AdvertisingInterval.Min, TxPowerLevel.Max);
+
+        channel.Sent.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task RemovingAnInstanceThatWasNeverAddedIsNotAnError()
+    {
+        var channel = new FakeMgmtChannel();
+        var transport = MgmtAdvertisingTransport.TryCreate(channel, 0)!;
+        channel.FailWithStatus = 0x0D;
+
+        var act = () => transport.RemoveAsync(5);
+
+        await act.Should().NotThrowAsync();
     }
 
     [Fact]
