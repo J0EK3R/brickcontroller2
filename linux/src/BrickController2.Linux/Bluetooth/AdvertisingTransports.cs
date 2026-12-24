@@ -108,7 +108,9 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
         return new MgmtAdvertisingTransport(channel, controller, features);
     }
 
-    /// <summary>Kernel status "Failed": returned when the controller refuses a command because it is busy (see <see cref="SetAsync"/>).</summary>
+    /// <summary>
+    /// Kernel status "Failed": returned when the controller refuses a command because it is busy (see <see cref="SetAsync"/>).
+    /// </summary>
     private const byte StatusFailed = 0x03;
 
     /// <summary>
