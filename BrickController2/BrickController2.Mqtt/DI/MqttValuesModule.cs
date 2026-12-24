@@ -16,6 +16,26 @@ namespace BrickController2.Mqtt.DI;
 /// </summary>
 public sealed class MqttValuesModule : Module
 {
+    private readonly Action<Action> _dispatch;
+
+    /// <summary>
+    /// Creates the module with the MAUI behaviour (the platform heads use this constructor; the generic
+    /// <c>RegisterModule&lt;T&gt;()</c> needs it).
+    /// </summary>
+    public MqttValuesModule() : this(null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the module. The optional hook is for hosts without MAUI Essentials; the platform heads pass nothing and
+    /// keep the MAUI behaviour.
+    /// </summary>
+    /// <param name="dispatch">Runs an action on the UI thread (default: <c>MainThread.BeginInvokeOnMainThread</c>).</param>
+    public MqttValuesModule(Action<Action>? dispatch)
+    {
+        _dispatch = dispatch ?? MainThread.BeginInvokeOnMainThread;
+    }
+
     /// <inheritdoc />
     protected override void Load(ContainerBuilder builder)
     {
@@ -24,7 +44,7 @@ public sealed class MqttValuesModule : Module
         // one instance serves as feature (started by the client service) and as flag (read by the info publisher)
         builder.RegisterType<OutputValuePublisher>().As<IMqttFeature>().As<IMqttFeatureFlag>().SingleInstance();
 
-        var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
+        var dispatch = TypedParameter.From(_dispatch);
         builder.RegisterSettingsItem<MqttPublishValuesSettingsItem>().WithParameter(dispatch);
     }
 }
