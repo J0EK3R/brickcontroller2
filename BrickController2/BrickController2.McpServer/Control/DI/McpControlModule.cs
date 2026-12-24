@@ -44,6 +44,7 @@ public sealed class McpControlModule : Module
         builder.RegisterType<CalibrationGuard>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceStateGuard>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceManagementGate>().AsSelf().SingleInstance();
+        builder.RegisterType<ManualDeviceCatalog>().AsSelf().SingleInstance();
         builder.RegisterType<ControlGate>().AsSelf().SingleInstance();
         builder.RegisterType<DeviceManagerRawProfileLookup>().As<IRawProfileLookup>().SingleInstance();
         builder.RegisterType<MauiUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
@@ -75,6 +76,8 @@ public sealed class McpControlModule : Module
         builder.RegisterType<ScanDevicesTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<RenameDeviceTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<DeleteDeviceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ListManualDevicesTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<AddManualDevicesTool>().As<IMcpTool>().SingleInstance();
 
         // the platform registers IAdvertisingShaperDiagnostics (Android); elsewhere the tool answers 'not supported'
         builder.RegisterType<AdvertisingShaperTool>().As<IMcpTool>().SingleInstance();

@@ -58,6 +58,9 @@ public class ControlModuleTests
     {
         var builder = new ContainerBuilder();
         var devices = new Mock<IDeviceManager>();
+        var manual = new Mock<BrickController2.DeviceManagement.IManualDeviceManager>();
+        manual.SetupGet(m => m.FactoryDataList).Returns([]);
+        builder.RegisterInstance(manual.Object).As<BrickController2.DeviceManagement.IManualDeviceManager>();
         devices.SetupGet(d => d.Devices).Returns([]);
         devices.Setup(d => d.IsBluetoothOnAsync()).Returns(Task.FromResult(true));
         var preferences = new Mock<IPreferencesService>();
@@ -106,8 +109,8 @@ public class ControlModuleTests
         var names = container.Resolve<McpToolRegistry>().Tools.Select(t => t.Name).ToArray();
 
         names.Should().Equal(
-            "advertise_raw", "advertising_shaper", "app_info", "calibrate_output", "clear_trace", "connect_device", "delete_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace", "get_ui_state",
-            "list_devices", "navigate", "rename_device", "scan_devices", "send_raw", "set_device_settings", "set_output", "stop_all");
+            "add_manual_devices", "advertise_raw", "advertising_shaper", "app_info", "calibrate_output", "clear_trace", "connect_device", "delete_device", "disconnect_device", "get_ble_traffic", "get_device", "get_outputs", "get_trace", "get_ui_state",
+            "list_devices", "list_manual_devices", "navigate", "rename_device", "scan_devices", "send_raw", "set_device_settings", "set_output", "stop_all");
     }
 
     [Fact]
