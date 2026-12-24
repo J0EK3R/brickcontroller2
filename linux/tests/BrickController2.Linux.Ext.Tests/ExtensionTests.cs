@@ -13,6 +13,8 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Autofac;
+using BrickController2.CreationManagement;
+using BrickController2.DeviceManagement;
 using BrickController2.Linux.Extensions;
 using BrickController2.McpServer.Ble;
 using BrickController2.McpServer.Control.Ble;
@@ -143,14 +145,63 @@ public class ExtensionTests
         }
     }
 
-    private static async Task Until(Func<bool> condition)
+    [Fact]
+    public async Task ConnectSetOutputAndDisconnect_Work_WhileMcpAndMqttObserveTheDevices()
+    {
+        // MCP + MQTT subscribe to Device.PropertyChanged; the core used to post that to the MAUI main thread, which
+        // throws on this host (every connect then ended in "Disconnecting...")
+        var seen = new ConcurrentQueue<(string Topic, string Payload)>();
+        var port = ExtensionHost.FreePort();
+        var options = new MqttServerOptionsBuilder().WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback).WithDefaultEndpointPort(port).Build();
+        using var broker = new MqttServerFactory().CreateMqttServer(options);
+        broker.InterceptingPublishAsync += args =>
+        {
+            seen.Enqueue((args.ApplicationMessage.Topic, Encoding.UTF8.GetString(args.ApplicationMessage.Payload.ToArray())));
+            return Task.CompletedTask;
+        };
+        await broker.StartAsync();
+        try
+        {
+            using var host = new ExtensionHost();
+            var settings = host.Container.Resolve<IMqttSettings>();
+            settings.Broker = $"127.0.0.1:{port}";
+            settings.TopicPrefix = "bc2/linux";
+            settings.Enabled = true;
+            await host.Container.Resolve<IMqttClientService>().RestartAsync();
+            var server = host.Container.Resolve<IMcpServerService>();
+            await server.SetPortAsync(ExtensionHost.FreePort());
+            await server.SetEnabledAsync(true);
+            await Until(() => seen.Any(m => m.Topic == "bc2/linux/status" && m.Payload == "online"));
+            var manager = host.Container.Resolve<IDeviceManager>();
+            await manager.CreateDeviceAsync(DeviceType.MK4, "MK4", "Device1", []);
+            var device = manager.GetDeviceById("MK4#Device1")!;
+            var channels = Enumerable.Range(0, device.NumberOfChannels)
+                .Select(c => new ChannelConfiguration { Channel = c, ChannelOutputType = ChannelOutputType.NormalMotor })
+                .ToArray();
+
+            var result = await device.ConnectAsync(false, _ => { }, channels, true, true, default);
+            device.SetOutput(0, 1f);
+            await device.DisconnectAsync();
+
+            result.Should().Be(DeviceConnectionResult.Ok);
+            device.DeviceState.Should().Be(DeviceState.Disconnected);
+            // the MQTT publisher saw the state changes (it is what subscribes to PropertyChanged)
+            await Until(() => seen.Count(m => m.Topic == "bc2/linux/device/mk4_device1/state") >= 3, string.Join(";", seen.Select(m => m.Topic + "=" + m.Payload)));
+        }
+        finally
+        {
+            await broker.StopAsync();
+        }
+    }
+
+    private static async Task Until(Func<bool> condition, string because = "")
     {
         for (var i = 0; i < 100 && !condition(); i++)
         {
             await Task.Delay(100);
         }
 
-        condition().Should().BeTrue("the condition must become true within 10 s");
+        condition().Should().BeTrue("the condition must become true within 10 s " + because);
     }
 
     private static async Task<JsonNode> Post(HttpClient http, int port, string token, string body)
