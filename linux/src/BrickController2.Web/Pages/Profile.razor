@@ -30,41 +30,56 @@
     <EmptyState Icon="sliders" Title="No inputs yet" Text="Add an input (a stick, trigger or button) and connect it to a device channel." />
 }
 
-@foreach (var group in events.GroupBy(e => e.ControllerId).OrderBy(g => g.Key))
+@if (events.Count > 0)
 {
-    <h2>@(string.IsNullOrEmpty(group.Key) ? "Any controller" : group.Key)</h2>
-    <div class="cards wide">
-        @foreach (var controllerEvent in group.OrderBy(e => e.EventType).ThenBy(e => e.EventCode))
-        {
-            <div class="card controller-event" data-event="@controllerEvent.EventType @controllerEvent.EventCode">
-                <div class="row">
-                    <span class="badge info">@controllerEvent.EventType</span>
-                    <strong class="grow">@controllerEvent.EventCode</strong>
-                    <a class="btn" href="events/@controllerEvent.Id/actions/new"><Icon Name="plus" />Action</a>
-                    <button class="danger icon" title="Remove input" aria-label="Remove input" @onclick="() => DeleteEventAsync(controllerEvent)"><Icon Name="delete" /></button>
-                </div>
-                @foreach (var action in Snapshots.Take(controllerEvent.ControllerActions))
+    var actions = events.SelectMany(e => Snapshots.Take(e.ControllerActions)).ToList();
+    <div class="toolbar"><ViewMenu StorageKey="profile-inputs" @bind-Mode="_inputMode" /><strong>Inputs</strong></div>
+    <ListView TItem="ControllerEvent" Items="Ordered(events)" Mode="_inputMode" Id="input-list" ItemClass="controller-event" ItemKey="@(e => e.Id)"
+              ItemAttributes="@(e => new KeyValuePair<string, object>[] { new("data-event", e.EventType + " " + e.EventCode) })"
+              Name="@(e => e.EventCode)" Href='@(e => $"events/{e.Id}/actions/new")' Columns="_inputColumns"
+              Subtitle='@(e => ControllerText(e) + " \u00B7 " + e.EventType)'>
+        <Picture Context="controllerEvent"><Icon Name="@InputIcon(controllerEvent)" /></Picture>
+        <Badges Context="controllerEvent"><span class="badge">@ActionCount(controllerEvent)</span></Badges>
+        <Actions Context="controllerEvent">
+            <a class="btn" title="Add action" href="events/@controllerEvent.Id/actions/new"><Icon Name="plus" />Action</a>
+            <button class="danger icon" title="Remove input" aria-label="Remove input" @onclick="() => DeleteEventAsync(controllerEvent)"><Icon Name="delete" /></button>
+        </Actions>
+    </ListView>
+
+    <div class="toolbar"><ViewMenu StorageKey="profile-actions" @bind-Mode="_actionMode" /><strong>Actions</strong></div>
+    @if (actions.Count == 0)
+    {
+        <div class="muted" id="no-actions">No actions yet. Add an action to an input.</div>
+    }
+    else
+    {
+        <ListView TItem="ControllerAction" Items="actions" Mode="_actionMode" Id="action-list" ItemClass="action" ItemKey="@(a => a.Id)"
+                  ItemAttributes="@(a => new KeyValuePair<string, object>[] { new("data-action", a.Id) })"
+                  Name="@(a => DeviceName(a.DeviceId))" Href='@(a => $"actions/{a.Id}")' IconName="sliders" Columns="_actionColumns"
+                  Subtitle='@(a => ChannelText(a) + " \u00B7 " + Describe(a))'>
+            <Picture Context="action">
+                @if (DeviceManager.GetDeviceById(action.DeviceId) is { } device)
                 {
-                    <div class="action-row action" data-action="@action.Id">
-                        <div class="grow">
-                            <div><strong>@DeviceName(action.DeviceId)</strong> &middot; @ChannelText(action)</div>
-                            <div class="muted">@Describe(action)</div>
-                        </div>
-                        @if (!Play.ValidateAction(action))
-                        {
-                            <span class="badge bad" title="The device, sequence or macro of this action no longer exists">needs attention</span>
-                        }
-                        <a class="btn icon" title="Edit" aria-label="Edit" href="actions/@action.Id"><Icon Name="edit" /></a>
-                        <button class="icon danger" title="Delete" aria-label="Delete" @onclick="() => DeleteActionAsync(action)"><Icon Name="delete" /></button>
-                    </div>
+                    <DeviceImage Type="device.DeviceType" Alt="@device.Name" />
                 }
-                @if (controllerEvent.ControllerActions.Count == 0)
+                else
                 {
-                    <div class="muted">No actions on this input.</div>
+                    <Icon Name="@ActionIcon(action)" />
                 }
-            </div>
-        }
-    </div>
+            </Picture>
+            <Badges Context="action">
+                <span class="badge info">@InputOf(action)</span>
+                @if (!Play.ValidateAction(action))
+                {
+                    <span class="badge bad" title="The device, sequence or macro of this action no longer exists">needs attention</span>
+                }
+            </Badges>
+            <Actions Context="action">
+                <a class="btn icon" title="Edit" aria-label="Edit" href="actions/@action.Id"><Icon Name="edit" /></a>
+                <button class="icon danger" title="Delete" aria-label="Delete" @onclick="() => DeleteActionAsync(action)"><Icon Name="delete" /></button>
+            </Actions>
+        </ListView>
+    }
 }
 
 @code {
@@ -72,6 +87,46 @@
 
     private Creation? _creation;
     private ControllerProfile? _profile;
+    private ListViewMode _inputMode = ListViewMode.Tiles; // replaced by the remembered choice of the View menu
+    private ListViewMode _actionMode = ListViewMode.Tiles;
+
+    // columns of the Details view of the inputs and of the actions
+    private static readonly IReadOnlyList<ListColumn<ControllerEvent>> _inputColumns =
+    [
+        new("Controller", ControllerText, ControllerText),
+        new("Type", e => e.EventType.ToString(), e => e.EventType.ToString()),
+        new("Actions", e => e.ControllerActions.Count.ToString(), e => e.ControllerActions.Count),
+    ];
+
+    private IReadOnlyList<ListColumn<ControllerAction>> _actionColumns = [];
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _actionColumns =
+    [
+        new("Channel", ChannelText, ChannelText),
+        new("Behaviour", Describe, Describe),
+        new("Input", InputOf, InputOf),
+    ];
+
+    private static string ControllerText(ControllerEvent e) => string.IsNullOrEmpty(e.ControllerId) ? "Any controller" : e.ControllerId;
+
+    private static string ActionCount(ControllerEvent e) => $"{e.ControllerActions.Count} action{(e.ControllerActions.Count == 1 ? "" : "s")}";
+
+    private static string InputIcon(ControllerEvent e) => e.EventType == InputDeviceEventType.Axis ? "axis" : "button";
+
+    private static string ActionIcon(ControllerAction a) => a.AxisType != ControllerAxisType.Normal ? "axis" : "button";
+
+    /// <summary>
+    /// The input (type and code) an action belongs to.
+    /// </summary>
+    private string InputOf(ControllerAction a)
+    {
+        var owner = _profile?.ControllerEvents.FirstOrDefault(e => e.ControllerActions.Any(x => x.Id == a.Id));
+        return owner is null ? "-" : $"{owner.EventType} {owner.EventCode}";
+    }
+
+    private static IReadOnlyList<ControllerEvent> Ordered(IReadOnlyList<ControllerEvent> events) =>
+        events.OrderBy(e => e.ControllerId).ThenBy(e => e.EventType).ThenBy(e => e.EventCode).ToList();
 
     /// <inheritdoc />
     protected override void OnParametersSet()

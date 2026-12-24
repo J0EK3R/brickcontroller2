@@ -10,28 +10,44 @@ namespace BrickController2.Web.Components;
 /// </summary>
 public enum ListViewMode
 {
-    /// <summary>Very large pictures with the name below.</summary>
+    /// <summary>
+    /// Very large pictures with the name below.
+    /// </summary>
     ExtraLarge,
 
-    /// <summary>Large pictures with the name below.</summary>
+    /// <summary>
+    /// Large pictures with the name below.
+    /// </summary>
     Large,
 
-    /// <summary>Medium pictures with the name below.</summary>
+    /// <summary>
+    /// Medium pictures with the name below.
+    /// </summary>
     Medium,
 
-    /// <summary>Small pictures left of the name, many columns.</summary>
+    /// <summary>
+    /// Small pictures left of the name, many columns.
+    /// </summary>
     Small,
 
-    /// <summary>Compact one-line entries in columns.</summary>
+    /// <summary>
+    /// Compact one-line entries in columns.
+    /// </summary>
     List,
 
-    /// <summary>Table with sortable columns.</summary>
+    /// <summary>
+    /// Table with sortable columns.
+    /// </summary>
     Details,
 
-    /// <summary>Card with picture, name, type, state and the actions.</summary>
+    /// <summary>
+    /// Card with picture, name, type, state and the actions.
+    /// </summary>
     Tiles,
 
-    /// <summary>Wide row with picture, name and all details.</summary>
+    /// <summary>
+    /// Wide row with picture, name and all details.
+    /// </summary>
     Content,
 }
 

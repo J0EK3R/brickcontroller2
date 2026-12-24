@@ -51,7 +51,8 @@ check(True, "editor: the curve follows the dead zone")
 set_range(s.page, "#f-dead", 10)
 s.shot("action-editor-axis-desktop-light")
 s.page.click("#f-save")
-s.page.wait_for_selector(".controller-event[data-event='Axis X'] .action")
+s.page.wait_for_selector(".controller-event[data-event='Axis X']")
+s.page.wait_for_selector(".action")
 check("Train" in s.page.inner_text(".action"), "profile: the action is listed with its behaviour")
 
 # edit keeps every field
