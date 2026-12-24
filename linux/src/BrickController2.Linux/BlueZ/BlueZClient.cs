@@ -75,6 +75,19 @@ public sealed class BlueZClient : IBlueZClient
     }
 
     /// <inheritdoc />
+    public async Task<int?> GetActiveAdvertisingInstancesAsync()
+    {
+        try
+        {
+            return (await GetPropertyAsync(_adapterPath, AdvertisingManagerInterface, "ActiveInstances").ConfigureAwait(false)).GetByte();
+        }
+        catch (Exception ex) when (ex is BlueZException or InvalidOperationException)
+        {
+            return null; // no advertising manager, or the property is not offered by this BlueZ version
+        }
+    }
+
+    /// <inheritdoc />
     public async Task StartDiscoveryAsync()
     {
         var filter = new Dictionary<string, VariantValue>

@@ -43,6 +43,8 @@ internal sealed class FakeBlueZClient : IBlueZClient
     public Task<bool> IsPoweredAsync() => Task.FromResult(Powered);
 
     public Task<bool> HasAdvertisingManagerAsync() => Task.FromResult(AdvertisingManager);
+    public int? BlueZActiveInstances { get; set; } = 0;
+    public Task<int?> GetActiveAdvertisingInstancesAsync() => Task.FromResult(BlueZActiveInstances);
 
     public Task StartDiscoveryAsync()
     {
