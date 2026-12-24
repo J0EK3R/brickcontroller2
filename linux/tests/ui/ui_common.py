@@ -113,7 +113,7 @@ def add_manual_device(s, search="MK 4.0"):
     """Adds the first catalogue entry that matches the search through the manual devices page."""
     s.goto("/devices/manual")
     s.page.fill("#manual-search", search)
-    s.page.wait_for_selector(".check-row")
-    s.page.locator(".check-row").nth(0).locator("input").check()
+    s.page.wait_for_selector(".manual-entry")
+    s.page.locator(".manual-entry").nth(0).locator("input").check()
     s.page.click("#manual-apply")
     s.page.wait_for_selector("#device-list")
