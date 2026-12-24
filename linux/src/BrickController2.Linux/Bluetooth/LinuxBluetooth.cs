@@ -36,7 +36,8 @@ public static class LinuxBluetooth
                     logger),
                 logger,
                 options.AdvertisingShaper,
-                options.AdvertisingSets);
+                options.AdvertisingSets,
+                options.AdvertisingDwellMs);
         }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: lifecycle service and diagnostics need the real service
 
         // the shaper diagnostics (MCP tool advertising_shaper) come from the undecorated service

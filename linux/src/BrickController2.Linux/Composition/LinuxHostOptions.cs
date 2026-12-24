@@ -59,4 +59,12 @@ public sealed class LinuxHostOptions
     /// Raspberry Pi has). There is no management command that reports the hardware sets of a legacy controller, so it is a setting.
     /// </summary>
     public int AdvertisingSets { get; set; } = 1;
+
+    /// <summary>
+    /// Time in milliseconds the shaper keeps one telegram on a set before it hands the set to the next stream (20..1000).
+    /// Default 40: on a legacy controller every data update restarts the advertising and sends at once, so a short dwell
+    /// gives each of several devices many more telegrams per second (measured on a Raspberry Pi 5 with five devices:
+    /// 120 ms 1.6/s, 60 ms 3.2/s, 30 ms 6.1/s per device). Android keeps the dwell of the shared options.
+    /// </summary>
+    public int AdvertisingDwellMs { get; set; } = 40;
 }

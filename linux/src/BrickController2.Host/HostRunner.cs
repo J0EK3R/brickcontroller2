@@ -152,6 +152,12 @@ public static class HostRunner
         => int.TryParse(Environment.GetEnvironmentVariable("BC2_ADVERTISING_SETS"), NumberStyles.None, CultureInfo.InvariantCulture, out var sets) ? sets : fromFile;
 
     /// <summary>
+    /// The dwell in milliseconds: BC2_ADVERTISING_DWELL_MS overrides settings.json.
+    /// </summary>
+    internal static int DwellFromEnvironment(int fromFile)
+        => int.TryParse(Environment.GetEnvironmentVariable("BC2_ADVERTISING_DWELL_MS"), NumberStyles.None, CultureInfo.InvariantCulture, out var dwell) ? dwell : fromFile;
+
+    /// <summary>
     /// Smallest number of thread-pool threads the pool creates at once. The default is the number of cores (four on a
     /// Raspberry Pi); beyond it the pool adds a thread only every 0.5 to 1 s, so a few blocked threads (socket calls,
     /// locks, synchronous logging) would delay every timer of the process by that much. Only raises, never lowers; idle
@@ -188,10 +194,11 @@ public static class HostRunner
             Advertiser = settings.Bluetooth.Advertiser,
             AdvertisingShaper = ShaperFromEnvironment(settings.Bluetooth.AdvertisingShaper),
             AdvertisingSets = LinuxBluetoothLEService.ClampSets(SetsFromEnvironment(settings.Bluetooth.AdvertisingSets)),
+            AdvertisingDwellMs = LinuxBluetoothLEService.ClampDwell(DwellFromEnvironment(settings.Bluetooth.AdvertisingDwellMs)),
         };
         var info = new HostInfo(Version, DateTimeOffset.UtcNow, dataDir, cli.Simulate, options.Adapter,
             options.Advertiser.ToString().ToLowerInvariant(), url,
-            options.AdvertisingShaper ? $"on, {options.AdvertisingSets} hardware set(s)" : "off");
+            options.AdvertisingShaper ? $"on, {options.AdvertisingSets} hardware set(s), dwell {options.AdvertisingDwellMs} ms" : "off");
         logBuffer = new LogBuffer();
         // the login is off unless settings.json or --require-token ask for it; --no-auth wins over both
         var auth = new WebAuth(tokens.GetOrCreate(), !cli.NoAuth && (cli.RequireToken || settings.Web.RequireToken));

@@ -13,73 +13,6 @@ using Xunit;
 
 namespace BrickController2.Linux.Tests;
 
-/// <summary>
-/// Transport that records what the slot sends and can be told to fail.
-/// </summary>
-internal sealed class ScriptedTransport(int max = 5) : IAdvertisingTransport
-{
-    private readonly object _lock = new();
-
-    /// <summary>One entry per command: "set N payload-hex" or "remove N".</summary>
-    public List<string> Log { get; } = [];
-
-    /// <summary>Exception thrown by the next Set calls while it is not null.</summary>
-    public Exception? FailSets { get; set; }
-
-    /// <summary>Intervals the slot asked for.</summary>
-    public List<AdvertisingInterval> Intervals { get; } = [];
-
-    public string Name => "scripted";
-
-    public int MaxInstances => max;
-
-    /// <summary>When set, the next Set call signals <see cref="SetEntered"/> and then waits for this task before it takes effect.</summary>
-    public TaskCompletionSource? BlockNextSet { get; set; }
-
-    /// <summary>Completed when a blocked Set call has been entered.</summary>
-    public TaskCompletionSource SetEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    public async Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
-    {
-        var block = BlockNextSet;
-        if (block is not null)
-        {
-            BlockNextSet = null;
-            SetEntered.TrySetResult();
-            await block.Task.ConfigureAwait(false);
-        }
-
-        lock (_lock)
-        {
-            Intervals.Add(interval);
-            if (FailSets is { } failure)
-            {
-                throw failure;
-            }
-
-            Log.Add($"set {instance} {Convert.ToHexString(data)}");
-        }
-    }
-
-    public Task RemoveAsync(int instance)
-    {
-        lock (_lock)
-        {
-            Log.Add($"remove {instance}");
-        }
-
-        return Task.CompletedTask;
-    }
-
-    public string[] Snapshot()
-    {
-        lock (_lock)
-        {
-            return Log.ToArray();
-        }
-    }
-}
-
 public class LinuxAdvertisingSlotTests
 {
     private static LinuxAdvertisingSlot Slot(ScriptedTransport transport, AdvertisingInstancePool? pool = null, int intervalMs = 0)
@@ -352,5 +285,32 @@ public class ShaperWithOneHardwareSetTests
         {
             stream.Dispose();
         }
+    }
+}
+
+/// <summary>
+/// The Linux dwell setting: shorter than the shared default, clamped, and not changing the shared options.
+/// </summary>
+public class DwellTests
+{
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(40, 40)]
+    [InlineData(5000, 1000)]
+    public void TheDwellIsClamped(int configured, int expected) => LinuxBluetoothLEService.ClampDwell(configured).Should().Be(expected);
+
+    [Fact]
+    public void LinuxDefaultsToFortyMillisecondsAndTheSettingReachesTheShaper()
+    {
+        var transport = new ScriptedTransport();
+        LinuxBluetoothLEService Create(int? dwell) => dwell is { } d
+            ? new(new FakeBlueZClient(), "hci0", () => Task.FromResult<IAdvertisingTransport?>(transport), NullLogger<LinuxBluetoothLEService>.Instance, true, 1, d)
+            : new(new FakeBlueZClient(), "hci0", () => Task.FromResult<IAdvertisingTransport?>(transport), NullLogger<LinuxBluetoothLEService>.Instance, true);
+
+        Create(null).AdvertisingShaperDiagnostics.GetSnapshot().Settings.DwellMs.Should().Be(40);
+        Create(75).AdvertisingShaperDiagnostics.GetSnapshot().Settings.DwellMs.Should().Be(75);
+        // Android and every other user of the options keep the shared default
+        new AdvertisingShaperOptions().Dwell.Should().Be(TimeSpan.FromMilliseconds(120));
+        new LinuxHostOptions().AdvertisingDwellMs.Should().Be(40);
     }
 }
