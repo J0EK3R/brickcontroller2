@@ -8,7 +8,9 @@ using Xunit;
 
 namespace BrickController2.Linux.Tests;
 
-/// <summary>A clock the tests can move.</summary>
+/// <summary>
+/// A clock the tests can move.
+/// </summary>
 internal sealed class FakeTime : TimeProvider
 {
     private DateTimeOffset _now = new(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);

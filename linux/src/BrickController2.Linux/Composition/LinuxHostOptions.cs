@@ -6,13 +6,19 @@ namespace BrickController2.Linux.Composition;
 /// </summary>
 public enum AdvertiserKind
 {
-    /// <summary>Use the management API when its socket opens, otherwise BlueZ.</summary>
+    /// <summary>
+    /// Use the management API when its socket opens, otherwise BlueZ.
+    /// </summary>
     Auto,
 
-    /// <summary>Always use the BlueZ LEAdvertisingManager1 D-Bus API.</summary>
+    /// <summary>
+    /// Always use the BlueZ LEAdvertisingManager1 D-Bus API.
+    /// </summary>
     BlueZ,
 
-    /// <summary>Always use the kernel management socket.</summary>
+    /// <summary>
+    /// Always use the kernel management socket.
+    /// </summary>
     Mgmt,
 }
 

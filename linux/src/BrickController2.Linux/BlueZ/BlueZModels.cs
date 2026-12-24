@@ -57,9 +57,13 @@ public sealed class BlueZException : Exception
     public BlueZException(string errorName, string message)
         : base($"{errorName}: {message}") => ErrorName = errorName;
 
-    /// <summary>D-Bus error name.</summary>
+    /// <summary>
+    /// D-Bus error name.
+    /// </summary>
     public string ErrorName { get; }
 
-    /// <summary>True for "operation already in progress" errors that are worth a retry.</summary>
+    /// <summary>
+    /// True for "operation already in progress" errors that are worth a retry.
+    /// </summary>
     public bool IsInProgress => ErrorName.EndsWith("InProgress", StringComparison.Ordinal);
 }
