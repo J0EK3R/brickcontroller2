@@ -1,5 +1,6 @@
 // ExtensionTests: composition of the MCP + MQTT extension in the Linux host and both services end to end.
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
