@@ -2,6 +2,7 @@
 using Autofac;
 using BrickController2.CreationManagement;
 using BrickController2.InputDeviceManagement;
+using BrickController2.Linux.Input;
 using BrickController2.PlatformServices.InputDeviceService;
 
 namespace BrickController2.Linux.Composition;
@@ -22,6 +23,13 @@ public sealed class CoreSubsetModule : Module
             .As<IInputDeviceManagerService>()
             .As<IInputDeviceEventServiceInternal>()
             .As<IInputDeviceEventService>()
+            .SingleInstance();
+
+        // browser sessions as controllers; IStartable makes Autofac create the service (and register it) at container build
+        builder.RegisterType<WebInputDeviceService>()
+            .AsSelf()
+            .As<IInputDeviceService>()
+            .As<IStartable>()
             .SingleInstance();
     }
 }

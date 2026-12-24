@@ -1,0 +1,22 @@
+@* Root document of the web UI: a static shell that boots the interactive Blazor Server router (no prerendering). *@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <base href="/" />
+    <title>BrickController2</title>
+    <link rel="stylesheet" href="@Assets["_content/BrickController2.Web/app.css"]" />
+    <HeadOutlet @rendermode="Mode" />
+</head>
+<body>
+    <Routes @rendermode="Mode" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>
+
+@code {
+    // Interactive server rendering without prerendering: every page runs once, inside its circuit.
+    private static readonly IComponentRenderMode Mode = new InteractiveServerRenderMode(prerender: false);
+}
