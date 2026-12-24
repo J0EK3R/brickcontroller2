@@ -3,12 +3,14 @@
   <!-- The executable: Kestrel + Blazor Server + Autofac, command line verbs, auth. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <Version>0.1.0</Version>
     <RootNamespace>BrickController2.Host</RootNamespace>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Autofac.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.AspNetCore.App.Internal.Assets" />
     <ProjectReference Include="..\BrickController2.Web\BrickController2.Web.csproj" />
     <ProjectReference Include="..\BrickController2.Linux\BrickController2.Linux.csproj" />
   </ItemGroup>
