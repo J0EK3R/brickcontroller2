@@ -167,6 +167,35 @@ public sealed class ControlArgs
             : throw new McpArgumentException($"Items of '{name}' must be objects.")).ToArray();
     }
 
+    /// <summary>
+    /// Optional array of strings.
+    /// </summary>
+    /// <param name="name">Argument name.</param>
+    /// <param name="maxItems">Largest allowed number of items.</param>
+    /// <returns>The items (null when absent).</returns>
+    public string[]? GetStringArray(string name, int maxItems)
+    {
+        var node = _json[name];
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node is not JsonArray array)
+        {
+            throw new McpArgumentException($"Argument '{name}' must be an array.");
+        }
+
+        if (array.Count > maxItems)
+        {
+            throw new McpArgumentException($"Argument '{name}' has more than {maxItems} items.");
+        }
+
+        return array.Select(item => item is JsonValue v && v.TryGetValue<string>(out var s)
+            ? s
+            : throw new McpArgumentException($"Items of '{name}' must be strings.")).ToArray();
+    }
+
     private static ControlArgs Validated(JsonObject item, string[] known)
     {
         foreach (var property in item)
