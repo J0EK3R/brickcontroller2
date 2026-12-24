@@ -14,7 +14,9 @@ namespace BrickController2.Linux.Bluetooth;
 /// </summary>
 public static class AdvertisingBench
 {
-    /// <summary>Number of data updates per transport.</summary>
+    /// <summary>
+    /// Number of data updates per transport.
+    /// </summary>
     private const int Updates = 100;
 
     /// <summary>

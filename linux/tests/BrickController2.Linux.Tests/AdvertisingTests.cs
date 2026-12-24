@@ -79,7 +79,7 @@ public class MgmtProtocolTests
         MgmtProtocol.AddExtendedAdvertisingParameters(0, 2, MgmtProtocol.FlagParamIntervals, 32, 32, 127).Should().Equal(
             0x54, 0x00, 0x00, 0x00, 0x12, 0x00,
             0x02,
-            0x00, 0x01, 0x00, 0x00, // flags 0x100
+            0x00, 0x40, 0x00, 0x00, // flags 0x4000 (bit 14)
             0x00, 0x00, 0x00, 0x00,
             0x20, 0x00, 0x00, 0x00, // min interval
             0x20, 0x00, 0x00, 0x00, // max interval
@@ -115,10 +115,10 @@ public class MgmtProtocolTests
     [Fact]
     public void AdvertisingFeaturesAreDecoded()
     {
-        // supported flags 0x1FF, max adv data 31, max scan rsp 31, max instances 5, 0 current instances
-        var features = MgmtProtocol.ParseAdvertisingFeatures([0xFF, 0x01, 0x00, 0x00, 31, 31, 5, 0])!;
+        // supported flags 0x7FFF, max adv data 31, max scan rsp 31, max instances 5, 0 current instances
+        var features = MgmtProtocol.ParseAdvertisingFeatures([0xFF, 0x7F, 0x00, 0x00, 31, 31, 5, 0])!;
 
-        features.SupportedFlags.Should().Be(0x1FF);
+        features.SupportedFlags.Should().Be(0x7FFF);
         features.MaxAdvDataLength.Should().Be(31);
         features.MaxInstances.Should().Be(5);
         features.SupportsIntervals.Should().BeTrue();
@@ -133,11 +133,13 @@ public class MgmtProtocolTests
     }
 }
 
-/// <summary>Management channel that answers from a script and records what was sent.</summary>
+/// <summary>
+/// Management channel that answers from a script and records what was sent.
+/// </summary>
 internal sealed class FakeMgmtChannel : IMgmtChannel
 {
     public List<byte[]> Sent { get; } = [];
-    public byte[] FeatureBytes { get; set; } = [0xFF, 0x01, 0x00, 0x00, 31, 31, 5, 0];
+    public byte[] FeatureBytes { get; set; } = [0xFF, 0x7F, 0x00, 0x00, 31, 31, 5, 0];
     public byte FailWithStatus { get; set; }
 
     /// <summary>Number of leading non-read commands that fail with <see cref="FailWithStatus"/> before it is reset to success.</summary>

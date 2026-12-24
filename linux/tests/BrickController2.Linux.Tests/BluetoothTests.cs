@@ -132,7 +132,9 @@ internal sealed class FakeBlueZClient : IBlueZClient
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    /// <summary>One GATT call: tracks concurrency, delays, and fails with InProgress as configured.</summary>
+    /// <summary>
+    /// One GATT call: tracks concurrency, delays, and fails with InProgress as configured.
+    /// </summary>
     private async Task Gatt(Action action)
     {
         var now = Interlocked.Increment(ref _concurrent);
