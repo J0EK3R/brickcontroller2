@@ -173,6 +173,7 @@ public static class HostRunner
 
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddScoped<CircuitPresenceHandler>();
+        builder.Services.AddScoped<ToastService>();
         builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
         builder.Services.AddHostedService<ShutdownService>();
 
@@ -184,6 +185,11 @@ public static class HostRunner
         app.UseAntiforgery();
         // explicit manifest name: the entry assembly differs when the host runs inside a test process
         app.MapStaticAssets(Path.Combine(AppContext.BaseDirectory, HostAssemblyName + ".staticwebassets.endpoints.json"));
+        // pictures of the device types, embedded in the core assembly (behind the login guard above)
+        app.MapGet(DeviceImages.UrlPrefix + "{name}", (string name) =>
+            DeviceImages.Open(name) is { } stream
+                ? Results.File(stream, "image/png", enableRangeProcessing: false)
+                : Results.NotFound());
         app.MapRazorComponents<BrickController2.Web.App>().AddInteractiveServerRenderMode();
         return app;
     }
