@@ -65,15 +65,17 @@ public sealed class ManualConnectionService : IAsyncDisposable
     /// </summary>
     /// <param name="device">Device to connect.</param>
     /// <param name="ownerCircuit">Circuit id of the browser that asks.</param>
+    /// <param name="channelConfigurations">Channel configuration (servo / stepper test); null = every channel a normal motor.</param>
+    /// <param name="startOutputProcessing">Whether the device's output processing runs (needed for servo and stepper).</param>
     /// <returns>The connection result of the device.</returns>
-    public async Task<DeviceConnectionResult> ConnectAsync(Device device, string ownerCircuit)
+    public async Task<DeviceConnectionResult> ConnectAsync(Device device, string ownerCircuit, IReadOnlyList<ChannelConfiguration>? channelConfigurations = null, bool startOutputProcessing = true)
     {
-        var channels = Enumerable.Range(0, device.NumberOfChannels)
+        var channels = channelConfigurations ?? Enumerable.Range(0, device.NumberOfChannels)
             .Select(channel => new ChannelConfiguration { Channel = channel, ChannelOutputType = ChannelOutputType.NormalMotor })
             .ToArray();
 
         _entries[device.Id] = new Entry(device, ownerCircuit);
-        var result = await device.ConnectAsync(false, OnDisconnected, channels, true, true, _stop.Token).ConfigureAwait(false);
+        var result = await device.ConnectAsync(false, OnDisconnected, channels, startOutputProcessing, true, _stop.Token).ConfigureAwait(false);
         if (result != DeviceConnectionResult.Ok)
         {
             _entries.TryRemove(device.Id, out _);
@@ -111,6 +113,18 @@ public sealed class ManualConnectionService : IAsyncDisposable
         {
             entry.LastTouch = DateTime.UtcNow;
             device.SetOutput(channel, value);
+        }
+    }
+
+    /// <summary>
+    /// Applies one output like a controller button would (servo and stepper tests) and refreshes the idle timer.
+    /// </summary>
+    public void ApplyOutput(Device device, int channel, float value)
+    {
+        if (_entries.TryGetValue(device.Id, out var entry))
+        {
+            entry.LastTouch = DateTime.UtcNow;
+            device.ApplyOutput(channel, value);
         }
     }
 

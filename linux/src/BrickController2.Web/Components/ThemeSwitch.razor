@@ -1,0 +1,37 @@
+@* Dark / light / system choice; applies at once and is remembered by the browser (localStorage). *@
+@inject IJSRuntime JS
+<div class="segmented" role="radiogroup" aria-label="Theme">
+    @foreach (var (value, label, icon) in Choices)
+    {
+        <button type="button" role="radio" aria-checked="@(_theme == value ? "true" : "false")" class="@(_theme == value ? "on" : "")"
+                title="@label" @onclick="() => Choose(value)">
+            <Icon Name="@icon" />@if (ShowLabels) {<span>@label</span>}
+        </button>
+    }
+</div>
+
+@code {
+    private static readonly (string Value, string Label, string Icon)[] Choices = [("system", "System", "gear"), ("light", "Light", "sun"), ("dark", "Dark", "moon")];
+    private string _theme = "system";
+
+    /// <summary>
+    /// Show the text next to the icon.
+    /// </summary>
+    [Parameter] public bool ShowLabels { get; set; } = true;
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _theme = await JS.InvokeAsync<string>("bc2.getTheme");
+            StateHasChanged();
+        }
+    }
+
+    private async Task Choose(string value)
+    {
+        _theme = value;
+        await JS.InvokeVoidAsync("bc2.setTheme", value);
+    }
+}

@@ -1,0 +1,70 @@
+@* One generic settings row: a switch for toggle rows, otherwise a button that shows the current value and runs the row's command. *@
+@implements IDisposable
+@inject ITranslationService Translation
+
+@if (Item.IsVisible)
+{
+    @if (Item is ISettingsToggleItem toggle)
+    {
+        <label class="setting-row" data-setting="@Item.TitleKey">
+            <span class="label">@Translation.Translate(Item.TitleKey)
+                @if (!string.IsNullOrEmpty(Item.Status)) {<div class="status">@Item.Status</div>}
+            </span>
+            <input type="checkbox" class="switch" role="switch" checked="@toggle.IsToggled" @onchange="e => toggle.IsToggled = (bool)(e.Value ?? false)" />
+        </label>
+    }
+    else
+    {
+        <button type="button" class="setting-row" data-setting="@Item.TitleKey" @onclick="Press">
+            <span class="label">@Translation.Translate(Item.TitleKey)
+                @if (!string.IsNullOrEmpty(Item.Status)) {<div class="status">@Item.Status</div>}
+            </span>
+            <span class="value">@Item.Value</span>
+            <Icon Name="chevron" />
+        </button>
+    }
+}
+
+@code {
+    /// <summary>
+    /// The row to show.
+    /// </summary>
+    [Parameter, EditorRequired] public ISettingsItem Item { get; set; } = default!;
+
+    private ISettingsItem? _subscribed;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_subscribed, Item))
+        {
+            if (_subscribed is not null)
+            {
+                _subscribed.PropertyChanged -= OnChanged;
+            }
+
+            Item.PropertyChanged += OnChanged;
+            _subscribed = Item;
+        }
+    }
+
+    // Rows raise PropertyChanged from background threads (server events): marshal to the circuit.
+    private void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private void Press()
+    {
+        if (Item.Command.CanExecute(null))
+        {
+            Item.Command.Execute(null);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_subscribed is not null)
+        {
+            _subscribed.PropertyChanged -= OnChanged;
+        }
+    }
+}

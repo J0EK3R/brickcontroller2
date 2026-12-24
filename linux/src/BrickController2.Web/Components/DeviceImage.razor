@@ -1,0 +1,30 @@
+@* Picture of a device type (served from the core's embedded images) or a neutral icon when the type has none. *@
+@inject DeviceImages Images
+@{
+    var url = Images.UrlFor(Type, Small);
+}
+@if (url is not null)
+{
+    <img src="@url" alt="@Alt" loading="lazy" />
+}
+else
+{
+    <Icon Name="device" />
+}
+
+@code {
+    /// <summary>
+    /// The device type.
+    /// </summary>
+    [Parameter, EditorRequired] public DeviceType Type { get; set; }
+
+    /// <summary>
+    /// Use the small picture.
+    /// </summary>
+    [Parameter] public bool Small { get; set; } = true;
+
+    /// <summary>
+    /// Alternative text.
+    /// </summary>
+    [Parameter] public string Alt { get; set; } = string.Empty;
+}

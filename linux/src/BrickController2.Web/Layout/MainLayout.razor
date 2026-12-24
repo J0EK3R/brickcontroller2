@@ -1,24 +1,70 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject HostInfo Info
+@inject ClipboardRelay Clipboard
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
-<div class="shell">
-    <header class="top">
-        <span class="brand">BrickController2</span>
-        <nav>
-            <NavLink href="devices" Match="NavLinkMatch.Prefix">Devices</NavLink>
-            <NavLink href="creations" Match="NavLinkMatch.Prefix">Creations</NavLink>
-            <NavLink href="play" Match="NavLinkMatch.Prefix">Play</NavLink>
-            <NavLink href="settings" Match="NavLinkMatch.Prefix">Settings</NavLink>
-            <NavLink href="status" Match="NavLinkMatch.Prefix">Status</NavLink>
-        </nav>
-        @if (Info.Simulate)
+<div class="app">
+    <aside class="sidebar" aria-label="Main navigation">
+        <div class="brand"><Icon Name="plug" />BrickController2</div>
+        <div class="version">v@(Info.Version) @if (Info.Simulate) {<span class="badge sim" title="No real Bluetooth is used">simulation</span>}</div>
+        @foreach (var item in Items)
         {
-            <span class="badge sim" title="No real Bluetooth is used">simulation</span>
+            <NavLink href="@item.Href" Match="@item.Match"><Icon Name="@item.Icon" />@item.Label</NavLink>
         }
-        @if (Info.AuthRequired)
+        <div class="spacer"></div>
+        <div class="side-foot">
+            <ThemeSwitch ShowLabels="false" />
+            @if (Info.AuthRequired)
+            {
+                <form method="post" action="/logout"><button type="submit" class="ghost"><Icon Name="logout" />Log out</button></form>
+            }
+        </div>
+    </aside>
+    <main class="content">@Body</main>
+    <nav class="tabbar" aria-label="Main navigation">
+        @foreach (var item in TabItems)
         {
-            <form method="post" action="/logout" class="logout"><button type="submit" class="link">Log out</button></form>
+            <NavLink href="@item.Href" Match="@item.Match"><Icon Name="@item.Icon" />@item.Label</NavLink>
         }
-    </header>
-    <main>@Body</main>
+    </nav>
 </div>
+<DialogHost />
+<ToastHost />
+
+@code {
+    private sealed record NavItem(string Href, string Label, string Icon, NavLinkMatch Match = NavLinkMatch.Prefix);
+
+    private static readonly NavItem[] Items =
+    [
+        new("devices", "Devices", "device"),
+        new("creations", "Creations", "creation"),
+        new("play", "Play", "play"),
+        new("settings", "Settings", "gear"),
+        new("status", "Status", "status"),
+        new("more", "More", "more"),
+    ];
+
+    // The phone tab bar has five slots: Status moves into "More".
+    private static readonly NavItem[] TabItems = Items.Where(i => i.Href != "status").ToArray();
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // host side code (the MCP token row) copies through the browser of the most recent session
+            Clipboard.SetHandler(async text =>
+            {
+                if (!await JS.InvokeAsync<bool>("bc2.copy", text))
+                {
+                    throw new InvalidOperationException("The browser refused to copy the text.");
+                }
+            });
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Clipboard.SetHandler(null);
+}
