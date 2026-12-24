@@ -1,0 +1,111 @@
+@page "/creations/{Id:int}"
+@inject ICreationManager CreationManager
+
+@if (_creation is null)
+{
+    <h1>Creation not found</h1>
+    <a class="btn" href="creations">Back</a>
+    return;
+}
+
+<h1>@_creation.Name</h1>
+
+@if (_error is not null)
+{
+    <div class="msg err">@_error</div>
+}
+
+<h2>Controller profiles</h2>
+<div class="card row">
+    <input id="new-profile" placeholder="Name of a new profile" @bind="_newName" @bind:event="oninput" />
+    <button id="add-profile" class="primary" @onclick="AddAsync">Add profile</button>
+</div>
+
+@foreach (var profile in Snapshots.Take(_creation.ControllerProfiles))
+{
+    <div class="card profile">
+        <div class="row">
+            @if (_renaming == profile.Id)
+            {
+                <input @bind="_renameText" />
+                <button class="primary" @onclick="() => RenameAsync(profile)">Save</button>
+                <button @onclick="() => _renaming = null">Cancel</button>
+            }
+            else
+            {
+                <strong class="grow">@profile.Name</strong>
+                <span class="muted">@profile.ControllerEvents.Sum(e => e.ControllerActions.Count) action(s)</span>
+                <a class="btn" href="profiles/@profile.Id">Edit</a>
+                <a class="btn primary" href="play?creation=@_creation.Id&profile=@profile.Id">Play</a>
+                <button @onclick="() => StartRename(profile)">Rename</button>
+                <button class="danger" @onclick="() => DeleteAsync(profile)">Delete</button>
+            }
+        </div>
+    </div>
+}
+
+<p><a class="btn" href="creations">Back to creations</a></p>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Creation? _creation;
+    private string _newName = string.Empty;
+    private string? _error;
+    private int? _renaming;
+    private string _renameText = string.Empty;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet() => _creation = CreationManager.Creations.FirstOrDefault(c => c.Id == Id);
+
+    /// <summary>
+    /// Adds a profile when the name is free.
+    /// </summary>
+    private async Task AddAsync()
+    {
+        var name = _newName.Trim();
+        if (name.Length == 0 || _creation is null)
+        {
+            return;
+        }
+
+        if (!await CreationManager.IsControllerProfileNameAvailableAsync(_creation, name))
+        {
+            _error = $"A profile named \"{name}\" already exists.";
+            return;
+        }
+
+        _error = null;
+        await CreationManager.AddControllerProfileAsync(_creation, name);
+        _newName = string.Empty;
+    }
+
+    private void StartRename(ControllerProfile profile)
+    {
+        _renaming = profile.Id;
+        _renameText = profile.Name;
+    }
+
+    /// <summary>
+    /// Renames a profile when the new name is free.
+    /// </summary>
+    private async Task RenameAsync(ControllerProfile profile)
+    {
+        var name = _renameText.Trim();
+        if (name.Length > 0 && name != profile.Name && _creation is not null)
+        {
+            if (!await CreationManager.IsControllerProfileNameAvailableAsync(_creation, name))
+            {
+                _error = $"A profile named \"{name}\" already exists.";
+                return;
+            }
+
+            await CreationManager.RenameControllerProfileAsync(profile, name);
+        }
+
+        _error = null;
+        _renaming = null;
+    }
+
+    private async Task DeleteAsync(ControllerProfile profile) => await CreationManager.DeleteControllerProfileAsync(profile);
+}
