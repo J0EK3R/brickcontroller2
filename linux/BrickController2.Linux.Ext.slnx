@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/core/">
+    <Project Path="../BrickController2/BrickController2/BrickController2.csproj" />
+    <Project Path="../BrickController2/BrickController2.McpServer/BrickController2.McpServer.csproj" />
+    <Project Path="../BrickController2/BrickController2.Mqtt/BrickController2.Mqtt.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/BrickController2.Linux/BrickController2.Linux.csproj" />
+    <Project Path="src/BrickController2.Linux.Ext/BrickController2.Linux.Ext.csproj" />
+    <Project Path="src/BrickController2.Web/BrickController2.Web.csproj" />
+    <Project Path="src/BrickController2.Host/BrickController2.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BrickController2.Linux.Tests/BrickController2.Linux.Tests.csproj" />
+    <Project Path="tests/BrickController2.Linux.Ext.Tests/BrickController2.Linux.Ext.Tests.csproj" />
+  </Folder>
+</Solution>

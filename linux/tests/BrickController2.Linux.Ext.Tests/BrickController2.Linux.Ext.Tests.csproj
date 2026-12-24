@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests of the MCP/MQTT glue: composition order, secret store, MCP over HTTP, MQTT against an in-process broker. -->
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MQTTnet.Server" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BrickController2.Linux.Ext\BrickController2.Linux.Ext.csproj" />
+    <ProjectReference Include="..\..\src\BrickController2.Linux\BrickController2.Linux.csproj" />
+  </ItemGroup>
+
+</Project>
