@@ -142,7 +142,9 @@ internal sealed class FakeMgmtChannel : IMgmtChannel
     public byte[] FeatureBytes { get; set; } = [0xFF, 0x7F, 0x00, 0x00, 31, 31, 5, 0];
     public byte FailWithStatus { get; set; }
 
-    /// <summary>Number of leading non-read commands that fail with <see cref="FailWithStatus"/> before it is reset to success.</summary>
+    /// <summary>
+    /// Number of leading non-read commands that fail with <see cref="FailWithStatus"/> before it is reset to success.
+    /// </summary>
     public int FailuresBeforeSuccess { get; set; } = int.MaxValue;
 
     public MgmtReply Execute(byte[] packet, ushort opcode)
