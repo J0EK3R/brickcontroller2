@@ -21,7 +21,7 @@ namespace BrickController2.Tests.Mqtt;
 /// </summary>
 public class MqttModuleTests
 {
-    private static IContainer BuildContainer(MemoryPreferences? preferences = null)
+    private static IContainer BuildContainer(MemoryPreferences? preferences = null, MqttModule? module = null)
     {
         var builder = new ContainerBuilder();
         var devices = new Mock<IDeviceManager>();
@@ -31,7 +31,7 @@ public class MqttModuleTests
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
-        builder.RegisterModule<MqttModule>(); // no other block is registered: the module stands alone
+        builder.RegisterModule(module ?? new MqttModule()); // no other block is registered: the module stands alone
         return builder.Build();
     }
 
@@ -112,5 +112,22 @@ public class MqttModuleTests
         service.RestartAsync().GetAwaiter().GetResult();
 
         service.Status.Should().Be(new MqttStatus(MqttState.Error, "no broker configured"));
+    }
+
+    [Fact]
+    public void Module_DispatchHook_IsUsedByTheRows_InsteadOfMainThread()
+    {
+        var preferences = new MemoryPreferences();
+        var dispatched = 0;
+        using var container = BuildContainer(preferences, new MqttModule(action => { dispatched++; action(); }));
+        var row = container.Resolve<IEnumerable<ISettingsItem>>().First();
+        row.Attach();
+
+        // switching on without a broker moves the client from Stopped to Error; the row reports that through its dispatcher
+        preferences.Set("Enabled", true, "Mqtt");
+        container.Resolve<IMqttClientService>().RestartAsync().GetAwaiter().GetResult();
+
+        dispatched.Should().BeGreaterThan(0);
+        row.Detach();
     }
 }
