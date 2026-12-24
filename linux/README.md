@@ -13,7 +13,8 @@ Windows and Visual Studio builds are not affected.
 | `src/BrickController2.Web` | Razor class library: pages, components, play session, scan and connection services |
 | `src/BrickController2.Host` | the executable: Kestrel, auth, command line, settings |
 | `tests/BrickController2.Linux.Tests` | unit, composition and in-process host tests (no Bluetooth, root or D-Bus needed) |
-| `scripts/` | `run-tests.sh`, `smoke-simulate.sh`, `ui-smoke.py` |
+| `scripts/` | `run-tests.sh`, `smoke-simulate.sh`, `ui-smoke.py`, `publish-linux-arm64.sh`, `install-linux.sh` |
+| `packaging/` | systemd unit |
 
 ## Build, test, run
 
@@ -36,6 +37,7 @@ tests and `linux/scripts/ui-smoke.py` (Playwright) use.
 --show-token          print the access token and exit
 --regenerate-token    create a new token, print it and exit
 --no-auth             disable the login (loopback URLs only)
+--adv-bench           measure the advertising update time per transport and exit
 ```
 
 ## Data folder
@@ -61,3 +63,38 @@ device disconnects, or the host shuts down.
 Power Functions infrared (no IR hardware), sensors, sharing/clipboard, MCP/MQTT, sequences and macros in the profile
 editor, import/export. The core's `PropertyChanged` events must not be subscribed to on this platform (the core raises
 them through the MAUI main thread), so the pages poll.
+
+## Install on a Raspberry Pi (systemd)
+
+```sh
+linux/scripts/publish-linux-arm64.sh                       # builds linux/artifacts/brickcontroller2-linux-arm64.tar.gz
+scp linux/artifacts/brickcontroller2-linux-arm64.tar.gz pi:/tmp/
+# on the Pi
+tar -xzf /tmp/brickcontroller2-linux-arm64.tar.gz -C /tmp
+sudo /tmp/brickcontroller2-linux-arm64/install/install-linux.sh --enable
+```
+
+The installer creates the system user `brickcontroller2` (member of `bluetooth`, which the stock D-Bus policy lets
+talk to `org.bluez`), installs to `/opt/brickcontroller2`, links `/usr/local/bin/brickcontroller2`, installs the unit
+(`AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW` for the advertising fast path), releases an rfkill block on the
+Bluetooth radio (fresh Raspberry Pi OS images ship with it blocked) and, with `--enable`, restarts the service and
+prints the URL and the token. Data lives in `/var/lib/brickcontroller2`; the token is in
+`/var/lib/brickcontroller2/token` (mode 0600, readable by root and the service user). `--no-lan` listens on
+127.0.0.1 only, `--uninstall [--purge]` removes it again, `--dest-root DIR` is a dry run below `DIR`.
+
+Troubleshooting: `journalctl -u brickcontroller2`, `systemctl status brickcontroller2`, `rfkill list`,
+`brickcontroller2 --adv-bench` (as root, service stopped) prints the advertising update times.
+
+## Tested on hardware
+
+Raspberry Pi 5, Debian 12 aarch64, BlueZ 5.66 (BCM43455), service as systemd unit, 2026-12-24:
+
+| Area | Result |
+|------|--------|
+| Install, service start/restart, login with token, pages, creations + profiles persisted across restart | works |
+| Adapter power / BlueZ D-Bus access as the service user | works (after the MessageWriter fix) |
+| Scan (BlueZ discovery through the UI) | works, no BrickController2 device was in range |
+| Advertising transports | both work; `mgmt` (default for `auto`) 3.7 ms per data update, `bluez` 3.8 ms; every update reaches the controller (HCI trace) |
+| Scan start and an advertiser start at the same moment | the controller can refuse the add ("Failed"); the host retries (fixed) |
+| GATT devices, advertising devices with real motors | not tested (nothing in range of the Pi) |
+| evdev gamepads | not implemented (browser gamepads and the on-screen pad work) |
