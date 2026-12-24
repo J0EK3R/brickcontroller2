@@ -1,0 +1,36 @@
+@page "/settings"
+@inject HostInfo Info
+@inject NavigationManager Nav
+
+<h1>Settings</h1>
+
+@if (Nav.Uri.Contains("regenerated=1", StringComparison.Ordinal))
+{
+    <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again; show the new token with <code>brickcontroller2 --show-token</code>.</div>
+}
+
+<div class="card">
+    <h2>Host</h2>
+    <table>
+        <tr><td>Data folder</td><td>@Info.DataDirectory</td></tr>
+        <tr><td>Listen URL</td><td>@Info.Url</td></tr>
+        <tr><td>Bluetooth adapter</td><td>@Info.Adapter</td></tr>
+        <tr><td>Advertising backend</td><td>@Info.Advertiser</td></tr>
+        <tr><td>Simulation</td><td>@(Info.Simulate ? "yes" : "no")</td></tr>
+    </table>
+    <p class="muted">These values come from the command line and <code>settings.json</code> in the data folder
+        (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt).
+        Edit the file and restart the service to change them.</p>
+</div>
+
+@if (Info.AuthRequired)
+{
+    <div class="card">
+        <h2>Access token</h2>
+        <p>The web UI is protected by a token that is stored in the data folder. The connection is plain HTTP: use it in a trusted network only.</p>
+        <form method="post" action="/settings/token/regenerate">
+            <button type="submit" id="regenerate" class="danger">Generate a new token</button>
+            <span class="muted">This browser stays logged in, all others are logged out.</span>
+        </form>
+    </div>
+}
