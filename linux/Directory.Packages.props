@@ -1,0 +1,8 @@
+<Project>
+  <!-- Reuse every version pinned by the repository (Autofac, xunit, Moq, ...). -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Packages.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <!-- Packages only needed by the Linux host. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
+  </ItemGroup>
+</Project>
