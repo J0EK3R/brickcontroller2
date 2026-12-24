@@ -16,13 +16,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// two events is longer (about 136 ms measured), so a telegram that stays for one dwell is often, but not always
         /// sent; the repeated rotation and the receiver timeout of about 2 s are what makes the telegrams arrive.
         /// </summary>
-        public TimeSpan Dwell { get; init; } = TimeSpan.FromMilliseconds(120);
+        public TimeSpan Dwell { get; set; } = TimeSpan.FromMilliseconds(120);
 
         /// <summary>
         /// Time within which every stream should get a set at least once while multiplexing (about four chances
         /// inside the 2 s receiver timeout). Decides how many streams may be pinned to a set, see <see cref="HotWindow"/>.
         /// </summary>
-        public TimeSpan RepeatBudget { get; init; } = TimeSpan.FromMilliseconds(500);
+        public TimeSpan RepeatBudget { get; set; } = TimeSpan.FromMilliseconds(500);
 
         /// <summary>
         /// A stream that was not on air for this long goes first in the queue. Half of the receiver timeout, clearly
@@ -40,7 +40,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// Upper limit for the number of sets the shaper tries to start. It is only a cap: the real limit of the phone
         /// (16 sets and more were measured) is found at runtime from a failed start, so the value can be generous.
         /// </summary>
-        public int MaxSets { get; init; } = 32;
+        public int MaxSets { get; set; } = 32;
 
         /// <summary>
         /// Delay before the first attempt to start another set after a start failed while other sets run (set limit reached).
@@ -92,6 +92,23 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <see cref="IBluetoothLEAdvertiserDevice.MinUpdateInterval"/>). It only prevents a busy loop: updates are
         /// merged by the shaper anyway.
         /// </summary>
-        public TimeSpan MinUpdateInterval { get; init; } = TimeSpan.FromMilliseconds(20);
+        /// <remarks>
+        /// 20 ms (the test with 100 ms pacing showed no benefit). Changeable at runtime (MCP tool advertising_shaper,
+        /// minUpdateIntervalMs).
+        /// </remarks>
+        public TimeSpan MinUpdateInterval { get; set; } = TimeSpan.FromMilliseconds(20);
+
+        /// <summary>
+        /// Advertising interval in milliseconds that every new set is started with; 0 = the interval the device requests.
+        /// Read when a set is created, so a change applies to the next start (or restart) of a set. Changeable at runtime
+        /// (MCP tool advertising_shaper, advertisingIntervalMs).
+        /// </summary>
+        public int AdvertisingIntervalMs { get; set; }
+
+        /// <summary>
+        /// Advertising type every new set is started with (connectable = the behaviour of the app so far). Read when a set
+        /// is created, so a change applies to the next start (or restart) of a set.
+        /// </summary>
+        public AdvertisingSetType AdvertisingType { get; set; } = AdvertisingSetType.Connectable;
     }
 }

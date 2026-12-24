@@ -30,6 +30,8 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private readonly TimeSpan _startTimeout;
     private readonly ILogger _logger;
     private readonly int _index;
+    private readonly int _intervalOverrideMs;
+    private readonly AdvertisingSetType _type;
 
     // The pending completion sources are exchanged atomically by the callbacks (binder thread) and the
     // operations (caller thread), so a result is consumed exactly once.
@@ -76,8 +78,12 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// <param name="index">number of the set (used in log messages)</param>
     /// <param name="startTimeout">time the start callback may take; longer than the other callbacks because a slow start
     /// is not a failure (a success returns at once)</param>
-    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0, TimeSpan? startTimeout = null)
+    /// <param name="intervalOverrideMs">advertising interval in milliseconds that replaces the one the device requests, 0 = use the device's</param>
+    /// <param name="type">advertising type (connectable / scannable flags of the legacy parameters)</param>
+    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0, TimeSpan? startTimeout = null, int intervalOverrideMs = 0, AdvertisingSetType type = AdvertisingSetType.Connectable)
     {
+        _intervalOverrideMs = intervalOverrideMs;
+        _type = type;
         _startTimeout = startTimeout ?? WaitAsyncTimeout;
         _advertiser = advertiser;
         _logger = logger;
@@ -86,6 +92,47 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
     /// <inheritdoc />
     public event Action<IAdvertisingSlot>? Lost;
+
+    /// <inheritdoc />
+    public string? LastFailure => _lastFailure;
+
+    /// <inheritdoc />
+    public int CallbackTimeouts => _callbackTimeouts;
+
+    private volatile string? _lastFailure;
+    private int _callbackTimeouts;
+
+    // callback bookkeeping (diagnostics): one immutable stamp per callback kind, so time and status are read together;
+    // the counters are updated with Interlocked. Cost per call: one small allocation and a clock read.
+    private volatile AdvertisingCallbackStamp? _lastStartCallback;
+    private volatile AdvertisingCallbackStamp? _lastUpdateCallback;
+    private volatile AdvertisingCallbackStamp? _lastStopCallback;
+    private long _lastUpdateIssuedTicks;
+    private long _updatesIssued;
+    private long _callbacksReceived;
+
+    // what the set was really started with (diagnostics, written by StartAsync)
+    private volatile string? _startedType;
+    private double _startedIntervalMs;
+
+    /// <inheritdoc />
+    public AdvertisingSlotCallbackInfo? CallbackInfo
+    {
+        get
+        {
+            long issued = Interlocked.Read(ref _lastUpdateIssuedTicks);
+            return new AdvertisingSlotCallbackInfo(
+                _lastStartCallback,
+                _lastUpdateCallback,
+                _lastStopCallback,
+                issued == 0 ? null : new DateTimeOffset(issued, TimeSpan.Zero),
+                Interlocked.Read(ref _updatesIssued),
+                Interlocked.Read(ref _callbacksReceived),
+                Volatile.Read(ref _callbackTimeouts),
+                _startedType,
+                _startedType == null ? null : Volatile.Read(ref _startedIntervalMs));
+        }
+    }
 
     /// <summary>
     /// true if an advertising set is running
@@ -101,18 +148,41 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
             return Task.FromResult(false);
         }
 
+        int interval = ResolveInterval(advertisingInterval);
         _parameters = new AdvertisingSetParameters.Builder()
             .SetLegacyMode(true)
-            .SetConnectable(true)
-            .SetScannable(true)
-            .SetInterval(advertisingInterval.ToInterval())
+            .SetConnectable(_type == AdvertisingSetType.Connectable)
+            .SetScannable(_type != AdvertisingSetType.NonConnectable)
+            .SetInterval(interval)
             .SetTxPowerLevel(txPowerLevel.ToTxPowerLevel())
             .Build();
+        Volatile.Write(ref _startedIntervalMs, interval * IntervalUnitMs);
+        _startedType = _type.ToString();
         _manufacturerId = manufacturerId;
         _latestData = rawData;
         _stopRequested = false;
 
         return StartCoreAsync();
+    }
+
+    /// <summary>
+    /// Length of one unit of the Android advertising interval in milliseconds.
+    /// </summary>
+    private const double IntervalUnitMs = 0.625;
+
+    /// <summary>
+    /// The interval this set starts with in Android units: the override if one is set (clamped to the limits of the platform,
+    /// IntervalMin is 160 units = 100 ms, so a shorter override is raised to that), else the one the device requested.
+    /// </summary>
+    private int ResolveInterval(AdvertisingInterval requested)
+    {
+        if (_intervalOverrideMs <= 0)
+        {
+            return requested.ToInterval();
+        }
+
+        int units = (int)Math.Round(_intervalOverrideMs / IntervalUnitMs);
+        return Math.Clamp(units, AdvertisingSetParameters.IntervalMin, AdvertisingSetParameters.IntervalMax);
     }
 
     /// <summary>
@@ -144,6 +214,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         try
         {
+            NoteUpdateIssued();
             advertisingSet.SetAdvertisingData(BuildData(manufacturerId, rawData));
 
             return await WaitForResultAsync(advertisingUpdated, "updating the advertised data").ConfigureAwait(false);
@@ -271,6 +342,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         }
         catch (TimeoutException)
         {
+            Interlocked.Increment(ref _callbackTimeouts);
             // the callback may still arrive later, the state is then corrected by the callback
             _logger.LogDebug("Advertising set {Index}: no callback within {Timeout} ms while {Operation}", _index, wait.TotalMilliseconds, operation);
             return true;
@@ -295,6 +367,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         try
         {
             // the result arrives in OnAdvertisingDataSet; a failure is logged there
+            NoteUpdateIssued();
             advertisingSet.SetAdvertisingData(BuildData(latestManufacturerId, latestData));
         }
         catch (Exception ex)
@@ -311,6 +384,24 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
+    /// Counts an update that is about to be issued to the platform and remembers the time (diagnostics).
+    /// </summary>
+    private void NoteUpdateIssued()
+    {
+        Interlocked.Increment(ref _updatesIssued);
+        Interlocked.Exchange(ref _lastUpdateIssuedTicks, DateTimeOffset.UtcNow.UtcTicks);
+    }
+
+    /// <summary>
+    /// Creates the stamp of a callback that just arrived and counts it (diagnostics).
+    /// </summary>
+    private AdvertisingCallbackStamp NoteCallback(AdvertiseResult status, string? text = null)
+    {
+        Interlocked.Increment(ref _callbacksReceived);
+        return new AdvertisingCallbackStamp(DateTimeOffset.UtcNow, text ?? status.ToString());
+    }
+
+    /// <summary>
     /// Builds the advertised data: only the manufacturer specific data.
     /// </summary>
     private static AdvertiseData BuildData(ushort manufacturerId, byte[] rawData)
@@ -324,6 +415,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         bool success = status == AdvertiseResult.Success;
         if (!success)
         {
+            _lastFailure = $"{operation}: {status}";
             _logger.LogWarning("Advertising set {Index}: {Operation} failed with status {Status}", _index, operation, status);
         }
 
@@ -336,6 +428,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         if (!_disposed)
         {
+            _lastUpdateCallback = NoteCallback(status);
             Complete(ref _advertisingUpdated, status, "updating the advertised data");
         }
     }
@@ -350,6 +443,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         }
 
         _startPending = false;
+        _lastStartCallback = NoteCallback(status);
 
         if (status == AdvertiseResult.Success && advertisingSet != null)
         {
@@ -377,6 +471,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         if (!_disposed)
         {
+            _lastStopCallback = NoteCallback(AdvertiseResult.Success, "Stopped");
             Interlocked.Exchange(ref _advertisingStopped, null)?.TrySetResult(true);
 
             // a set that disappears although nobody asked for it is reported to the owner
