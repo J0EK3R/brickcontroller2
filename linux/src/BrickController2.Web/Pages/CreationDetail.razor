@@ -29,34 +29,55 @@
     <EmptyState Icon="sliders" Title="No profiles yet" Text="A profile maps the inputs of a controller to device channels." />
 }
 
-<div class="stack" id="profile-list">
-    @foreach (var profile in profiles)
-    {
-        var actions = profile.ControllerEvents.Sum(e => e.ControllerActions.Count);
-        var devices = profile.ControllerEvents.SelectMany(e => e.ControllerActions).Select(a => a.DeviceId).Distinct().Select(i => DeviceManager.GetDeviceById(i)).OfType<Device>().ToList();
-        <div class="card profile" data-name="@profile.Name">
-            <div class="row">
-                <Icon Name="sliders" />
-                <a class="grow" href="profiles/@profile.Id"><strong>@profile.Name</strong></a>
-                <span class="badge">@actions action@(actions == 1 ? "" : "s")</span>
-            </div>
-            <div class="muted">@(devices.Count == 0 ? "No devices used" : string.Join(", ", devices.Select(d => d.Name)))</div>
-            <div class="actions">
-                <a class="btn primary" href="play?creation=@_creation.Id&profile=@profile.Id"><Icon Name="play" />Play</a>
-                <a class="btn" href="profiles/@profile.Id"><Icon Name="edit" />Edit</a>
-                <button @onclick="() => RenameAsync(profile)"><Icon Name="edit" />Rename</button>
-                <button @onclick="() => CopyAsync(profile)"><Icon Name="copy" />Copy</button>
-                <button @onclick="() => ExportAsync(profile)"><Icon Name="export" />Export</button>
-                <button class="danger" @onclick="() => DeleteAsync(profile)"><Icon Name="delete" />Delete</button>
-            </div>
-        </div>
-    }
-</div>
+@if (profiles.Count > 0)
+{
+    <div class="toolbar"><ViewMenu StorageKey="profiles" @bind-Mode="_mode" /></div>
+}
+
+<ListView TItem="ControllerProfile" Items="profiles" Mode="_mode" Id="profile-list" ItemClass="profile" ItemKey="@(p => p.Id)"
+          ItemAttributes="@(p => new KeyValuePair<string, object>[] { new("data-name", p.Name) })"
+          Name="@(p => p.Name)" Href='@(p => "profiles/" + p.Id)' IconName="sliders" Columns="_columns"
+          Subtitle="@(p => DevicesText(p))">
+    <Badges Context="profile">
+        <span class="badge">@ActionsText(profile)</span>
+    </Badges>
+    <Actions Context="profile">
+        <a class="btn primary" title="Play" href="play?creation=@_creation!.Id&profile=@profile.Id"><Icon Name="play" />Play</a>
+        <a class="btn lv-hide-compact" href="profiles/@profile.Id"><Icon Name="edit" />Edit</a>
+        <button title="Rename" @onclick="() => RenameAsync(profile)"><Icon Name="edit" />Rename</button>
+        <button title="Copy" @onclick="() => CopyAsync(profile)"><Icon Name="copy" />Copy</button>
+        <button title="Export" @onclick="() => ExportAsync(profile)"><Icon Name="export" />Export</button>
+        <button class="danger" title="Delete" @onclick="() => DeleteAsync(profile)"><Icon Name="delete" />Delete</button>
+    </Actions>
+</ListView>
 
 @code {
     [Parameter] public int Id { get; set; }
 
     private Creation? _creation;
+    private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
+    private IReadOnlyList<ListColumn<ControllerProfile>> _columns = [];
+
+    private static int ActionCount(ControllerProfile p) => p.ControllerEvents.Sum(e => e.ControllerActions.Count);
+
+    private static string ActionsText(ControllerProfile p) => $"{ActionCount(p)} action{(ActionCount(p) == 1 ? "" : "s")}";
+
+    /// <summary>
+    /// Names of the devices the actions of a profile use ("No devices used" when none).
+    /// </summary>
+    private string DevicesText(ControllerProfile p)
+    {
+        var devices = p.ControllerEvents.SelectMany(e => e.ControllerActions).Select(a => a.DeviceId).Distinct()
+            .Select(i => DeviceManager.GetDeviceById(i)).OfType<Device>().ToList();
+        return devices.Count == 0 ? "No devices used" : string.Join(", ", devices.Select(d => d.Name));
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _columns =
+    [
+        new("Actions", p => ActionCount(p).ToString(), p => ActionCount(p)),
+        new("Devices", p => DevicesText(p), p => DevicesText(p)),
+    ];
 
     /// <inheritdoc />
     protected override void OnParametersSet() => _creation = CreationManager.Creations.FirstOrDefault(c => c.Id == Id);

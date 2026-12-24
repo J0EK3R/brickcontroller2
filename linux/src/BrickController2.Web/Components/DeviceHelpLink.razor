@@ -1,0 +1,25 @@
+@* Help button (?) of a device type: opens the help page of the type (the same topic the app uses, devices/<type>).
+   Renders nothing for device types without a help topic. *@
+@inject HelpPages Pages
+
+@if (Pages.TopicFor(Type) is { } topic)
+{
+    <a class="btn @Class" id="@Id" href="help/@topic" title="Help for @Names.Of(Type)" aria-label="Help for @Names.Of(Type)" data-help-topic="@topic"><Icon Name="help" />Help</a>
+}
+
+@code {
+    /// <summary>
+    /// The device type.
+    /// </summary>
+    [Parameter, EditorRequired] public DeviceType Type { get; set; }
+
+    /// <summary>
+    /// Extra CSS classes of the button.
+    /// </summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>
+    /// Optional element id.
+    /// </summary>
+    [Parameter] public string? Id { get; set; }
+}

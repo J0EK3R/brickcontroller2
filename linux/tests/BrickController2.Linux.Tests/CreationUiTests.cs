@@ -7,6 +7,7 @@ using Autofac;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.InputDevice;
+using BrickController2.Web.Components;
 using BrickController2.Web.Services;
 using FluentAssertions;
 using Xunit;
@@ -274,5 +275,48 @@ public class HelpPagesTests
         rendered!.Value.Html.Should().Contain("<h1");
         rendered.Value.Html.Should().NotContain("<script");
         (await pages.RenderAsync("pages/does-not-exist", CultureInfo.GetCultureInfo("en"))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TopicFor_FollowsTheAppMapping_AndIsNullWithoutDocument()
+    {
+        using var h = await Harness.CreateAsync();
+        var pages = h.Container.Resolve<HelpPages>();
+        pages.TopicFor(DeviceType.SBrick).Should().Be("devices/sbrick");
+        pages.TopicFor(DeviceType.MK4).Should().Be("devices/mk4");
+
+        // every returned topic really exists as a document; types without one return null (no help button is drawn)
+        foreach (var type in Enum.GetValues<DeviceType>())
+        {
+            var topic = pages.TopicFor(type);
+            (topic is null).Should().Be(!pages.Topics.Any(t => t.Path == $"devices/{type.ToString().ToLowerInvariant()}"), $"{type}");
+        }
+    }
+}
+
+/// <summary>
+/// The view modes of the list pages: stable keys, the order of the menu and tolerance against stale stored values.
+/// </summary>
+public class ListViewModeTests
+{
+    [Fact]
+    public void All_HasTheEightExplorerViewsInMenuOrder()
+    {
+        ListViewInfo.All.Select(i => i.Mode).Should().Equal(
+            ListViewMode.ExtraLarge, ListViewMode.Large, ListViewMode.Medium, ListViewMode.Small,
+            ListViewMode.List, ListViewMode.Details, ListViewMode.Tiles, ListViewMode.Content);
+        ListViewInfo.All.Select(i => i.Key).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public void FromKey_RoundTrips_AndIgnoresUnknownValues()
+    {
+        foreach (var info in ListViewInfo.All)
+        {
+            ListViewInfo.FromKey(info.Key).Should().Be(info.Mode);
+        }
+
+        ListViewInfo.FromKey("nonsense").Should().BeNull();
+        ListViewInfo.FromKey(null).Should().BeNull();
     }
 }
