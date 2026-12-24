@@ -129,6 +129,9 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
         }
     }
 
+    /// <summary>Number of Add Extended Advertising Parameters commands received.</summary>
+    public int ParamsCommands { get; private set; }
+
     /// <summary>Numbers that expired through their timeout.</summary>
     public List<int> Expired { get; } = [];
 
@@ -160,6 +163,7 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
                     Removed.Add(instance);
                     return new MgmtReply(opcode, 0, []);
                 case MgmtProtocol.OpAddExtAdvParams:
+                    ParamsCommands++;
                     Active.Add(instance);
                     SetLifetime(instance, BitConverter.ToUInt32(packet, 7), BitConverter.ToUInt16(packet, 13)); // kernel: hci_add_adv_instance resets the lifetime
                     return new MgmtReply(opcode, 0, []);
@@ -602,6 +606,58 @@ public class KernelTimeoutTests
 
         public void Dispose()
         {
+        }
+    }
+}
+
+/// <summary>
+/// A busy or starved thread pool must neither delay the keep-alive nor the timers of the host.
+/// </summary>
+public class PoolIndependenceTests
+{
+    [Fact]
+    public async Task TheKeepAliveRunsOnItsOwnThreadEvenWhenEveryPoolThreadIsBlocked()
+    {
+        var kernel = new KernelLikeMgmtChannel();
+        var transport = MgmtAdvertisingTransport.TryCreate(kernel, 0)!; // real clock and the real keep-alive thread
+        await transport.SetAsync(5, 0xF0FF, [1], AdvertisingInterval.Low, TxPowerLevel.High);
+        System.Threading.ThreadPool.GetMinThreads(out var workers, out _);
+        var release = new System.Threading.ManualResetEventSlim();
+        for (var i = 0; i < workers * 8; i++)
+        {
+            _ = Task.Run(() => release.Wait()); // blocks the pool, a pool timer could not fire now
+        }
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3.4));
+            kernel.Elapse(0); // no clock advance: the kernel model only counts what it is told
+            kernel.ParamsCommands.Should().BeGreaterThan(1, "the keep-alive sent parameters again although the pool was blocked");
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public void TheHostRaisesTheThreadPoolMinimumButNeverLowersIt()
+    {
+        System.Threading.ThreadPool.GetMinThreads(out var workers, out var io);
+        try
+        {
+            System.Threading.ThreadPool.SetMinThreads(workers, io);
+            BrickController2.Host.HostRunner.RaiseThreadPoolMinimum();
+            System.Threading.ThreadPool.GetMinThreads(out var raised, out var raisedIo);
+            raised.Should().BeGreaterThanOrEqualTo(32);
+            raisedIo.Should().BeGreaterThanOrEqualTo(32);
+            BrickController2.Host.HostRunner.RaiseThreadPoolMinimum();
+            System.Threading.ThreadPool.GetMinThreads(out var again, out _);
+            again.Should().Be(raised);
+        }
+        finally
+        {
+            System.Threading.ThreadPool.SetMinThreads(workers, io);
         }
     }
 }
