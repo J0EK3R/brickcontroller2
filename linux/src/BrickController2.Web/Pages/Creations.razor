@@ -1,0 +1,102 @@
+@page "/creations"
+@inject ICreationManager CreationManager
+
+<h1>Creations</h1>
+
+@if (_error is not null)
+{
+    <div class="msg err">@_error</div>
+}
+
+<div class="card row">
+    <input id="new-creation" placeholder="Name of a new creation" @bind="_newName" @bind:event="oninput" @onkeydown="OnKey" />
+    <button id="add-creation" class="primary" @onclick="AddAsync">Add creation</button>
+</div>
+
+@foreach (var creation in Snapshots.Take(CreationManager.Creations))
+{
+    <div class="card creation">
+        <div class="row">
+            @if (_renaming == creation.Id)
+            {
+                <input @bind="_renameText" />
+                <button class="primary" @onclick="() => RenameAsync(creation)">Save</button>
+                <button @onclick="() => _renaming = null">Cancel</button>
+            }
+            else
+            {
+                <strong class="grow">@creation.Name</strong>
+                <span class="muted">@creation.ControllerProfiles.Count profile(s)</span>
+                <a class="btn" href="creations/@creation.Id">Open</a>
+                <button @onclick="() => StartRename(creation)">Rename</button>
+                <button class="danger" @onclick="() => DeleteAsync(creation)">Delete</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private string _newName = string.Empty;
+    private string? _error;
+    private int? _renaming;
+    private string _renameText = string.Empty;
+
+    /// <summary>
+    /// Adds a creation when the name is free.
+    /// </summary>
+    private async Task AddAsync()
+    {
+        var name = _newName.Trim();
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        if (!await CreationManager.IsCreationNameAvailableAsync(name))
+        {
+            _error = $"A creation named \"{name}\" already exists.";
+            return;
+        }
+
+        _error = null;
+        await CreationManager.AddCreationAsync(name);
+        _newName = string.Empty;
+    }
+
+    private async Task OnKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await AddAsync();
+        }
+    }
+
+    private void StartRename(Creation creation)
+    {
+        _renaming = creation.Id;
+        _renameText = creation.Name;
+    }
+
+    /// <summary>
+    /// Renames a creation when the new name is free.
+    /// </summary>
+    private async Task RenameAsync(Creation creation)
+    {
+        var name = _renameText.Trim();
+        if (name.Length > 0 && name != creation.Name)
+        {
+            if (!await CreationManager.IsCreationNameAvailableAsync(name))
+            {
+                _error = $"A creation named \"{name}\" already exists.";
+                return;
+            }
+
+            await CreationManager.RenameCreationAsync(creation, name);
+        }
+
+        _error = null;
+        _renaming = null;
+    }
+
+    private async Task DeleteAsync(Creation creation) => await CreationManager.DeleteCreationAsync(creation);
+}
