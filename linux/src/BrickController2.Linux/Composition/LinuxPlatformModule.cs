@@ -47,6 +47,9 @@ public sealed class LinuxPlatformModule : Module
     protected override void Load(ContainerBuilder builder)
     {
         builder.RegisterInstance(_options);
+
+        // the core posts PropertyChanged to the MAUI main thread; this host has none (see OrderedDispatcher)
+        OrderedDispatcher.Install();
         builder.RegisterType<NullInfraredService>().As<IInfraredService>().SingleInstance();
         builder.RegisterType<HostMainThreadService>().As<IMainThreadService>().SingleInstance();
         builder.RegisterType<HostBackgroundService>().As<IBackgroundService>().SingleInstance();
