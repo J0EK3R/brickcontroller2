@@ -1,111 +1,123 @@
 @page "/creations/{Id:int}"
 @inject ICreationManager CreationManager
+@inject IDeviceManager DeviceManager
+@inject SharingService Sharing
+@inject IDialogService Dialogs
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
 @if (_creation is null)
 {
-    <h1>Creation not found</h1>
-    <a class="btn" href="creations">Back</a>
+    <PageHeader Title="Creation not found" BackHref="creations" />
     return;
 }
 
-<h1>@_creation.Name</h1>
+<PageHeader Title="@_creation.Name" Subtitle="Controller profiles of this creation" BackHref="creations">
+    <Actions>
+        <button @onclick="ImportProfile" id="import-profile"><Icon Name="import" />Import profile</button>
+        <button title="Export creation" @onclick="ExportAsync"><Icon Name="export" />Export</button>
+        <button class="primary" id="add-profile" @onclick="AddAsync"><Icon Name="plus" />New profile</button>
+    </Actions>
+</PageHeader>
 
-@if (_error is not null)
+@{
+    var profiles = Snapshots.Take(_creation.ControllerProfiles);
+}
+@if (profiles.Count == 0)
 {
-    <div class="msg err">@_error</div>
+    <EmptyState Icon="sliders" Title="No profiles yet" Text="A profile maps the inputs of a controller to device channels." />
 }
 
-<h2>Controller profiles</h2>
-<div class="card row">
-    <input id="new-profile" placeholder="Name of a new profile" @bind="_newName" @bind:event="oninput" />
-    <button id="add-profile" class="primary" @onclick="AddAsync">Add profile</button>
-</div>
-
-@foreach (var profile in Snapshots.Take(_creation.ControllerProfiles))
-{
-    <div class="card profile">
-        <div class="row">
-            @if (_renaming == profile.Id)
-            {
-                <input @bind="_renameText" />
-                <button class="primary" @onclick="() => RenameAsync(profile)">Save</button>
-                <button @onclick="() => _renaming = null">Cancel</button>
-            }
-            else
-            {
-                <strong class="grow">@profile.Name</strong>
-                <span class="muted">@profile.ControllerEvents.Sum(e => e.ControllerActions.Count) action(s)</span>
-                <a class="btn" href="profiles/@profile.Id">Edit</a>
-                <a class="btn primary" href="play?creation=@_creation.Id&profile=@profile.Id">Play</a>
-                <button @onclick="() => StartRename(profile)">Rename</button>
-                <button class="danger" @onclick="() => DeleteAsync(profile)">Delete</button>
-            }
+<div class="stack" id="profile-list">
+    @foreach (var profile in profiles)
+    {
+        var actions = profile.ControllerEvents.Sum(e => e.ControllerActions.Count);
+        var devices = profile.ControllerEvents.SelectMany(e => e.ControllerActions).Select(a => a.DeviceId).Distinct().Select(i => DeviceManager.GetDeviceById(i)).OfType<Device>().ToList();
+        <div class="card profile" data-name="@profile.Name">
+            <div class="row">
+                <Icon Name="sliders" />
+                <a class="grow" href="profiles/@profile.Id"><strong>@profile.Name</strong></a>
+                <span class="badge">@actions action@(actions == 1 ? "" : "s")</span>
+            </div>
+            <div class="muted">@(devices.Count == 0 ? "No devices used" : string.Join(", ", devices.Select(d => d.Name)))</div>
+            <div class="actions">
+                <a class="btn primary" href="play?creation=@_creation.Id&profile=@profile.Id"><Icon Name="play" />Play</a>
+                <a class="btn" href="profiles/@profile.Id"><Icon Name="edit" />Edit</a>
+                <button @onclick="() => RenameAsync(profile)"><Icon Name="edit" />Rename</button>
+                <button @onclick="() => CopyAsync(profile)"><Icon Name="copy" />Copy</button>
+                <button @onclick="() => ExportAsync(profile)"><Icon Name="export" />Export</button>
+                <button class="danger" @onclick="() => DeleteAsync(profile)"><Icon Name="delete" />Delete</button>
+            </div>
         </div>
-    </div>
-}
-
-<p><a class="btn" href="creations">Back to creations</a></p>
+    }
+</div>
 
 @code {
     [Parameter] public int Id { get; set; }
 
     private Creation? _creation;
-    private string _newName = string.Empty;
-    private string? _error;
-    private int? _renaming;
-    private string _renameText = string.Empty;
 
     /// <inheritdoc />
     protected override void OnParametersSet() => _creation = CreationManager.Creations.FirstOrDefault(c => c.Id == Id);
 
-    /// <summary>
-    /// Adds a profile when the name is free.
-    /// </summary>
-    private async Task AddAsync()
+    private async Task<string?> AskNameAsync(string title, string initial)
     {
-        var name = _newName.Trim();
-        if (name.Length == 0 || _creation is null)
+        var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
+        if (!result.IsOk || _creation is null)
         {
-            return;
+            return null;
         }
 
+        var name = result.Result.Trim();
         if (!await CreationManager.IsControllerProfileNameAvailableAsync(_creation, name))
         {
-            _error = $"A profile named \"{name}\" already exists.";
-            return;
+            Toasts.ShowError($"A profile named \"{name}\" already exists.");
+            return null;
         }
 
-        _error = null;
-        await CreationManager.AddControllerProfileAsync(_creation, name);
-        _newName = string.Empty;
+        return name;
     }
 
-    private void StartRename(ControllerProfile profile)
+    private async Task AddAsync()
     {
-        _renaming = profile.Id;
-        _renameText = profile.Name;
+        if (_creation is not null && await AskNameAsync("Name of the new profile", string.Empty) is { } name)
+        {
+            var profile = await CreationManager.AddControllerProfileAsync(_creation, name);
+            Nav.NavigateTo($"profiles/{profile.Id}");
+        }
     }
 
-    /// <summary>
-    /// Renames a profile when the new name is free.
-    /// </summary>
     private async Task RenameAsync(ControllerProfile profile)
     {
-        var name = _renameText.Trim();
-        if (name.Length > 0 && name != profile.Name && _creation is not null)
+        if (await AskNameAsync("New name", profile.Name) is { } name)
         {
-            if (!await CreationManager.IsControllerProfileNameAvailableAsync(_creation, name))
-            {
-                _error = $"A profile named \"{name}\" already exists.";
-                return;
-            }
-
             await CreationManager.RenameControllerProfileAsync(profile, name);
         }
-
-        _error = null;
-        _renaming = null;
     }
 
-    private async Task DeleteAsync(ControllerProfile profile) => await CreationManager.DeleteControllerProfileAsync(profile);
+    private async Task CopyAsync(ControllerProfile profile)
+    {
+        if (_creation is not null && await AskNameAsync("Name of the copy", profile.Name + " copy") is { } name)
+        {
+            await Sharing.CopyAsync(_creation, profile, name);
+            Toasts.Show("Copied.");
+        }
+    }
+
+    private async Task ExportAsync() =>
+        await JS.InvokeVoidAsync("bc2.download", SharingService.FileName(_creation!.Name, ShareKind.Creation), await Sharing.ExportAsync(_creation));
+
+    private async Task ExportAsync(ControllerProfile profile) =>
+        await JS.InvokeVoidAsync("bc2.download", SharingService.FileName(profile.Name, ShareKind.Profile), await Sharing.ExportAsync(profile));
+
+    private void ImportProfile() => Nav.NavigateTo($"share?creation={Id}");
+
+    private async Task DeleteAsync(ControllerProfile profile)
+    {
+        if (await Dialogs.ShowQuestionDialogAsync("Delete profile", $"Delete the profile \"{profile.Name}\"?", "Delete", "Cancel", default))
+        {
+            await CreationManager.DeleteControllerProfileAsync(profile);
+        }
+    }
 }
