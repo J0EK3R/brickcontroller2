@@ -111,13 +111,19 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
     /// <summary>Kernel status "Failed": returned when the controller refuses a command because it is busy (see <see cref="SetAsync"/>).</summary>
     private const byte StatusFailed = 0x03;
 
-    /// <summary>Kernel status "Invalid Parameters": returned when removing an instance that does not exist.</summary>
+    /// <summary>
+    /// Kernel status "Invalid Parameters": returned when removing an instance that does not exist.
+    /// </summary>
     private const byte StatusInvalidParameters = 0x0D;
 
-    /// <summary>Number of attempts for a command the controller rejects while it is switching scan/advertise state.</summary>
+    /// <summary>
+    /// Number of attempts for a command the controller rejects while it is switching scan/advertise state.
+    /// </summary>
     private const int BusyAttempts = 6;
 
-    /// <summary>Pause between two attempts.</summary>
+    /// <summary>
+    /// Pause between two attempts.
+    /// </summary>
     private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMilliseconds(100);
 
     /// <inheritdoc />
@@ -356,7 +362,9 @@ public static class AdvertisingTransportSelector
 /// </summary>
 public sealed class MgmtCommandException : InvalidOperationException
 {
-    /// <summary>Creates the exception for a failed command.</summary>
+    /// <summary>
+    /// Creates the exception for a failed command.
+    /// </summary>
     /// <param name="opcode">Command opcode.</param>
     /// <param name="status">Management status code.</param>
     public MgmtCommandException(ushort opcode, byte status)
@@ -365,6 +373,8 @@ public sealed class MgmtCommandException : InvalidOperationException
         Status = status;
     }
 
-    /// <summary>Management status code of the reply.</summary>
+    /// <summary>
+    /// Management status code of the reply.
+    /// </summary>
     public byte Status { get; }
 }

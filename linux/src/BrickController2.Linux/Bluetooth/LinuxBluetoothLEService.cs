@@ -40,7 +40,9 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         _logger = logger;
     }
 
-    /// <summary>Time a targeted discovery may take to find a device that BlueZ has forgotten.</summary>
+    /// <summary>
+    /// Time a targeted discovery may take to find a device that BlueZ has forgotten.
+    /// </summary>
     public TimeSpan KnownDeviceDiscoveryTimeout { get; set; } = TimeSpan.FromSeconds(8);
 
     /// <inheritdoc />

@@ -12,10 +12,14 @@ namespace BrickController2.Linux.Bluetooth;
 /// </summary>
 public interface IAdvertisingTransport
 {
-    /// <summary>Name for logs and the status page.</summary>
+    /// <summary>
+    /// Name for logs and the status page.
+    /// </summary>
     string Name { get; }
 
-    /// <summary>Highest number of parallel instances this transport can hold.</summary>
+    /// <summary>
+    /// Highest number of parallel instances this transport can hold.
+    /// </summary>
     int MaxInstances { get; }
 
     /// <summary>
@@ -28,7 +32,9 @@ public interface IAdvertisingTransport
     /// <param name="txPower">Requested TX power class.</param>
     Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower);
 
-    /// <summary>Stops an instance.</summary>
+    /// <summary>
+    /// Stops an instance.
+    /// </summary>
     Task RemoveAsync(int instance);
 }
 
@@ -38,7 +44,9 @@ public interface IAdvertisingTransport
 /// </summary>
 public static class AdvertisementBuilder
 {
-    /// <summary>Maximum size of legacy advertising data.</summary>
+    /// <summary>
+    /// Maximum size of legacy advertising data.
+    /// </summary>
     public const int MaxLength = 31;
 
     private static readonly byte[] FlagsAd = [0x02, 0x01, 0x06];
