@@ -98,6 +98,9 @@ public sealed class McpControlModule : Module
         builder.RegisterType<ListManualDevicesTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<AddManualDevicesTool>().As<IMcpTool>().SingleInstance();
 
+        // the platform registers IAdvertisingShaperDiagnostics (Android, Linux); elsewhere the tool answers 'not supported'
+        builder.RegisterType<AdvertisingShaperTool>().As<IMcpTool>().SingleInstance();
+
         builder.RegisterDecorator<ControlAppInfoToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(AppInfoTool));
         builder.RegisterDecorator<ControlStopAllToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(StopAllTool));
         builder.RegisterDecorator<ControlOutputsToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(GetOutputsTool));
