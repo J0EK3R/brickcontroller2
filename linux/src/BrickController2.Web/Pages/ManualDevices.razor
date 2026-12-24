@@ -15,6 +15,7 @@
     <input class="search" type="search" id="manual-search" placeholder="Search vendor, type or name" @bind="_search" @bind:event="oninput" />
     <button @onclick="() => SetAll(true)">Expand all</button>
     <button @onclick="() => SetAll(false)">Collapse all</button>
+    <ViewMenu StorageKey="manual" @bind-Mode="_mode" />
 </div>
 
 @if (_groups.Count == 0)
@@ -34,17 +35,17 @@
             </button>
             @if (open)
             {
-                @foreach (var entry in group.Entries.Where(MatchesEntry))
-                {
-                    <label class="check-row" data-key="@entry.Key">
-                        <input type="checkbox" checked="@_ticked.Contains(entry.Key)" @onchange="e => Tick(entry, (bool)(e.Value ?? false))" />
-                        <span class="label">@entry.Data.Name <span class="muted">(@entry.Data.Address)</span></span>
-                        @if (entry.Existing is not null)
-                        {
-                            <span class="badge ok">added</span>
-                        }
-                    </label>
-                }
+                <ListView TItem="ManualEntry" Items="group.Entries.Where(MatchesEntry).ToList()" Mode="_mode" ItemClass="manual-entry"
+                          ItemKey="@(e => e.Key)" ItemAttributes="@(e => new KeyValuePair<string, object>[] { new("data-key", e.Key) })"
+                          Name="@(e => e.Data.Name)" Subtitle="@(e => e.Data.Address)" Columns="_columns"
+                          OnItemClick="e => Tick(e, !_ticked.Contains(e.Key))">
+                    <Picture Context="entry"><DeviceImage Type="entry.Data.DeviceType" Alt="@entry.Data.DeviceTypeName" /></Picture>
+                    <Leading Context="entry">
+                        <input type="checkbox" aria-label="@entry.Data.Name" checked="@_ticked.Contains(entry.Key)" @onchange="e => Tick(entry, (bool)(e.Value ?? false))" />
+                    </Leading>
+                    <Badges Context="entry">@if (entry.Existing is not null) { <span class="badge ok">added</span> }</Badges>
+                    <Actions Context="entry"><DeviceHelpLink Type="entry.Data.DeviceType" /></Actions>
+                </ListView>
             }
         </div>
     }
@@ -56,6 +57,14 @@
     private readonly HashSet<string> _collapsed = [];
     private string _search = string.Empty;
     private ManualPlan _plan = new([], []);
+    private ListViewMode _mode = ListViewMode.Details; // closest to the old checklist; replaced by the remembered choice
+
+    // columns of the Details view (the picture and the name come first)
+    private readonly IReadOnlyList<ListColumn<ManualEntry>> _columns =
+    [
+        new("Address", e => e.Data.Address, e => e.Data.Address, Mono: true),
+        new("Status", e => e.Existing is null ? "available" : "added", e => e.Existing is not null),
+    ];
 
     /// <inheritdoc />
     protected override void OnInitialized()

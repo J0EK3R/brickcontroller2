@@ -13,7 +13,7 @@ Windows and Visual Studio builds are not affected.
 | `src/BrickController2.Web` | Razor class library: pages, components, play session, scan and connection services |
 | `src/BrickController2.Host` | the executable: Kestrel, auth, command line, settings |
 | `tests/BrickController2.Linux.Tests` | unit, composition and in-process host tests (no Bluetooth, root or D-Bus needed) |
-| `tests/ui` | Playwright specs of the web UI (shell and themes, devices, manual devices, device detail, MCP/MQTT) |
+| `tests/ui` | Playwright specs of the web UI (shell and themes, devices, manual devices, device detail, list views, MCP/MQTT) |
 | `scripts/` | `run-tests.sh`, `smoke-simulate.sh`, `ui-smoke.py`, `publish-linux-arm64.sh`, `install-linux.sh` |
 | `packaging/` | systemd unit |
 
@@ -34,7 +34,10 @@ specs use: `PLAYWRIGHT_PYTHON=<python with playwright> linux/scripts/smoke-simul
 ## Web UI
 
 Responsive shell (sidebar on desktop, bottom tab bar on phones), light / dark / system theme (remembered in the
-browser), toasts and modal dialogs. Pages: Devices (cards, scan, search, filter, rename, delete), "Add manually"
+browser), toasts and modal dialogs. Every list page (Devices, Add manually, Creations, profiles, Sequences) has a
+"View" menu with the eight views of the Windows Explorer (extra large / large / medium / small icons, list, details with
+sortable columns, tiles, content), remembered per page in the browser; device pictures and a help button (?) per device
+type are shown in every view. Pages: Devices (cards, scan, search, filter, rename, delete), "Add manually"
 (the manual device catalogue of the app, with confirmation before devices are deleted), device page (connect, sliders,
 output level, rename, delete), device settings (generic editors, reset to default), channel setup (servo / stepper
 test), Creations (cards with device pictures, rename, copy, export, delete), creation page with controller profiles
