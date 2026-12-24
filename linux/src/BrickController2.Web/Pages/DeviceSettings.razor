@@ -1,0 +1,68 @@
+@page "/devices/{Id}/settings"
+@inject IDeviceManager DeviceManager
+@inject IDialogService Dialogs
+@inject ITranslationService T
+@inject NavigationManager Nav
+@inject ToastService Toasts
+
+@if (_device is null)
+{
+    <PageHeader Title="Device not found" BackHref="devices" />
+    return;
+}
+
+<PageHeader Title="@T.Translate("DeviceSettings")" Subtitle="@_device.Name" BackHref="@($"devices/{Uri.EscapeDataString(_device.Id)}")">
+    <Actions>
+        <button id="settings-reset" disabled="@(!_form!.HasNonDefaultValue)" @onclick="() => _form.ResetToDefaults()"><Icon Name="refresh" />@T.Translate("ResetToDefaults")</button>
+        <button id="settings-save" class="primary" disabled="@(!_form.HasChanges)" @onclick="SaveAsync"><Icon Name="check" />Save</button>
+    </Actions>
+</PageHeader>
+
+@if (!_form.Fields.Any())
+{
+    <EmptyState Icon="sliders" Title="No settings" Text="This device type has no settings." />
+}
+
+<div class="stack">
+    @foreach (var group in _form.Groups)
+    {
+        <div class="card">
+            @if (group.Title.Length > 0)
+            {
+                <h2>@group.Title</h2>
+            }
+            <div class="form-grid">
+                @foreach (var field in group.Fields)
+                {
+                    <label>@field.Label @if (field.HasChanged) {<span class="badge info">changed</span>}</label>
+                    <SettingEditor Field="field" OnChanged="StateHasChanged" />
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+
+    private Device? _device;
+    private SettingsForm? _form;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _device = DeviceManager.GetDeviceById(Id);
+        _form = _device is null ? null : new SettingsForm(_device.CurrentSettings, T);
+    }
+
+    /// <summary>
+    /// Saves the changed settings (with a progress dialog, like the app) and returns to the device page.
+    /// </summary>
+    private async Task SaveAsync()
+    {
+        var changed = _form!.ChangedSettings();
+        await Dialogs.ShowProgressDialogAsync(false, (_, _) => _device!.UpdateDeviceSettingsAsync(changed), T.Translate("Saving"));
+        Toasts.Show("Settings saved");
+        Nav.NavigateTo($"devices/{Uri.EscapeDataString(_device!.Id)}");
+    }
+}

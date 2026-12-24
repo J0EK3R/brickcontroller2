@@ -1,36 +1,84 @@
 @page "/settings"
+@implements IDisposable
 @inject HostInfo Info
 @inject NavigationManager Nav
+@inject IEnumerable<ISettingsItem> Items
+@inject ITranslationService Translation
 
-<h1>Settings</h1>
+<PageHeader Title="Settings" />
 
 @if (Nav.Uri.Contains("regenerated=1", StringComparison.Ordinal))
 {
     <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again; show the new token with <code>brickcontroller2 --show-token</code>.</div>
 }
 
-<div class="card">
-    <h2>Host</h2>
-    <table>
-        <tr><td>Data folder</td><td>@Info.DataDirectory</td></tr>
-        <tr><td>Listen URL</td><td>@Info.Url</td></tr>
-        <tr><td>Bluetooth adapter</td><td>@Info.Adapter</td></tr>
-        <tr><td>Advertising backend</td><td>@Info.Advertiser</td></tr>
-        <tr><td>Simulation</td><td>@(Info.Simulate ? "yes" : "no")</td></tr>
-    </table>
-    <p class="muted">These values come from the command line and <code>settings.json</code> in the data folder
-        (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt).
-        Edit the file and restart the service to change them.</p>
+<div class="stack">
+    <div class="card">
+        <h2>Appearance</h2>
+        <ThemeSwitch />
+        <p class="hint" style="margin-top:8px">"System" follows the dark / light setting of your device. The choice is remembered by this browser.</p>
+    </div>
+
+    @foreach (var group in _groups)
+    {
+        <div class="setting-group" data-group="@group.Key">
+            <h2>@Translation.Translate(group.Key)</h2>
+            <div class="setting-list">
+                @foreach (var item in group)
+                {
+                    <SettingsRowView Item="item" @key="item" />
+                }
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <h2>Host</h2>
+        <dl class="kv">
+            <dt>Data folder</dt><dd>@Info.DataDirectory</dd>
+            <dt>Listen URL</dt><dd>@Info.Url</dd>
+            <dt>Bluetooth adapter</dt><dd>@Info.Adapter</dd>
+            <dt>Advertising backend</dt><dd>@Info.Advertiser</dd>
+            <dt>Simulation</dt><dd>@(Info.Simulate ? "yes" : "no")</dd>
+        </dl>
+        <p class="hint" style="margin-top:8px">These values come from the command line and <code>settings.json</code> in the data folder
+            (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt).
+            Edit the file and restart the service to change them.</p>
+    </div>
+
+    @if (Info.AuthRequired)
+    {
+        <div class="card">
+            <h2>Access token</h2>
+            <p>The web UI is protected by a token that is stored in the data folder. The connection is plain HTTP: use it in a trusted network only.</p>
+            <form method="post" action="/settings/token/regenerate" class="row">
+                <button type="submit" id="regenerate" class="danger">Generate a new token</button>
+                <span class="muted">This browser stays logged in, all others are logged out.</span>
+            </form>
+        </div>
+    }
 </div>
 
-@if (Info.AuthRequired)
-{
-    <div class="card">
-        <h2>Access token</h2>
-        <p>The web UI is protected by a token that is stored in the data folder. The connection is plain HTTP: use it in a trusted network only.</p>
-        <form method="post" action="/settings/token/regenerate">
-            <button type="submit" id="regenerate" class="danger">Generate a new token</button>
-            <span class="muted">This browser stays logged in, all others are logged out.</span>
-        </form>
-    </div>
+@code {
+    private IReadOnlyList<IGrouping<string, ISettingsItem>> _groups = [];
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        // rows are sorted by Order first, then grouped; a group keeps the position of its first row (see ISettingsItem.Order)
+        _groups = Items.OrderBy(i => i.Order).GroupBy(i => i.GroupId).ToList();
+        foreach (var item in Items)
+        {
+            item.Attach();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        foreach (var item in Items)
+        {
+            item.Detach();
+        }
+    }
 }

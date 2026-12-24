@@ -1,0 +1,75 @@
+@* Editor for one NamedSetting field: switch, drop down, number, slider or colour picker by value kind. *@
+@using System.Globalization
+@using BrickController2.Settings
+<div class="setting-editor" data-setting="@Field.Name">
+    @switch (Field.Kind)
+    {
+        case SettingKind.Bool:
+            <input type="checkbox" class="switch" role="switch" checked="@((bool)Field.Current)" @onchange="e => Set((bool)(e.Value ?? false))" />
+            break;
+        case SettingKind.Enum:
+            <select @onchange="e => Set(Enum.Parse(Field.Current.GetType(), e.Value?.ToString() ?? string.Empty))">
+                @foreach (var name in Enum.GetNames(Field.Current.GetType()))
+                {
+                    <option value="@name" selected="@(name == Field.Current.ToString())">@name</option>
+                }
+            </select>
+            break;
+        case SettingKind.Double:
+            <input type="number" step="any" value="@(((double)Field.Current).ToString(CultureInfo.InvariantCulture))"
+                   @onchange="e => SetDouble(e.Value?.ToString())" />
+            break;
+        case SettingKind.Percent:
+            <div class="row">
+                <input type="range" class="slider grow" min="0" max="100" step="1" value="@(((Percent)Field.Current).Value.ToString("0", CultureInfo.InvariantCulture))"
+                       @oninput="e => SetPercent(e.Value?.ToString())" />
+                <span class="value-pill">@Field.Current</span>
+            </div>
+            break;
+        case SettingKind.Color:
+            <input type="color" value="@SettingField.ToHex((RgbColor)Field.Current)" @onchange="e => SetColor(e.Value?.ToString())" />
+            break;
+    }
+</div>
+
+@code {
+    /// <summary>
+    /// The field to edit.
+    /// </summary>
+    [Parameter, EditorRequired] public SettingField Field { get; set; } = default!;
+
+    /// <summary>
+    /// Raised after the value changed.
+    /// </summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private void Set(object value)
+    {
+        Field.Current = value;
+        _ = OnChanged.InvokeAsync();
+    }
+
+    private void SetDouble(string? text)
+    {
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            Set(value);
+        }
+    }
+
+    private void SetPercent(string? text)
+    {
+        if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            Set(new Percent(value));
+        }
+    }
+
+    private void SetColor(string? hex)
+    {
+        if (SettingField.FromHex(hex) is { } color)
+        {
+            Set(color);
+        }
+    }
+}
