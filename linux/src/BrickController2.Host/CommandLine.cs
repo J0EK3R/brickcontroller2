@@ -35,9 +35,14 @@ public sealed class CommandLine
     public bool RegenerateToken { get; private set; }
 
     /// <summary>
-    /// Disable authentication (loopback only).
+    /// Start with the login switched off even when settings.json asks for it (loopback only).
     /// </summary>
     public bool NoAuth { get; private set; }
+
+    /// <summary>
+    /// Start with the login switched on even when settings.json does not ask for it.
+    /// </summary>
+    public bool RequireToken { get; private set; }
 
     /// <summary>
     /// Measure the advertising transports and exit.
@@ -81,6 +86,7 @@ public sealed class CommandLine
                 case "--show-token": result.ShowToken = true; break;
                 case "--regenerate-token": result.RegenerateToken = true; break;
                 case "--no-auth": result.NoAuth = true; break;
+                case "--require-token": result.RequireToken = true; break;
                 case "--adv-bench": result.AdvBench = true; break;
                 case "--no-extensions": result.NoExtensions = true; break;
                 case "--version": result.Version = true; break;
@@ -104,7 +110,8 @@ public sealed class CommandLine
           --simulate            use a simulated Bluetooth stack (no hardware needed)
           --show-token          print the access token and exit
           --regenerate-token    create a new access token, print it and exit
-          --no-auth             disable the login (only allowed with a loopback URL)
+          --require-token       ask for the access token at start (default: off, changeable on the settings page)
+          --no-auth             start with the login off, overriding settings.json (only allowed with a loopback URL)
           --adv-bench           measure the advertising update time of each transport and exit
           --no-extensions       do not load extension assemblies (for example MCP and MQTT)
           --version             print the version and exit
