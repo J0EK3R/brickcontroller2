@@ -1,5 +1,6 @@
 // MgmtProtocol: pure encoders/decoders of the Linux Bluetooth management API (the kernel's control channel).
 using System;
+using System.Collections.Generic;
 using System.Buffers.Binary;
 
 namespace BrickController2.Linux.Bluetooth;
@@ -18,7 +19,8 @@ public sealed record MgmtReply(ushort Opcode, byte Status, byte[] Parameters);
 /// <param name="SupportedFlags">MGMT_ADV_FLAG_* bits the kernel accepts.</param>
 /// <param name="MaxAdvDataLength">Maximum advertising data bytes.</param>
 /// <param name="MaxInstances">Number of advertising instances (highest valid instance number).</param>
-public sealed record MgmtAdvertisingFeatures(uint SupportedFlags, byte MaxAdvDataLength, byte MaxInstances)
+/// <param name="ActiveInstances">Numbers of the instances that are active in the kernel right now (all owners).</param>
+public sealed record MgmtAdvertisingFeatures(uint SupportedFlags, byte MaxAdvDataLength, byte MaxInstances, IReadOnlyList<byte>? ActiveInstances = null)
 {
     /// <summary>
     /// True when per-instance advertising intervals can be set (Add Extended Advertising Parameters).
@@ -204,7 +206,9 @@ public static class MgmtProtocol
             return null;
         }
 
-        return new MgmtAdvertisingFeatures(BinaryPrimitives.ReadUInt32LittleEndian(parameters), parameters[4], parameters[6]);
+        // layout: flags(4) max_adv_data_len max_scan_rsp_len max_instances num_instances instance[num_instances]
+        var count = Math.Min((int)parameters[7], parameters.Length - 8);
+        return new MgmtAdvertisingFeatures(BinaryPrimitives.ReadUInt32LittleEndian(parameters), parameters[4], parameters[6], parameters.Slice(8, count).ToArray());
     }
 
     /// <summary>
