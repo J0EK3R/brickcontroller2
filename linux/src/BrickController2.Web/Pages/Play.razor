@@ -1,0 +1,208 @@
+@page "/play"
+@inherits PollingComponentBase
+@inject ICreationManager CreationManager
+@inject PlaySession Session
+@inject BrickController2.Linux.Input.WebInputDeviceService Input
+@inject CircuitPresenceHandler Circuit
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<h1>Play</h1>
+
+@if (!string.IsNullOrEmpty(Session.Message))
+{
+    <div class="msg @(Session.State == PlayState.Idle ? "err" : "info")" id="play-message">@Session.Message</div>
+}
+
+@if (Session.State == PlayState.Idle)
+{
+    <div class="card">
+        <div class="form-grid">
+            <label>Creation</label>
+            <select id="play-creation" @bind="_creationId" @bind:after="OnCreationChanged">
+                <option value="0">-- choose --</option>
+                @foreach (var creation in Snapshots.Take(CreationManager.Creations))
+                {
+                    <option value="@creation.Id">@creation.Name</option>
+                }
+            </select>
+            <label>Controller profile</label>
+            <select id="play-profile" @bind="_profileId">
+                @foreach (var profile in Profiles)
+                {
+                    <option value="@profile.Id">@profile.Name</option>
+                }
+            </select>
+        </div>
+        <div class="row" style="margin-top:10px">
+            <button id="play-start" class="primary" @onclick="StartAsync" disabled="@(_creationId == 0 || _profileId == 0 || _starting)">Start</button>
+            @if (_starting)
+            {
+                <span class="muted">Connecting devices ...</span>
+            }
+        </div>
+        <p class="muted">The devices of the creation are connected, then the on-screen pad and any gamepad connected to
+            this browser control them. Leaving this page or closing the browser stops everything.</p>
+    </div>
+}
+else
+{
+    <div class="stop-bar"><button id="play-stop" @onclick="StopAsync">STOP</button></div>
+    <div class="card">
+        <strong>@Session.Creation?.Name</strong> &ndash; @Session.Profile?.Name
+        <span class="badge @(Session.State == PlayState.Playing ? "ok" : "warn")" id="play-state">@Session.State</span>
+        @if (!Mine)
+        {
+            <span class="badge warn">started by another browser</span>
+        }
+        <table>
+            @foreach (var device in Session.DeviceStatuses)
+            {
+                <tr class="play-device"><td>@device.Name</td><td><span class="badge @(device.State == DeviceState.Connected ? "ok" : "warn")">@device.State</span></td><td class="muted">@device.Battery</td></tr>
+            }
+        </table>
+    </div>
+
+    @if (Mine && Session.State == PlayState.Playing)
+    {
+        <div class="card">
+            <div class="muted" id="gamepad-info">@(string.IsNullOrEmpty(_gamepadName) ? "No physical gamepad detected (standard mapping needed; press a button on it)." : "Gamepad: " + _gamepadName)</div>
+            <OnScreenPad />
+        </div>
+        <div class="card">
+            <strong>Input</strong>
+            <div class="muted" id="live-values">
+                @foreach (var pair in Session.LiveValues.Where(p => Math.Abs(p.Value) > 0.001f).OrderBy(p => p.Key))
+                {
+                    <span style="margin-right:12px">@pair.Key = @pair.Value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)</span>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "creation")] public int? CreationParam { get; set; }
+    [SupplyParameterFromQuery(Name = "profile")] public int? ProfileParam { get; set; }
+
+    private int _creationId;
+    private int _profileId;
+    private bool _starting;
+    private bool _padBound;
+    private string _gamepadName = string.Empty;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<Play>? _ref;
+
+    private bool Mine => Session.Owner == Circuit.CircuitId;
+
+    private IReadOnlyList<ControllerProfile> Profiles
+        => Snapshots.Take(CreationManager.Creations).FirstOrDefault(c => c.Id == _creationId)?.ControllerProfiles.ToList() ?? [];
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (CreationParam is { } creation && _creationId == 0)
+        {
+            _creationId = creation;
+            _profileId = ProfileParam ?? Profiles.FirstOrDefault()?.Id ?? 0;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BrickController2.Web/play-input.js");
+            _ref = DotNetObjectReference.Create(this);
+            var browser = await _module.InvokeAsync<string>("start", _ref);
+            Input.Attach(Circuit.CircuitId, browser);
+        }
+
+        // the pad only exists while playing: bind its pointer events once per appearance
+        var shouldBind = Mine && Session.State == PlayState.Playing;
+        if (_module is not null && shouldBind && !_padBound)
+        {
+            _padBound = true;
+            await _module.InvokeVoidAsync("bindPad");
+        }
+        else if (!shouldBind)
+        {
+            _padBound = false;
+        }
+    }
+
+    /// <summary>
+    /// Select a creation: pick its first profile.
+    /// </summary>
+    private void OnCreationChanged() => _profileId = Profiles.FirstOrDefault()?.Id ?? 0;
+
+    /// <summary>
+    /// Starts the session.
+    /// </summary>
+    private async Task StartAsync()
+    {
+        var creation = Snapshots.Take(CreationManager.Creations).FirstOrDefault(c => c.Id == _creationId);
+        var profile = creation?.ControllerProfiles.FirstOrDefault(p => p.Id == _profileId);
+        if (creation is null || profile is null)
+        {
+            return;
+        }
+
+        _starting = true;
+        StateHasChanged();
+        try
+        {
+            await Session.StartAsync(Circuit.CircuitId, creation, profile);
+        }
+        finally
+        {
+            _starting = false;
+        }
+    }
+
+    private async Task StopAsync() => await Session.StopAsync();
+
+    /// <summary>
+    /// Called by the script with the merged pad snapshot (physical gamepad plus on-screen pad).
+    /// </summary>
+    [JSInvokable]
+    public void PadFrame(float[] axes, float[] buttons)
+        => Input.Submit(Circuit.CircuitId, BrickController2.Linux.Input.BrowserGamepadMapper.Map(axes, buttons));
+
+    /// <summary>
+    /// Called by the script when the physical gamepad appears or disappears.
+    /// </summary>
+    [JSInvokable]
+    public void GamepadInfo(string name)
+    {
+        _gamepadName = name;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        base.Dispose();
+        Input.Detach(Circuit.CircuitId);
+        if (Mine)
+        {
+            await Session.StopAsync();
+        }
+
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("stop");
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // the circuit is already gone
+        }
+
+        _ref?.Dispose();
+    }
+}
