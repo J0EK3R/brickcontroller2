@@ -22,6 +22,25 @@ namespace BrickController2.McpServer.DI;
 /// </summary>
 public sealed class McpControlModule : Module
 {
+    private readonly Action<Action> _dispatch;
+
+    /// <summary>
+    /// Creates the module with the MAUI behaviour (the platform heads use this constructor; the generic
+    /// <c>RegisterModule&lt;T&gt;()</c> needs it).
+    /// </summary>
+    public McpControlModule() : this(null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the module. The optional hook is for hosts without MAUI Essentials; the platform heads pass nothing.
+    /// </summary>
+    /// <param name="dispatch">Runs an action on the UI thread (default: <c>MainThread.BeginInvokeOnMainThread</c>).</param>
+    public McpControlModule(Action<Action>? dispatch)
+    {
+        _dispatch = dispatch ?? MainThread.BeginInvokeOnMainThread;
+    }
+
     /// <inheritdoc />
     protected override void Load(ContainerBuilder builder)
     {
@@ -88,9 +107,9 @@ public sealed class McpControlModule : Module
     /// <summary>
     /// The two switches on the settings page (orders 240 and 250 in the MCP group).
     /// </summary>
-    private static void RegisterSettings(ContainerBuilder builder)
+    private void RegisterSettings(ContainerBuilder builder)
     {
-        var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
+        var dispatch = TypedParameter.From(_dispatch);
         builder.RegisterSettingsItem<McpAllowControlSettingsItem>().WithParameter(dispatch);
         builder.RegisterSettingsItem<McpAllowRawSettingsItem>().WithParameter(dispatch);
     }

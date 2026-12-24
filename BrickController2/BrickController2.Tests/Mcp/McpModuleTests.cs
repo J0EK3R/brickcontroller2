@@ -38,7 +38,7 @@ public class McpModuleTests
         public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice() => Inner.CreateBluetoothLEAdvertiserDevice();
     }
 
-    private static IContainer BuildContainer(out Mock<IBluetoothLEService> platformBle)
+    private static IContainer BuildContainer(out Mock<IBluetoothLEService> platformBle, McpServerModule? module = null)
     {
         var builder = new ContainerBuilder();
         platformBle = new Mock<IBluetoothLEService>();
@@ -57,7 +57,7 @@ public class McpModuleTests
         builder.RegisterInstance(new Mock<IDialogService>().Object).As<IDialogService>();
         builder.RegisterInstance(new Mock<ITranslationService>().Object).As<ITranslationService>();
         builder.RegisterInstance(new Mock<BrickController2.PlatformServices.Localization.ILocalizationService>().Object).As<BrickController2.PlatformServices.Localization.ILocalizationService>();
-        builder.RegisterModule<McpServerModule>();
+        builder.RegisterModule(module ?? new McpServerModule());
         return builder.Build();
     }
 
@@ -114,5 +114,18 @@ public class McpModuleTests
         using var container = BuildContainer(out _);
 
         container.Resolve<IEnumerable<ILoggerProvider>>().Should().ContainSingle(p => p is BrickController2.McpServer.Diagnostics.McpLoggerProvider);
+    }
+
+    [Fact]
+    public void Module_DispatchHook_IsUsedByTheRows_InsteadOfMainThread()
+    {
+        var dispatched = 0;
+        using var container = BuildContainer(out _, new McpServerModule(dispatch: action => { dispatched++; action(); }, copyText: _ => Task.CompletedTask));
+        var row = container.Resolve<IEnumerable<ISettingsItem>>().OfType<McpTokenSettingsItem>().Single();
+
+        // RefreshPrefixAsync reports through the dispatcher of the row (on MAUI that is MainThread.BeginInvokeOnMainThread)
+        row.RefreshPrefixAsync().GetAwaiter().GetResult();
+
+        dispatched.Should().Be(1);
     }
 }
