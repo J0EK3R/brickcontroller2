@@ -17,10 +17,21 @@ transmitting the last telegram, for example a motor command, and rotates between
 
 - **Orderly stop (SIGTERM, `systemctl stop|restart`)**: the host disconnects every device (neutral telegram) and removes all instances it created.
 - **Start**: before the first use the host removes the orphans. The kernel does not list an instance with a high number (it
-  lists only numbers up to the count of active instances), so the host sends Remove Advertising for every number from the top of
-  the range down to the one above bluetoothd's own (`ActiveInstances` of `org.bluez.LEAdvertisingManager1`; bluetoothd takes the
-  lowest numbers, this host the highest). "Invalid parameters" means nothing was there. If the count cannot be read, the top three
-  numbers are cleared and a warning is logged. Removed numbers are logged as a warning.
+  lists only numbers up to the count of active instances), so the host sends Remove Advertising for every number it can hand
+  out: from the top of the range down to the one above bluetoothd's own (`ActiveInstances` of `org.bluez.LEAdvertisingManager1`;
+  bluetoothd takes the lowest numbers, this host the highest). "Invalid parameters" means nothing was there. The hand-out range
+  of the host starts above bluetoothd's count, so cleanup and use cover the same numbers. Trade-off: a controller has only five
+  numbers; with five parallel devices the host needs all of them, and a bluetoothd advertisement registered after the start
+  could collide with the last one. If the count cannot be read, the top three numbers are cleared (nothing foreign is removed on a
+  guess) and a warning is logged. Removed numbers are logged as a warning.
 - **Crash (SIGKILL, power-fail of the process)**: nothing can run in the dying process. The unit has `Restart=on-failure` and
   `RestartSec=3`; systemd counts a kill signal as a failure, so the host is back after about 3 s and the start cleanup removes
   the orphan. Until then the last telegram stays on air (about 3 s plus start time).
+- **Kernel timeout (kill -9 followed by a stop, restart limit reached, hang)**: every instance is created with a lifetime of
+  3 s (timeout of the parameters). The kernel removes the instance itself when nobody refreshes it, so the last telegram cannot
+  stay on air for ever. While the process lives, the transport refreshes every instance that got no command for 1 s
+  (parameters + data again; the data alone does not reset the lifetime, in kernel v6.12 only `Add Extended Advertising Parameters`
+  does, and the data command restarts the advertising of that instance, as every update does). A refresh that fails (for example
+  "Failed" while a scan starts) is retried at the next tick, an instance that expired in between is re-created by the parameters.
+  If the process hangs but its timer thread keeps running, the telegram stays on air (the application's own watchdog covers that);
+  if the whole process is frozen or dead, the instance disappears after at most 3 s.

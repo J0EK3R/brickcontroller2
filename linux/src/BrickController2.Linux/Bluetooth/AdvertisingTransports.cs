@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -75,17 +76,43 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     private readonly IMgmtChannel _channel;
     private readonly ushort _controller;
     private readonly MgmtAdvertisingFeatures _features;
-    private readonly ConcurrentDictionary<int, bool> _configured = new();
     private readonly object _lock = new();
+    private readonly Dictionary<int, TrackedInstance> _tracked = new();
+    private readonly Func<TimeSpan> _clock;
+    private readonly bool _runTimer;
+    private Timer? _keepAliveTimer;
+
+    /// <summary>
+    /// Lifetime the kernel gives every instance, in seconds (timeout field of the parameters). When the process dies or hangs
+    /// the kernel removes the instance on its own after this time, so the last telegram (a motor command) cannot stay on air.
+    /// </summary>
+    public const ushort KernelTimeoutSeconds = 3;
+
+    /// <summary>
+    /// How often an instance that got no data command meanwhile is refreshed (a third of the kernel timeout).
+    /// </summary>
+    public static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// What the keep-alive needs to send an instance again.
+    /// </summary>
+    private sealed record TrackedInstance(byte[] AdData, AdvertisingInterval Interval, TimeSpan LastSent);
 
     /// <summary>
     /// Creates the transport (see <see cref="TryCreate"/> for the usual way).
     /// </summary>
-    public MgmtAdvertisingTransport(IMgmtChannel channel, ushort controller, MgmtAdvertisingFeatures features)
+    /// <param name="channel">Open management channel.</param>
+    /// <param name="controller">Controller index.</param>
+    /// <param name="features">Advertising features of the controller.</param>
+    /// <param name="clock">Monotonic clock (tests pass a fake one), default: a stopwatch.</param>
+    /// <param name="runTimer">False in tests that call <see cref="KeepAliveOnce"/> themselves.</param>
+    public MgmtAdvertisingTransport(IMgmtChannel channel, ushort controller, MgmtAdvertisingFeatures features, Func<TimeSpan>? clock = null, bool runTimer = true)
     {
         _channel = channel;
         _controller = controller;
         _features = features;
+        _clock = clock ?? (() => Stopwatch.GetElapsedTime(0));
+        _runTimer = runTimer;
     }
 
     /// <inheritdoc />
@@ -99,7 +126,9 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     /// </summary>
     /// <param name="channel">Open management channel.</param>
     /// <param name="controller">Controller index.</param>
-    public static MgmtAdvertisingTransport? TryCreate(IMgmtChannel channel, ushort controller)
+    /// <param name="clock">Monotonic clock (tests), default: a stopwatch.</param>
+    /// <param name="runTimer">False in tests that call <see cref="KeepAliveOnce"/> themselves.</param>
+    public static MgmtAdvertisingTransport? TryCreate(IMgmtChannel channel, ushort controller, Func<TimeSpan>? clock = null, bool runTimer = true)
     {
         var reply = channel.Execute(MgmtProtocol.Command(MgmtProtocol.OpReadAdvertisingFeatures, controller, []), MgmtProtocol.OpReadAdvertisingFeatures);
         if (reply.Status != 0 || MgmtProtocol.ParseAdvertisingFeatures(reply.Parameters) is not { MaxInstances: > 0 } features)
@@ -107,7 +136,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
             return null;
         }
 
-        return new MgmtAdvertisingTransport(channel, controller, features);
+        return new MgmtAdvertisingTransport(channel, controller, features, clock, runTimer);
     }
 
     /// <inheritdoc />
@@ -115,7 +144,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     {
         lock (_lock)
         {
-            _configured.TryRemove(instance, out _);
+            _tracked.Remove(instance); // first: a keep-alive that runs next must not re-create the instance
             var reply = _channel.Execute(MgmtProtocol.RemoveAdvertising(_controller, (byte)instance), MgmtProtocol.OpRemoveAdvertising);
             if (reply.Status == StatusInvalidParameters)
             {
@@ -131,6 +160,11 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     /// Kernel status "Failed": returned when the controller refuses a command because it is busy (see <see cref="SetAsync"/>).
     /// </summary>
     private const byte StatusFailed = 0x03;
+
+    /// <summary>
+    /// Kernel status "Busy": returned while another advertising related command (Set LE) is pending.
+    /// </summary>
+    private const byte StatusBusy = 0x0A;
 
     /// <summary>
     /// Kernel status "Invalid Parameters": returned when removing an instance that does not exist.
@@ -164,7 +198,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
                 SetOnce(instance, adData, interval);
                 return;
             }
-            catch (MgmtCommandException ex) when (ex.Status == StatusFailed && attempt < BusyAttempts)
+            catch (MgmtCommandException ex) when (ex.Status is StatusFailed or StatusBusy && attempt < BusyAttempts)
             {
                 await Task.Delay(BusyRetryDelay).ConfigureAwait(false);
             }
@@ -172,40 +206,96 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     }
 
     /// <summary>
-    /// One attempt to add or update the instance.
+    /// One attempt to add or update the instance, remembered for the keep-alive when it worked.
     /// </summary>
     private void SetOnce(int instance, byte[] adData, AdvertisingInterval interval)
     {
         lock (_lock)
         {
-            try
-            {
-                if (_features.SupportsIntervals)
-                {
-                    // parameters once per instance, then only the data: replaces the data of the running instance
-                    if (!_configured.ContainsKey(instance))
-                    {
-                        var units = MgmtProtocol.IntervalUnits(BlueZAdvertisingTransport.IntervalMilliseconds(interval));
-                        Check(_channel.Execute(
-                            MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, MgmtProtocol.FlagParamIntervals, units, units, 127),
-                            MgmtProtocol.OpAddExtAdvParams));
-                        _configured[instance] = true;
-                    }
+            Send(instance, adData, interval);
+            _tracked[instance] = new TrackedInstance(adData, interval, _clock());
+            StartTimer();
+        }
+    }
 
-                    Check(_channel.Execute(MgmtProtocol.AddExtendedAdvertisingData(_controller, (byte)instance, adData), MgmtProtocol.OpAddExtAdvData));
-                }
-                else
-                {
-                    Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, 0, adData), MgmtProtocol.OpAddAdvertising));
-                }
-            }
-            catch
+    /// <summary>
+    /// Sends parameters and data of an instance (caller holds the lock).
+    /// </summary>
+    /// <remarks>
+    /// Kernel v6.12 (net/bluetooth/mgmt.c, hci_core.c, hci_sync.c), checked: the lifetime of an instance is
+    /// <c>timeout</c> seconds, counted down in <c>hci_schedule_adv_instance_sync</c> by the rotation duration (default 2 s) every time
+    /// the instance is scheduled, and the instance is removed (Advertising Removed event, advertising disabled when it was the last
+    /// one) when the remaining time is zero. <c>Add Extended Advertising Data</c> does NOT reset the lifetime, it even consumes
+    /// a duration for the instance it restarts, so with frequent updates the instance would die within seconds. Only a new
+    /// <c>Add Extended Advertising Parameters</c> (<c>hci_add_adv_instance</c> on an existing instance) sets
+    /// <c>timeout</c> and <c>remaining_time</c> again; it clears the data buffer, hence the data command always follows at once
+    /// (nothing is sent to the controller in between). Parameters followed by data therefore is the refresh and also re-creates an
+    /// instance that has expired. The data command restarts the advertising of the instance (a short gap and an immediate
+    /// telegram), exactly like every ordinary update. For a single instance timeout and duration only interact in that the expiry
+    /// timer fires every duration and removes the instance when the remaining time is used up.
+    /// </remarks>
+    private void Send(int instance, byte[] adData, AdvertisingInterval interval)
+    {
+        if (_features.SupportsIntervals)
+        {
+            var units = MgmtProtocol.IntervalUnits(BlueZAdvertisingTransport.IntervalMilliseconds(interval));
+            Check(_channel.Execute(
+                MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, MgmtProtocol.FlagParamIntervals, units, units, 127, KernelTimeoutSeconds),
+                MgmtProtocol.OpAddExtAdvParams));
+            Check(_channel.Execute(MgmtProtocol.AddExtendedAdvertisingData(_controller, (byte)instance, adData), MgmtProtocol.OpAddExtAdvData));
+        }
+        else
+        {
+            // one command carries data and timeout and resets the lifetime
+            Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, 0, adData, KernelTimeoutSeconds), MgmtProtocol.OpAddAdvertising));
+        }
+    }
+
+    /// <summary>
+    /// Starts the keep-alive timer when the first instance is tracked.
+    /// </summary>
+    private void StartTimer()
+    {
+        if (_runTimer && _keepAliveTimer is null)
+        {
+            _keepAliveTimer = new Timer(_ => KeepAliveOnce(), null, KeepAliveInterval, KeepAliveInterval);
+        }
+    }
+
+    /// <summary>
+    /// Refreshes every tracked instance that got no command for a keep-alive interval, so a value that is merely held does not
+    /// run into the kernel timeout. Runs under the same lock as every other command: a stop that removed the instance before
+    /// has also untracked it, so nothing is re-created after a stop. A failed refresh (for example "Failed" while a scan starts)
+    /// is only retried at the next tick; the kernel timeout leaves room for two missed ticks.
+    /// </summary>
+    /// <returns>The number of instances that were refreshed.</returns>
+    public int KeepAliveOnce()
+    {
+        var refreshed = 0;
+        lock (_lock)
+        {
+            var now = _clock();
+            foreach (var (instance, tracked) in _tracked.ToList())
             {
-                // the kernel may have lost the instance (adapter reset): the next attempt must send the parameters again
-                _configured.TryRemove(instance, out _);
-                throw;
+                if (now - tracked.LastSent < KeepAliveInterval)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    Send(instance, tracked.AdData, tracked.Interval);
+                    _tracked[instance] = tracked with { LastSent = now };
+                    refreshed++;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+                {
+                    // retried at the next tick (MgmtCommandException derives from InvalidOperationException)
+                }
             }
         }
+
+        return refreshed;
     }
 
     /// <inheritdoc />
@@ -213,7 +303,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     {
         lock (_lock)
         {
-            _configured.TryRemove(instance, out _);
+            _tracked.Remove(instance); // first: a keep-alive that runs next must not re-create the instance
             var reply = _channel.Execute(MgmtProtocol.RemoveAdvertising(_controller, (byte)instance), MgmtProtocol.OpRemoveAdvertising);
             // an instance whose Add never succeeded is already gone: removing it again is not an error
             if (reply.Status != StatusInvalidParameters)
