@@ -11,7 +11,7 @@ import json
 import re
 import urllib.request
 
-from ui_common import Session, check, main_args, sweep, open_settings_row
+from ui_common import Session, check, main_args, sweep, open_settings_row, set_range, add_manual_device
 
 base, token, shots = main_args()
 
@@ -72,6 +72,33 @@ s.page.wait_for_selector("#st-integrations")
 text = s.page.inner_text("#st-integrations")
 check("MCP: listening" in text and "MQTT: switched off" in text, "status: the Integrations card shows MCP listening and MQTT off")
 s.shot("status-integrations-desktop-light")
+
+# --- a device that MCP observes: connect, move a slider, disconnect (the core must not need the MAUI main thread) ----------------
+# (the MCP device observer subscribes to Device.PropertyChanged; before the dispatcher hook every state change threw and the
+# page stayed on "Disconnecting...")
+def connect_slider_disconnect(label):
+    """Connects the device whose detail page is open, moves a slider and disconnects it again."""
+    s.page.wait_for_selector("#connect")
+    s.page.click("#connect")
+    s.page.wait_for_selector(".badge[data-state='Connected']", timeout=15000)
+    set_range(s.page, "#slider-0", 50)
+    s.page.wait_for_selector("#value-0:has-text('50')")
+    s.page.click("#disconnect")
+    s.page.wait_for_selector(".badge[data-state='Disconnected']", timeout=15000)
+    check(True, f"observed {label} device: connect, slider and disconnect work")
+
+# a GATT device from the scan
+s.goto("/devices")
+s.page.click("#scan-start")
+s.page.wait_for_selector(".device[data-address='00:0B:57:00:00:01']", timeout=15000)
+s.page.click("#scan-stop")
+s.page.locator(".device[data-address='00:0B:57:00:00:01']").get_by_role("link", name="Open").click()
+connect_slider_disconnect("GATT")
+# a manual (advertising) device: the case that ended in "Disconnecting..."
+add_manual_device(s)
+s.page.locator("#device-list .device").filter(has_text="MK4").get_by_role("link", name="Open").first.click()
+connect_slider_disconnect("advertising")
+s.goto("/settings/integrations")
 
 # --- switch MCP off again (the port must be free for the next run) -----------------------------------------------------------------
 open_settings_row(s, "MCP server")
