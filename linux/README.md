@@ -13,6 +13,7 @@ Windows and Visual Studio builds are not affected.
 | `src/BrickController2.Web` | Razor class library: pages, components, play session, scan and connection services |
 | `src/BrickController2.Host` | the executable: Kestrel, auth, command line, settings |
 | `tests/BrickController2.Linux.Tests` | unit, composition and in-process host tests (no Bluetooth, root or D-Bus needed) |
+| `tests/ui` | Playwright specs of the web UI (shell and themes, devices, manual devices, device detail, MCP/MQTT) |
 | `scripts/` | `run-tests.sh`, `smoke-simulate.sh`, `ui-smoke.py`, `publish-linux-arm64.sh`, `install-linux.sh` |
 | `packaging/` | systemd unit |
 
@@ -24,9 +25,28 @@ linux/scripts/run-tests.sh                       # host tests + the existing cor
 dotnet linux/src/BrickController2.Host/bin/Release/net10.0/BrickController2.Host.dll --simulate --data-dir /tmp/bc2 --url http://127.0.0.1:8790
 ```
 
-`--simulate` replaces Bluetooth by a simulated stack with one GATT device (an SBrick) and one advertising device
-(a MouldKing DIY module). The Status page then shows everything the simulated devices received. This is what the
-tests and `linux/scripts/ui-smoke.py` (Playwright) use.
+`--simulate` replaces Bluetooth by a simulated stack with one GATT device (an SBrick) and two advertising devices
+(a MouldKing DIY module and a BuWizz 3, the latter has device settings and servo / stepper channels but cannot
+connect). The Status page then shows everything the simulated devices received. This is what the tests and the UI
+specs use: `PLAYWRIGHT_PYTHON=<python with playwright> linux/scripts/smoke-simulate.sh --ui [screenshot-dir]` runs
+`ui-smoke.py` and every spec in `tests/ui`, each against a fresh host.
+
+## Web UI
+
+Responsive shell (sidebar on desktop, bottom tab bar on phones), light / dark / system theme (remembered in the
+browser), toasts and modal dialogs. Pages: Devices (cards, scan, search, filter, rename, delete), "Add manually"
+(the manual device catalogue of the app, with confirmation before devices are deleted), device page (connect, sliders,
+output level, rename, delete), device settings (generic editors, reset to default), channel setup (servo / stepper
+test), Creations, Play, Settings (appearance, host, access token and, with the extension, MCP and MQTT), Status.
+The Settings page renders the generic settings rows of the core (`ISettingsItem`) with the same dialogs as the app.
+
+## MCP server and MQTT client (optional extension)
+
+The MCP server and the MQTT client of the feature blocks `featureblock/mcp` and `featureblock/mqtt` run in this host
+as the extension `BrickController2.Linux.Ext` (an assembly `BrickController2.Linux.Ext*.dll` next to the host is
+loaded at start; `--no-extensions` skips it). Both are off by default and are switched on in Settings. See
+`docs/mcp-mqtt.md`. The Ext project only exists on a build that contains the two blocks (the channel `build/linux-web`);
+without it the host builds and runs as before. `scripts/run-tests-ext.sh` runs all tests including the glue tests.
 
 ## Command line
 
@@ -60,8 +80,8 @@ device disconnects, or the host shuts down.
 
 ## Not in this version
 
-Power Functions infrared (no IR hardware), sensors, sharing/clipboard, MCP/MQTT, sequences and macros in the profile
-editor, import/export. The core's `PropertyChanged` events must not be subscribed to on this platform (the core raises
+Power Functions infrared (no IR hardware), sensors, sharing, sequences and macros in the profile
+editor, import/export. MCP/MQTT need the optional extension (see above). The core's `PropertyChanged` events must not be subscribed to on this platform (the core raises
 them through the MAUI main thread), so the pages poll.
 
 ## Install on a Raspberry Pi (systemd)

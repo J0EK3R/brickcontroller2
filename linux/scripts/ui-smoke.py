@@ -77,16 +77,17 @@ with sync_playwright() as p:
     # --- rename ----------------------------------------------------------------------------
     card = page.locator(".device[data-address='00:0B:57:00:00:01']")
     card.get_by_role("button", name="Rename").click()
-    page.fill("#rename-input", "Bench SBrick")
-    page.click("#rename-save")
-    page.wait_for_selector("strong:has-text('Bench SBrick')")
+    page.wait_for_selector(".modal input")
+    page.fill(".modal input", "Bench SBrick")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".device[data-name='Bench SBrick']")
     check(True, "device can be renamed")
 
     # --- manual control ---------------------------------------------------------------------
     card.get_by_role("link", name="Open").click()
     page.wait_for_selector("#connect")
     page.click("#connect")
-    page.wait_for_selector("#device-state:text-is('Connected')", timeout=15000)
+    page.wait_for_selector(".badge[data-state='Connected']", timeout=15000)
     check(True, "manual connect works")
     page.eval_on_selector("#slider-0", "el => { el.value = 60; el.dispatchEvent(new Event('input', {bubbles: true})); }")
     page.wait_for_selector("#value-0:has-text('60')")
