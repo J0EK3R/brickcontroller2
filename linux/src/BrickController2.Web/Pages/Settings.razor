@@ -1,4 +1,5 @@
 @page "/settings"
+@page "/settings/{Topic}"
 @implements IDisposable
 @inject HostInfo Info
 @inject IWebAccess Access
@@ -8,41 +9,56 @@
 
 <PageHeader Title="Settings" />
 
-@if (Nav.Uri.Contains("regenerated=1", StringComparison.Ordinal))
-{
-    <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again.</div>
-}
-@if (Nav.Uri.Contains("access=on", StringComparison.Ordinal))
-{
-    <div class="msg info" id="access-switched">The access token is now required. This browser stays logged in, all others must log in.</div>
-}
-@if (Nav.Uri.Contains("access=off", StringComparison.Ordinal))
-{
-    <div class="msg info" id="access-switched">The access token is no longer required.</div>
-}
+<div class="settings-layout">
+    <SettingsTree Visible="_visible" Selected="_selected" Collapsed="_collapsed" Search="@_search" SearchChanged="OnSearch" />
 
-<div class="stack">
-    <div class="card">
-        <h2>Appearance</h2>
-        <ThemeSwitch />
-        <p class="hint" style="margin-top:8px">"System" follows the dark / light setting of your device. The choice is remembered by this browser.</p>
+    <div class="st-content stack" id="settings-content" data-topic="@_selected.Id">
+        <h2 class="st-title">@Title</h2>
+        @switch (_selected.Kind)
+        {
+            case SettingsTopicKind.Appearance:
+                <div class="card">
+                    <ThemeSwitch />
+                    <p class="hint" style="margin-top:8px">"System" follows the dark / light setting of your device. The choice is remembered by this browser.</p>
+                </div>
+                break;
+            case SettingsTopicKind.Rows:
+                <div class="setting-group" data-group="@_selected.Items[0].GroupId">
+                    <div class="setting-list">
+                        @foreach (var item in _selected.Items)
+                        {
+                            <SettingsRowView Item="item" @key="item" />
+                        }
+                    </div>
+                </div>
+                break;
+            case SettingsTopicKind.WebAccess:
+                @WebAccess
+                break;
+            case SettingsTopicKind.Host:
+                @HostInfoCard
+                break;
+        }
     </div>
+</div>
 
-    @foreach (var group in _groups)
-    {
-        <div class="setting-group" data-group="@group.Key">
-            <h2>@Translation.Translate(group.Key)</h2>
-            <div class="setting-list">
-                @foreach (var item in group)
-                {
-                    <SettingsRowView Item="item" @key="item" />
-                }
-            </div>
-        </div>
-    }
+@code {
+    private IReadOnlyList<SettingsTopic> _roots = [];
+    private IReadOnlyList<SettingsTopic> _visible = [];
+    private SettingsTopic _selected = default!;
+    private readonly HashSet<string> _collapsed = [];
+    private string _search = string.Empty;
 
+    /// <summary>
+    /// Topic id from the URL (<c>/settings/&lt;id&gt;</c>); empty opens the first topic.
+    /// </summary>
+    [Parameter] public string? Topic { get; set; }
+
+    private string Title => _selected.Title;
+
+    // the host facts (read only)
+    private RenderFragment HostInfoCard => @<div>
     <div class="card">
-        <h2>Host</h2>
         <dl class="kv">
             <dt>Data folder</dt><dd>@Info.DataDirectory</dd>
             <dt>Listen URL</dt><dd>@Info.Url</dd>
@@ -54,9 +70,23 @@
             (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt).
             Edit the file and restart the service to change them.</p>
     </div>
+    </div>;
 
+    // the access token switch and the token
+    private RenderFragment WebAccess => @<div>
+    @if (Nav.Uri.Contains("regenerated=1", StringComparison.Ordinal))
+    {
+        <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again.</div>
+    }
+    @if (Nav.Uri.Contains("access=on", StringComparison.Ordinal))
+    {
+        <div class="msg info" id="access-switched">The access token is now required. This browser stays logged in, all others must log in.</div>
+    }
+    @if (Nav.Uri.Contains("access=off", StringComparison.Ordinal))
+    {
+        <div class="msg info" id="access-switched">The access token is no longer required.</div>
+    }
     <div class="card">
-        <h2>Access token</h2>
         <p>Status: <strong id="access-state">@(Access.Required ? "required" : "off")</strong></p>
         @if (Access.Required)
         {
@@ -88,20 +118,35 @@
             </form>
         }
     </div>
-</div>
+    </div>;
 
-@code {
-    private IReadOnlyList<IGrouping<string, ISettingsItem>> _groups = [];
 
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        // rows are sorted by Order first, then grouped; a group keeps the position of its first row (see ISettingsItem.Order)
-        _groups = Items.OrderBy(i => i.Order).GroupBy(i => i.GroupId).ToList();
+        _roots = SettingsTopics.Build(Items, Translation);
+        _visible = _roots;
         foreach (var item in Items)
         {
             item.Attach();
         }
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _selected = SettingsTopics.Resolve(_roots, Topic);
+        // the parent of the selected topic is always open
+        if (SettingsTopics.ParentOf(_roots, _selected) is { } parent)
+        {
+            _collapsed.Remove(parent.Id);
+        }
+    }
+
+    private void OnSearch(string text)
+    {
+        _search = text;
+        _visible = SettingsTopics.Filter(_roots, text);
     }
 
     /// <inheritdoc />
