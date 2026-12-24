@@ -108,21 +108,59 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
         return new MgmtAdvertisingTransport(channel, controller, features);
     }
 
+    /// <summary>Kernel status "Failed": returned when the controller refuses a command because it is busy (see <see cref="SetAsync"/>).</summary>
+    private const byte StatusFailed = 0x03;
+
+    /// <summary>Kernel status "Invalid Parameters": returned when removing an instance that does not exist.</summary>
+    private const byte StatusInvalidParameters = 0x0D;
+
+    /// <summary>Number of attempts for a command the controller rejects while it is switching scan/advertise state.</summary>
+    private const int BusyAttempts = 6;
+
+    /// <summary>Pause between two attempts.</summary>
+    private static readonly TimeSpan BusyRetryDelay = TimeSpan.FromMilliseconds(100);
+
     /// <inheritdoc />
-    public Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
+    /// <remarks>
+    /// Measured on a Raspberry Pi 5 (BCM43455): when a discovery is started at the same moment, the kernel's
+    /// "LE Set Random Address" for the new instance is rejected by the controller ("Command Disallowed" - scanning is
+    /// already enabled) and Add Advertising fails with status "Failed". The same command succeeds a few milliseconds
+    /// later, so a failed attempt is simply repeated.
+    /// </remarks>
+    public async Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
     {
         var adData = AdvertisementBuilder.Build(manufacturerId, data);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                SetOnce(instance, adData, interval);
+                return;
+            }
+            catch (MgmtCommandException ex) when (ex.Status == StatusFailed && attempt < BusyAttempts)
+            {
+                await Task.Delay(BusyRetryDelay).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// One attempt to add or update the instance.
+    /// </summary>
+    private void SetOnce(int instance, byte[] adData, AdvertisingInterval interval)
+    {
         lock (_lock)
         {
             if (_features.SupportsIntervals)
             {
                 // parameters once per instance, then only the data: replaces the data of the running instance
-                if (_configured.TryAdd(instance, true))
+                if (!_configured.ContainsKey(instance))
                 {
                     var units = MgmtProtocol.IntervalUnits(BlueZAdvertisingTransport.IntervalMilliseconds(interval));
                     Check(_channel.Execute(
                         MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, MgmtProtocol.FlagParamIntervals, units, units, 127),
                         MgmtProtocol.OpAddExtAdvParams));
+                    _configured[instance] = true;
                 }
 
                 Check(_channel.Execute(MgmtProtocol.AddExtendedAdvertisingData(_controller, (byte)instance, adData), MgmtProtocol.OpAddExtAdvData));
@@ -132,8 +170,6 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
                 Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, 0, adData), MgmtProtocol.OpAddAdvertising));
             }
         }
-
-        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -142,7 +178,12 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
         lock (_lock)
         {
             _configured.TryRemove(instance, out _);
-            Check(_channel.Execute(MgmtProtocol.RemoveAdvertising(_controller, (byte)instance), MgmtProtocol.OpRemoveAdvertising));
+            var reply = _channel.Execute(MgmtProtocol.RemoveAdvertising(_controller, (byte)instance), MgmtProtocol.OpRemoveAdvertising);
+            // an instance whose Add never succeeded is already gone: removing it again is not an error
+            if (reply.Status != StatusInvalidParameters)
+            {
+                Check(reply);
+            }
         }
 
         return Task.CompletedTask;
@@ -152,7 +193,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport
     {
         if (reply.Status != 0)
         {
-            throw new InvalidOperationException($"Management command 0x{reply.Opcode:X4} failed: {MgmtProtocol.StatusText(reply.Status)}");
+            throw new MgmtCommandException(reply.Opcode, reply.Status);
         }
     }
 }
@@ -308,4 +349,22 @@ public static class AdvertisingTransportSelector
         logger.LogInformation("Advertising transport: {Transport}", chosen?.Name ?? "none (advertising devices unavailable)");
         return chosen;
     }
+}
+
+/// <summary>
+/// A management command that the kernel answered with a non-zero status.
+/// </summary>
+public sealed class MgmtCommandException : InvalidOperationException
+{
+    /// <summary>Creates the exception for a failed command.</summary>
+    /// <param name="opcode">Command opcode.</param>
+    /// <param name="status">Management status code.</param>
+    public MgmtCommandException(ushort opcode, byte status)
+        : base($"Management command 0x{opcode:X4} failed: {MgmtProtocol.StatusText(status)}")
+    {
+        Status = status;
+    }
+
+    /// <summary>Management status code of the reply.</summary>
+    public byte Status { get; }
 }
