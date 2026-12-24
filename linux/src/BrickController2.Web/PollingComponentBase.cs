@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Components;
 namespace BrickController2.Web;
 
 /// <summary>
-/// Re-renders itself periodically. Core objects must not be observed through <c>PropertyChanged</c> on this platform
-/// (the core raises it through the MAUI main thread), so pages poll instead.
+/// Re-renders itself periodically. Pages poll instead of subscribing to <c>PropertyChanged</c>, because the notifications
+/// arrive on the host's dispatcher thread and not inside a Blazor circuit.
 /// </summary>
 public abstract class PollingComponentBase : ComponentBase, IDisposable
 {
