@@ -1,0 +1,85 @@
+@* "View" drop-down button of a list page: the eight views of the Explorer menu, a dot marks the active one. The choice is
+   remembered per page in the browser (localStorage key "bc2-view-<StorageKey>"). Closes on outside click and Escape; the
+   entries are reachable with Tab and the arrow keys (see js/views.js). *@
+@inject IJSRuntime JS
+
+<div class="vm" data-page="@StorageKey">
+    <button type="button" class="vm-btn" id="view-menu-@StorageKey" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")"
+            @onclick="ToggleAsync">
+        <Icon Name="@ListViewInfo.Of(Mode).Icon" />View<Icon Name="chevron-down" Class="tiny" />
+    </button>
+    @if (_open)
+    {
+        <div class="vm-backdrop" @onclick="Close"></div>
+        <div class="vm-menu" role="menu" aria-label="View" @ref="_menu">
+            @foreach (var info in ListViewInfo.All)
+            {
+                var current = info.Mode == Mode;
+                <button type="button" class="vm-item" role="menuitemradio" aria-checked="@(current ? "true" : "false")" data-view="@info.Key"
+                        @onclick="() => PickAsync(info.Mode)">
+                    <span class="vm-dot">@(current ? "\u2022" : "")</span><Icon Name="@info.Icon" />@info.Label
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private ElementReference _menu;
+    private bool _open;
+    private bool _focusMenu;
+
+    /// <summary>
+    /// The active view (two-way: <c>@@bind-Mode</c>).
+    /// </summary>
+    [Parameter] public ListViewMode Mode { get; set; }
+
+    /// <summary>
+    /// Raised when the user picks a view or when the remembered one is restored after the first render.
+    /// </summary>
+    [Parameter] public EventCallback<ListViewMode> ModeChanged { get; set; }
+
+    /// <summary>
+    /// Name of the page; the choice is stored per page under this name.
+    /// </summary>
+    [Parameter, EditorRequired] public string StorageKey { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // restore the remembered view (JavaScript is only reachable after the first render; no prerendering is used)
+            var stored = ListViewInfo.FromKey(await JS.InvokeAsync<string?>("bc2.getView", StorageKey));
+            if (stored is { } mode && mode != Mode)
+            {
+                Mode = mode;
+                await ModeChanged.InvokeAsync(mode);
+            }
+        }
+
+        if (_focusMenu)
+        {
+            // keyboard users land on the active entry of the freshly opened menu
+            _focusMenu = false;
+            await JS.InvokeVoidAsync("bc2.focusMenu", _menu);
+        }
+    }
+
+    private Task ToggleAsync()
+    {
+        _open = !_open;
+        _focusMenu = _open;
+        return Task.CompletedTask;
+    }
+
+    private void Close() => _open = false;
+
+    private async Task PickAsync(ListViewMode mode)
+    {
+        _open = false;
+        Mode = mode;
+        await JS.InvokeVoidAsync("bc2.setView", StorageKey, ListViewInfo.Of(mode).Key);
+        await ModeChanged.InvokeAsync(mode);
+    }
+}

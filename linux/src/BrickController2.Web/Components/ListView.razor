@@ -1,0 +1,267 @@
+@* Generic list of items in one of the eight views of the View menu (see ListViewMode). The page describes its items once
+   (name, link, picture, columns, meta, actions); the component lays them out as icon grids (extra large .. small), compact
+   columns (list), a sortable table (details), cards (tiles) or wide rows (content).
+   Icon views and the list show only a compact action row (icons, labels as tooltip); tiles, content and details keep the
+   full actions of the page. *@
+@typeparam TItem
+
+@if (Mode == ListViewMode.Details)
+{
+    <div class="lv lv-details" id="@Id" data-view="details">
+        <div class="lv-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th aria-sort="@SortState(-1)"><button type="button" class="lv-sort" @onclick="() => SortBy(-1)">@("Name" + Arrow(-1))</button></th>
+                        @for (var i = 0; i < Columns.Count; i++)
+                        {
+                            var index = i;
+                            var column = Columns[i];
+                            <th aria-sort="@SortState(index)">
+                                @if (column.SortKey is null)
+                                {
+                                    @column.Header
+                                }
+                                else
+                                {
+                                    <button type="button" class="lv-sort" @onclick="() => SortBy(index)">@(column.Header + Arrow(index))</button>
+                                }
+                            </th>
+                        }
+                        @if (Actions is not null)
+                        {
+                            <th class="lv-actions-col"><span class="visually-hidden">Actions</span></th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Sorted())
+                    {
+                        <tr class="lv-item @ItemClass" @attributes="AttributesOf(item)" @key="KeyOf(item)">
+                            <td>
+                                <div class="lv-name-cell">
+                                    @if (Leading is not null) { <span class="lv-lead" @onclick:stopPropagation>@Leading(item)</span> }
+                                    <span class="lv-pic lv-pic-thumb">@PictureOf(item)</span>
+                                    @NameOf(item)
+                                </div>
+                            </td>
+                            @foreach (var column in Columns)
+                            {
+                                <td class="@(column.Mono ? "mono" : "")">@if (column.Cell is not null) { @column.Cell(item) } else { @column.Text(item) }</td>
+                            }
+                            @if (Actions is not null)
+                            {
+                                <td class="lv-actions lv-compact" @onclick:stopPropagation>@Actions(item)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else
+{
+    var info = ListViewInfo.Of(Mode);
+    var full = Mode is ListViewMode.Tiles or ListViewMode.Content;
+    <div class="lv lv-@info.Key" id="@Id" data-view="@info.Key">
+        <div class="lv-items">
+            @foreach (var item in Items)
+            {
+                <div class="lv-item @ItemClass @(OnItemClick.HasDelegate ? "lv-clickable" : "")" @attributes="AttributesOf(item)" @key="KeyOf(item)">
+                    @if (Leading is not null) { <span class="lv-lead" @onclick:stopPropagation>@Leading(item)</span> }
+                    <span class="lv-pic">@PictureOf(item)</span>
+                    <div class="lv-body">
+                        @NameOf(item)
+                        @if (full && Subtitle is not null) { <div class="muted lv-sub">@Subtitle(item)</div> }
+                        @if (full && Badges is not null) { <div class="lv-meta">@Badges(item)</div> }
+                        @if (Mode == ListViewMode.Content && Extra is not null) { <div class="lv-extra">@Extra(item)</div> }
+                        @if (full && Actions is not null) { <div class="lv-actions" @onclick:stopPropagation>@Actions(item)</div> }
+                    </div>
+                    @if (!full && Actions is not null)
+                    {
+                        <div class="lv-actions lv-compact" @onclick:stopPropagation>@Actions(item)</div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private int _sortColumn = -2; // -2 = as given by the page, -1 = name column, >= 0 = Columns[i]
+    private bool _descending;
+
+    /// <summary>
+    /// The items, already filtered and in the page's own order.
+    /// </summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TItem> Items { get; set; } = [];
+
+    /// <summary>
+    /// The active view (from <c>ViewMenu</c>).
+    /// </summary>
+    [Parameter, EditorRequired] public ListViewMode Mode { get; set; }
+
+    /// <summary>
+    /// Element id of the list (tests and anchors).
+    /// </summary>
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>
+    /// CSS class of every item (for example "device"); <c>data-*</c> attributes come from <see cref="ItemAttributes"/>.
+    /// </summary>
+    [Parameter] public string ItemClass { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Extra attributes of an item element (for example <c>data-name</c>).
+    /// </summary>
+    [Parameter] public Func<TItem, IEnumerable<KeyValuePair<string, object>>>? ItemAttributes { get; set; }
+
+    /// <summary>
+    /// Stable key of an item (keeps the DOM when the list changes); default: the item itself.
+    /// </summary>
+    [Parameter] public Func<TItem, object>? ItemKey { get; set; }
+
+    /// <summary>
+    /// Display name of an item.
+    /// </summary>
+    [Parameter, EditorRequired] public Func<TItem, string> Name { get; set; } = _ => string.Empty;
+
+    /// <summary>
+    /// Target of the name and the picture, or null (the item is not a link; see <see cref="OnItemClick"/>).
+    /// </summary>
+    [Parameter] public Func<TItem, string?>? Href { get; set; }
+
+    /// <summary>
+    /// Raised when an item is clicked outside of its actions (for items that are not links, for example a checklist).
+    /// </summary>
+    [Parameter] public EventCallback<TItem> OnItemClick { get; set; }
+
+    /// <summary>
+    /// The picture of an item (device image); when null the <see cref="IconName"/> is drawn.
+    /// </summary>
+    [Parameter] public RenderFragment<TItem>? Picture { get; set; }
+
+    /// <summary>
+    /// Fallback icon (see <c>Icon.razor</c>) of items without a picture.
+    /// </summary>
+    [Parameter] public string IconName { get; set; } = "device";
+
+    /// <summary>
+    /// Second line of tiles and content rows (type, address).
+    /// </summary>
+    [Parameter] public Func<TItem, string>? Subtitle { get; set; }
+
+    /// <summary>
+    /// Badges of tiles and content rows (state, battery).
+    /// </summary>
+    [Parameter] public RenderFragment<TItem>? Badges { get; set; }
+
+    /// <summary>
+    /// Additional details of content rows only.
+    /// </summary>
+    [Parameter] public RenderFragment<TItem>? Extra { get; set; }
+
+    /// <summary>
+    /// Content placed before the picture, for example the checkbox of a checklist.
+    /// </summary>
+    [Parameter] public RenderFragment<TItem>? Leading { get; set; }
+
+    /// <summary>
+    /// Action buttons of an item (full in tiles / content / details, icon only in the other views).
+    /// </summary>
+    [Parameter] public RenderFragment<TItem>? Actions { get; set; }
+
+    /// <summary>
+    /// Columns of the Details view (after the name column).
+    /// </summary>
+    [Parameter] public IReadOnlyList<ListColumn<TItem>> Columns { get; set; } = [];
+
+    private object KeyOf(TItem item) => ItemKey?.Invoke(item) ?? item!;
+
+    // the page's data attributes plus, only when the page wants item clicks, the click handler (an element without a
+    // handler must not send events to the server)
+    private IEnumerable<KeyValuePair<string, object>> AttributesOf(TItem item)
+    {
+        var attributes = ItemAttributes?.Invoke(item) ?? [];
+        return OnItemClick.HasDelegate
+            ? attributes.Append(new("onclick", EventCallback.Factory.Create<MouseEventArgs>(this, () => OnItemClick.InvokeAsync(item))))
+            : attributes;
+    }
+
+    private IEnumerable<TItem> Sorted()
+    {
+        if (_sortColumn == -2)
+        {
+            return Items;
+        }
+
+        Func<TItem, IComparable?> key = _sortColumn == -1 ? item => Name(item) : Columns[_sortColumn].SortKey!;
+        var ordered = _descending ? Items.OrderByDescending(key, SortComparer) : Items.OrderBy(key, SortComparer);
+        return ordered;
+    }
+
+    // names sort case-insensitively, everything else by its natural order; null sorts first
+    private static readonly IComparer<IComparable?> SortComparer = Comparer<IComparable?>.Create((a, b) => (a, b) switch
+    {
+        (null, null) => 0,
+        (null, _) => -1,
+        (_, null) => 1,
+        (string x, string y) => string.Compare(x, y, StringComparison.CurrentCultureIgnoreCase),
+        _ => a.CompareTo(b),
+    });
+
+    private void SortBy(int column)
+    {
+        // a second click on the same header reverses the order
+        _descending = _sortColumn == column && !_descending;
+        _sortColumn = column;
+    }
+
+    private string SortState(int column) => _sortColumn != column ? "none" : _descending ? "descending" : "ascending";
+
+    private string Arrow(int column) => _sortColumn != column ? string.Empty : _descending ? " \u25BE" : " \u25B4";
+
+    // picture (or fallback icon) wrapped in the item link
+    private RenderFragment PictureOf(TItem item) => builder =>
+    {
+        var content = Picture is not null ? Picture(item) : (RenderFragment)(b => { b.OpenComponent<Icon>(0); b.AddAttribute(1, "Name", IconName); b.CloseComponent(); });
+        if (Href?.Invoke(item) is { } href)
+        {
+            builder.OpenElement(0, "a");
+            builder.AddAttribute(1, "href", href);
+            builder.AddAttribute(2, "tabindex", "-1");
+            builder.AddAttribute(3, "aria-hidden", "true");
+            builder.AddAttribute(4, "class", "lv-pic-link");
+            builder.AddContent(5, content);
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.AddContent(6, content);
+        }
+    };
+
+    // the name, as a link when the page gave one
+    private RenderFragment NameOf(TItem item) => builder =>
+    {
+        var name = Name(item);
+        if (Href?.Invoke(item) is { } href)
+        {
+            builder.OpenElement(0, "a");
+            builder.AddAttribute(1, "class", "lv-name");
+            builder.AddAttribute(2, "href", href);
+            builder.AddAttribute(3, "title", name);
+            builder.AddContent(4, name);
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.OpenElement(5, "span");
+            builder.AddAttribute(6, "class", "lv-name");
+            builder.AddAttribute(7, "title", name);
+            builder.AddContent(8, name);
+            builder.CloseElement();
+        }
+    };
+}

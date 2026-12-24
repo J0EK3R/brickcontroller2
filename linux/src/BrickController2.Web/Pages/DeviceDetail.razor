@@ -1,6 +1,5 @@
 @page "/devices/{Id}"
 @inherits PollingComponentBase
-@inject HelpPages Help
 @inject IDeviceManager DeviceManager
 @inject ICreationManager CreationManager
 @inject ManualConnectionService Manual
@@ -20,6 +19,7 @@
 
 <PageHeader Title="@_device.Name" Subtitle="@($"{Names.Of(_device.DeviceType)} · {_device.Address}")" BackHref="devices">
     <Actions>
+        <DeviceHelpLink Id="device-help" Type="_device.DeviceType" />
         <button id="rename" @onclick="RenameAsync"><Icon Name="edit" />Rename</button>
         <button id="delete" class="danger" @onclick="DeleteAsync"><Icon Name="delete" />Delete</button>
     </Actions>
@@ -56,10 +56,6 @@
             else
             {
                 <button id="disconnect" @onclick="DisconnectAsync" disabled="@_busy">Disconnect</button>
-            }
-            @if (Help.Has("devices/" + _device.DeviceType.ToString().ToLowerInvariant()))
-            {
-                <a class="btn" id="device-help" href="help/devices/@_device.DeviceType.ToString().ToLowerInvariant()"><Icon Name="help" />Help</a>
             }
             <button class="danger" id="stop-all" @onclick="StopAll" disabled="@(!Connected)"><Icon Name="stop" />Stop all outputs</button>
             @if (_device.HasSettings)
