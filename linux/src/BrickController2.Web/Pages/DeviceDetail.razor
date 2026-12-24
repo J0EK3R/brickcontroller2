@@ -1,0 +1,269 @@
+@page "/devices/{Id}"
+@inherits PollingComponentBase
+@inject IDeviceManager DeviceManager
+@inject ManualConnectionService Manual
+@inject PlaySession Play
+@inject CircuitPresenceHandler Circuit
+@inject NavigationManager Nav
+
+@if (_device is null)
+{
+    <h1>Device not found</h1>
+    <a class="btn" href="devices">Back to devices</a>
+    return;
+}
+
+<h1>@_device.Name</h1>
+<div class="muted">@_device.DeviceType.ToString().Replace('_', ' ') &middot; @_device.Address</div>
+
+@if (_error is not null)
+{
+    <div class="msg err" id="device-error">@_error</div>
+}
+
+<div class="card">
+    <div class="row">
+        <span class="badge @(_device.DeviceState == DeviceState.Connected ? "ok" : "warn")" id="device-state">@_device.DeviceState</span>
+        @if (_device.DeviceState == DeviceState.Disconnected)
+        {
+            <button class="primary" id="connect" @onclick="ConnectAsync" disabled="@_busy">Connect</button>
+        }
+        else
+        {
+            <button id="disconnect" @onclick="DisconnectAsync" disabled="@_busy">Disconnect</button>
+        }
+        <button class="danger" id="stop-all" @onclick="StopAll" disabled="@(!Connected)">Stop all outputs</button>
+        <span class="muted">Firmware @_device.FirmwareVersion &middot; hardware @_device.HardwareVersion &middot; battery @_device.BatteryVoltage@_device.BatteryVoltageSign</span>
+    </div>
+    <div class="muted">A manual connection closes after 60 s without interaction or when this page is closed.</div>
+</div>
+
+@if (Connected)
+{
+    <h2>Outputs</h2>
+    <div class="channels">
+        @for (var channel = 0; channel < _device.NumberOfChannels; channel++)
+        {
+            var ch = channel;
+            <div class="card">
+                <div class="row"><strong class="grow">Channel @ch</strong><span id="value-@ch">@_values[ch]</span></div>
+                <input type="range" class="slider" id="slider-@ch" min="-100" max="100" step="1" value="@_values[ch]"
+                       @oninput="e => OnSlider(ch, e)" @onchange="() => Release(ch)" />
+                <div class="row"><button @onclick="() => Release(ch)">0</button><span class="muted">release = 0</span></div>
+            </div>
+        }
+    </div>
+}
+
+@if (_device.HasSettings)
+{
+    <h2>Device settings</h2>
+    <div class="card">
+        <div class="form-grid">
+            @foreach (var setting in _settings)
+            {
+                var s = setting;
+                <label>@s.Name</label>
+                <div>@SettingEditor(s)</div>
+            }
+        </div>
+        <div class="row" style="margin-top:10px"><button class="primary" @onclick="SaveSettingsAsync">Save settings</button>
+            @if (_saved)
+            {
+                <span class="muted">saved</span>
+            }
+        </div>
+    </div>
+}
+
+<p><a class="btn" href="devices">Back to devices</a></p>
+
+@code {
+    [Parameter] public string Id { get; set; } = string.Empty;
+
+    private Device? _device;
+    private int[] _values = new int[16];
+    private string? _error;
+    private bool _busy;
+    private bool _saved;
+    private List<BrickController2.Settings.NamedSetting> _settings = [];
+
+    private bool Connected => _device?.DeviceState == DeviceState.Connected;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _device = DeviceManager.GetDeviceById(Id);
+        _settings = _device is null ? [] : _device.CurrentSettings.Select(s => new BrickController2.Settings.NamedSetting { Name = s.Name, Value = s.Value, DefaultValue = s.DefaultValue, Group = s.Group }).ToList();
+        _values = new int[Math.Max(16, _device?.NumberOfChannels ?? 0)];
+    }
+
+    /// <summary>
+    /// Opens a manual connection.
+    /// </summary>
+    private async Task ConnectAsync()
+    {
+        if (_device is null)
+        {
+            return;
+        }
+
+        if (Play.State != PlayState.Idle)
+        {
+            _error = "A play session is running; stop it before connecting manually.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await Manual.ConnectAsync(_device, Circuit.CircuitId);
+            if (result != DeviceConnectionResult.Ok)
+            {
+                _error = $"Could not connect ({result}). Is the device switched on and in range?";
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Closes the manual connection.
+    /// </summary>
+    private async Task DisconnectAsync()
+    {
+        if (_device is not null)
+        {
+            await Manual.DisconnectAsync(_device);
+            Array.Clear(_values);
+        }
+    }
+
+    /// <summary>
+    /// Slider moved while dragging.
+    /// </summary>
+    private void OnSlider(int channel, ChangeEventArgs e)
+    {
+        if (_device is not null && int.TryParse(e.Value?.ToString(), out var percent))
+        {
+            _values[channel] = Math.Clamp(percent, -100, 100);
+            Manual.SetOutput(_device, channel, _values[channel] / 100f);
+        }
+    }
+
+    /// <summary>
+    /// Slider released: output back to 0.
+    /// </summary>
+    private void Release(int channel)
+    {
+        if (_device is not null)
+        {
+            _values[channel] = 0;
+            Manual.SetOutput(_device, channel, 0);
+        }
+    }
+
+    /// <summary>
+    /// Zero every channel.
+    /// </summary>
+    private void StopAll()
+    {
+        for (var channel = 0; _device is not null && channel < _device.NumberOfChannels; channel++)
+        {
+            Release(channel);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnPoll()
+    {
+        if (_device is not null && Connected)
+        {
+            Manual.Touch(_device);
+        }
+    }
+
+    /// <summary>
+    /// Persists the edited settings.
+    /// </summary>
+    private async Task SaveSettingsAsync()
+    {
+        if (_device is not null)
+        {
+            await _device.UpdateDeviceSettingsAsync(_settings);
+            _saved = true;
+        }
+    }
+
+    /// <summary>
+    /// Editor for one setting by its value type.
+    /// </summary>
+    private RenderFragment SettingEditor(BrickController2.Settings.NamedSetting s) => builder =>
+    {
+        var seq = 0;
+        switch (s.Value)
+        {
+            case bool b:
+                builder.OpenElement(seq++, "input");
+                builder.AddAttribute(seq++, "type", "checkbox");
+                builder.AddAttribute(seq++, "checked", b);
+                builder.AddAttribute(seq++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => s.Value = (bool)(e.Value ?? false)));
+                builder.CloseElement();
+                break;
+            case Enum en:
+                builder.OpenElement(seq++, "select");
+                builder.AddAttribute(seq++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e => s.Value = Enum.Parse(en.GetType(), e.Value?.ToString() ?? string.Empty)));
+                foreach (var name in Enum.GetNames(en.GetType()))
+                {
+                    builder.OpenElement(seq++, "option");
+                    builder.AddAttribute(seq++, "value", name);
+                    builder.AddAttribute(seq++, "selected", name == en.ToString());
+                    builder.AddContent(seq++, name);
+                    builder.CloseElement();
+                }
+                builder.CloseElement();
+                break;
+            case double d:
+                builder.OpenElement(seq++, "input");
+                builder.AddAttribute(seq++, "type", "number");
+                builder.AddAttribute(seq++, "step", "any");
+                builder.AddAttribute(seq++, "value", d.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                builder.AddAttribute(seq++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e =>
+                {
+                    if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) { s.Value = v; }
+                }));
+                builder.CloseElement();
+                break;
+            case BrickController2.Settings.Percent p:
+                builder.OpenElement(seq++, "input");
+                builder.AddAttribute(seq++, "type", "number");
+                builder.AddAttribute(seq++, "min", "0");
+                builder.AddAttribute(seq++, "max", "100");
+                builder.AddAttribute(seq++, "value", p.Value.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
+                builder.AddAttribute(seq++, "onchange", EventCallback.Factory.Create<ChangeEventArgs>(this, e =>
+                {
+                    if (float.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) { s.Value = new BrickController2.Settings.Percent(v); }
+                }));
+                builder.CloseElement();
+                break;
+            default:
+                builder.AddContent(seq++, s.Value?.ToString());
+                break;
+        }
+    };
+
+    /// <inheritdoc />
+    public override void Dispose()
+    {
+        // leaving the page ends the manual connection (outputs to 0 first)
+        if (_device is not null && Manual.IsHeld(_device))
+        {
+            _ = Manual.DisconnectAsync(_device);
+        }
+
+        base.Dispose();
+    }
+}
