@@ -1,0 +1,24 @@
+@inherits LayoutComponentBase
+@inject HostInfo Info
+
+<div class="shell">
+    <header class="top">
+        <span class="brand">BrickController2</span>
+        <nav>
+            <NavLink href="devices" Match="NavLinkMatch.Prefix">Devices</NavLink>
+            <NavLink href="creations" Match="NavLinkMatch.Prefix">Creations</NavLink>
+            <NavLink href="play" Match="NavLinkMatch.Prefix">Play</NavLink>
+            <NavLink href="settings" Match="NavLinkMatch.Prefix">Settings</NavLink>
+            <NavLink href="status" Match="NavLinkMatch.Prefix">Status</NavLink>
+        </nav>
+        @if (Info.Simulate)
+        {
+            <span class="badge sim" title="No real Bluetooth is used">simulation</span>
+        }
+        @if (Info.AuthRequired)
+        {
+            <form method="post" action="/logout" class="logout"><button type="submit" class="link">Log out</button></form>
+        }
+    </header>
+    <main>@Body</main>
+</div>
