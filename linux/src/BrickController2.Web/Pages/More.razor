@@ -1,5 +1,6 @@
 @page "/more"
 @inject HostInfo Info
+@inject IWebAccess Access
 
 <PageHeader Title="More" />
 
@@ -13,7 +14,7 @@
 </div>
 <div class="card" style="margin-top:12px">
     <div class="row"><strong class="grow">Theme</strong><ThemeSwitch /></div>
-    @if (Info.AuthRequired)
+    @if (Access.Required)
     {
         <form method="post" action="/logout" style="margin-top:10px"><button type="submit"><Icon Name="logout" />Log out</button></form>
     }
