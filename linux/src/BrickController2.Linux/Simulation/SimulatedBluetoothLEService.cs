@@ -26,6 +26,12 @@ public sealed class SimulatedBluetoothLEService : IBluetoothLEService
     /// </summary>
     public const string MouldKingAddress = "11:22:33:44:55:66";
 
+    /// <summary>
+    /// Address of the simulated BuWizz 3 (advertisement only, it cannot be connected). It exists to have a device with
+    /// device settings and servo / stepper channels in the simulation (device settings and channel setup pages).
+    /// </summary>
+    public const string BuWizz3Address = "98:7B:F3:00:00:03";
+
     private static readonly Guid RemoteControlService = new("4dc591b0-857c-41de-b5f1-15abda665b0c");
     private static readonly Guid RemoteControlCommand = new("02b8cbcc-0e25-4bda-8790-a15f53e6010f");
     private static readonly Guid QuickDrive = new("489a6ae0-c1ab-4c9c-bdb2-11d373c1b7fb");
@@ -64,6 +70,7 @@ public sealed class SimulatedBluetoothLEService : IBluetoothLEService
             {
                 scanCallback(CreateSBrickScanResult());
                 scanCallback(CreateMouldKingScanResult());
+                scanCallback(CreateBuWizz3ScanResult());
                 await Task.Delay(1000, token).ConfigureAwait(false);
             }
         }
@@ -129,6 +136,17 @@ public sealed class SimulatedBluetoothLEService : IBluetoothLEService
     /// <summary>
     /// The service tree the SBrick driver validates against.
     /// </summary>
+    private static ScanResult CreateBuWizz3ScanResult()
+    {
+        // company id 0x054E, "BW", hardware generation 3 - the pattern the core uses to recognise a BuWizz 3
+        byte[] manufacturerData = [0x4E, 0x05, 0x42, 0x57, 0x03, 0x01];
+        return new ScanResult("BuWizz 3", BuWizz3Address, new Dictionary<byte, byte[]>
+        {
+            [0xFF] = manufacturerData,
+            [0x09] = "BuWizz 3"u8.ToArray(),
+        });
+    }
+
     private static IReadOnlyList<LinuxGattService> CreateSBrickServices() =>
     [
         new LinuxGattService(DeviceInformationService,
