@@ -19,16 +19,24 @@ namespace BrickController2.Web.Services;
 /// </summary>
 public enum PlayState
 {
-    /// <summary>Nothing is playing.</summary>
+    /// <summary>
+    /// Nothing is playing.
+    /// </summary>
     Idle,
 
-    /// <summary>Devices are being connected.</summary>
+    /// <summary>
+    /// Devices are being connected.
+    /// </summary>
     Connecting,
 
-    /// <summary>Input events drive the outputs.</summary>
+    /// <summary>
+    /// Input events drive the outputs.
+    /// </summary>
     Playing,
 
-    /// <summary>Outputs are being zeroed and devices disconnected.</summary>
+    /// <summary>
+    /// Outputs are being zeroed and devices disconnected.
+    /// </summary>
     Stopping,
 }
 
@@ -37,7 +45,9 @@ public enum PlayState
 /// </summary>
 public sealed class PlayOptions
 {
-    /// <summary>Interval of the watchdog that checks the owner circuit and the devices.</summary>
+    /// <summary>
+    /// Interval of the watchdog that checks the owner circuit and the devices.
+    /// </summary>
     public TimeSpan WatchdogInterval { get; set; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
@@ -46,7 +56,9 @@ public sealed class PlayOptions
     /// </summary>
     public TimeSpan OutputFlushDelay { get; set; } = TimeSpan.FromMilliseconds(150);
 
-    /// <summary>Upper limit for connecting all devices.</summary>
+    /// <summary>
+    /// Upper limit for connecting all devices.
+    /// </summary>
     public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(60);
 }
 
@@ -107,19 +119,29 @@ public sealed class PlaySession : IAsyncDisposable
         _logger = logger;
     }
 
-    /// <summary>Current state.</summary>
+    /// <summary>
+    /// Current state.
+    /// </summary>
     public PlayState State => _state;
 
-    /// <summary>Last message for the user (error or reason the session ended); empty when none.</summary>
+    /// <summary>
+    /// Last message for the user (error or reason the session ended); empty when none.
+    /// </summary>
     public string Message => _message;
 
-    /// <summary>Creation being played, or null.</summary>
+    /// <summary>
+    /// Creation being played, or null.
+    /// </summary>
     public Creation? Creation { get; private set; }
 
-    /// <summary>Profile being played, or null.</summary>
+    /// <summary>
+    /// Profile being played, or null.
+    /// </summary>
     public ControllerProfile? Profile { get; private set; }
 
-    /// <summary>Circuit id of the owner, empty when idle.</summary>
+    /// <summary>
+    /// Circuit id of the owner, empty when idle.
+    /// </summary>
     public string Owner => _owner;
 
     /// <summary>

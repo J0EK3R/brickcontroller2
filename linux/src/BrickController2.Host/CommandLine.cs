@@ -9,34 +9,54 @@ namespace BrickController2.Host;
 /// </summary>
 public sealed class CommandLine
 {
-    /// <summary>Folder for databases, preferences, settings and token (null = default).</summary>
+    /// <summary>
+    /// Folder for databases, preferences, settings and token (null = default).
+    /// </summary>
     public string? DataDir { get; private set; }
 
-    /// <summary>URL(s) to listen on (null = from settings.json or the default).</summary>
+    /// <summary>
+    /// URL(s) to listen on (null = from settings.json or the default).
+    /// </summary>
     public string? Url { get; private set; }
 
-    /// <summary>Use the simulated Bluetooth stack.</summary>
+    /// <summary>
+    /// Use the simulated Bluetooth stack.
+    /// </summary>
     public bool Simulate { get; private set; }
 
-    /// <summary>Print the token and exit.</summary>
+    /// <summary>
+    /// Print the token and exit.
+    /// </summary>
     public bool ShowToken { get; private set; }
 
-    /// <summary>Replace the token, print it and exit.</summary>
+    /// <summary>
+    /// Replace the token, print it and exit.
+    /// </summary>
     public bool RegenerateToken { get; private set; }
 
-    /// <summary>Disable authentication (loopback only).</summary>
+    /// <summary>
+    /// Disable authentication (loopback only).
+    /// </summary>
     public bool NoAuth { get; private set; }
 
-    /// <summary>Measure the advertising transports and exit.</summary>
+    /// <summary>
+    /// Measure the advertising transports and exit.
+    /// </summary>
     public bool AdvBench { get; private set; }
 
-    /// <summary>Print the version and exit.</summary>
+    /// <summary>
+    /// Print the version and exit.
+    /// </summary>
     public bool Version { get; private set; }
 
-    /// <summary>Print the help text and exit.</summary>
+    /// <summary>
+    /// Print the help text and exit.
+    /// </summary>
     public bool Help { get; private set; }
 
-    /// <summary>Problem found while parsing, or null.</summary>
+    /// <summary>
+    /// Problem found while parsing, or null.
+    /// </summary>
     public string? Error { get; private set; }
 
     /// <summary>

@@ -20,7 +20,9 @@ public sealed record MgmtReply(ushort Opcode, byte Status, byte[] Parameters);
 /// <param name="MaxInstances">Number of advertising instances (highest valid instance number).</param>
 public sealed record MgmtAdvertisingFeatures(uint SupportedFlags, byte MaxAdvDataLength, byte MaxInstances)
 {
-    /// <summary>True when per-instance advertising intervals can be set (Add Extended Advertising Parameters).</summary>
+    /// <summary>
+    /// True when per-instance advertising intervals can be set (Add Extended Advertising Parameters).
+    /// </summary>
     public bool SupportsIntervals => (SupportedFlags & MgmtProtocol.FlagParamIntervals) != 0;
 }
 
@@ -30,41 +32,65 @@ public sealed record MgmtAdvertisingFeatures(uint SupportedFlags, byte MaxAdvDat
 /// </summary>
 public static class MgmtProtocol
 {
-    /// <summary>Controller index meaning "no controller" (version / index list commands).</summary>
+    /// <summary>
+    /// Controller index meaning "no controller" (version / index list commands).
+    /// </summary>
     public const ushort NoController = 0xFFFF;
 
-    /// <summary>Opcode: Read Management Version Information.</summary>
+    /// <summary>
+    /// Opcode: Read Management Version Information.
+    /// </summary>
     public const ushort OpReadVersion = 0x0001;
 
-    /// <summary>Opcode: Read Advertising Features.</summary>
+    /// <summary>
+    /// Opcode: Read Advertising Features.
+    /// </summary>
     public const ushort OpReadAdvertisingFeatures = 0x003D;
 
-    /// <summary>Opcode: Add Advertising.</summary>
+    /// <summary>
+    /// Opcode: Add Advertising.
+    /// </summary>
     public const ushort OpAddAdvertising = 0x003E;
 
-    /// <summary>Opcode: Remove Advertising.</summary>
+    /// <summary>
+    /// Opcode: Remove Advertising.
+    /// </summary>
     public const ushort OpRemoveAdvertising = 0x003F;
 
-    /// <summary>Opcode: Add Extended Advertising Parameters.</summary>
+    /// <summary>
+    /// Opcode: Add Extended Advertising Parameters.
+    /// </summary>
     public const ushort OpAddExtAdvParams = 0x0054;
 
-    /// <summary>Opcode: Add Extended Advertising Data.</summary>
+    /// <summary>
+    /// Opcode: Add Extended Advertising Data.
+    /// </summary>
     public const ushort OpAddExtAdvData = 0x0055;
 
-    /// <summary>Event code: Command Complete.</summary>
+    /// <summary>
+    /// Event code: Command Complete.
+    /// </summary>
     public const ushort EventCommandComplete = 0x0001;
 
-    /// <summary>Event code: Command Status.</summary>
+    /// <summary>
+    /// Event code: Command Status.
+    /// </summary>
     public const ushort EventCommandStatus = 0x0002;
 
-    /// <summary>Advertising flag: include the TX power AD.</summary>
+    /// <summary>
+    /// Advertising flag: include the TX power AD.
+    /// </summary>
     public const uint FlagTxPower = 1u << 4;
 
-    /// <summary>Advertising flag (Add Extended Advertising Parameters): min/max interval fields are valid.</summary>
-    public const uint FlagParamIntervals = 1u << 8;
+    /// <summary>
+    /// Advertising flag (Add Extended Advertising Parameters): min/max interval fields are valid.
+    /// </summary>
+    public const uint FlagParamIntervals = 1u << 14;
 
-    /// <summary>Advertising flag: use the TX power field of the parameters.</summary>
-    public const uint FlagParamTxPower = 1u << 7;
+    /// <summary>
+    /// Advertising flag: use the TX power field of the parameters.
+    /// </summary>
+    public const uint FlagParamTxPower = 1u << 15;
 
     /// <summary>
     /// Wraps parameters into a command packet.

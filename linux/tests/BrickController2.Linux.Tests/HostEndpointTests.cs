@@ -35,13 +35,19 @@ public sealed class RunningHost : IAsyncDisposable
             TextWriter.Null, TextWriter.Null, _stop.Token);
     }
 
-    /// <summary>Port the host listens on.</summary>
+    /// <summary>
+    /// Port the host listens on.
+    /// </summary>
     public int Port { get; }
 
-    /// <summary>Client for requests.</summary>
+    /// <summary>
+    /// Client for requests.
+    /// </summary>
     public HttpClient Client { get; }
 
-    /// <summary>Data folder of the host.</summary>
+    /// <summary>
+    /// Data folder of the host.
+    /// </summary>
     public string DataDir => _dir.Path;
 
     /// <summary>
@@ -65,7 +71,9 @@ public sealed class RunningHost : IAsyncDisposable
         return host;
     }
 
-    /// <summary>The token the host created.</summary>
+    /// <summary>
+    /// The token the host created.
+    /// </summary>
     public string Token => File.ReadAllText(Path.Combine(DataDir, "token")).Trim();
 
     /// <summary>
@@ -79,7 +87,9 @@ public sealed class RunningHost : IAsyncDisposable
         return setCookie.Split(';')[0];
     }
 
-    /// <summary>GET with a cookie.</summary>
+    /// <summary>
+    /// GET with a cookie.
+    /// </summary>
     public Task<HttpResponseMessage> GetAsync(string path, string? cookie = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, path);

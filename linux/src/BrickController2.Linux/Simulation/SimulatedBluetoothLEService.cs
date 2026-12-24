@@ -16,10 +16,14 @@ namespace BrickController2.Linux.Simulation;
 /// </summary>
 public sealed class SimulatedBluetoothLEService : IBluetoothLEService
 {
-    /// <summary>Address of the simulated SBrick.</summary>
+    /// <summary>
+    /// Address of the simulated SBrick.
+    /// </summary>
     public const string SBrickAddress = "00:0B:57:00:00:01";
 
-    /// <summary>Address of the simulated MouldKing DIY module.</summary>
+    /// <summary>
+    /// Address of the simulated MouldKing DIY module.
+    /// </summary>
     public const string MouldKingAddress = "11:22:33:44:55:66";
 
     private static readonly Guid RemoteControlService = new("4dc591b0-857c-41de-b5f1-15abda665b0c");
