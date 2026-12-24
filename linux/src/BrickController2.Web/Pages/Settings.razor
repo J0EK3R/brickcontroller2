@@ -1,6 +1,7 @@
 @page "/settings"
 @implements IDisposable
 @inject HostInfo Info
+@inject IWebAccess Access
 @inject NavigationManager Nav
 @inject IEnumerable<ISettingsItem> Items
 @inject ITranslationService Translation
@@ -9,7 +10,15 @@
 
 @if (Nav.Uri.Contains("regenerated=1", StringComparison.Ordinal))
 {
-    <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again; show the new token with <code>brickcontroller2 --show-token</code>.</div>
+    <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again.</div>
+}
+@if (Nav.Uri.Contains("access=on", StringComparison.Ordinal))
+{
+    <div class="msg info" id="access-switched">The access token is now required. This browser stays logged in, all others must log in.</div>
+}
+@if (Nav.Uri.Contains("access=off", StringComparison.Ordinal))
+{
+    <div class="msg info" id="access-switched">The access token is no longer required.</div>
 }
 
 <div class="stack">
@@ -46,17 +55,39 @@
             Edit the file and restart the service to change them.</p>
     </div>
 
-    @if (Info.AuthRequired)
-    {
-        <div class="card">
-            <h2>Access token</h2>
-            <p>The web UI is protected by a token that is stored in the data folder. The connection is plain HTTP: use it in a trusted network only.</p>
-            <form method="post" action="/settings/token/regenerate" class="row">
-                <button type="submit" id="regenerate" class="danger">Generate a new token</button>
-                <span class="muted">This browser stays logged in, all others are logged out.</span>
+    <div class="card">
+        <h2>Access token</h2>
+        <p>Status: <strong id="access-state">@(Access.Required ? "required" : "off")</strong></p>
+        @if (Access.Required)
+        {
+            <p>The web UI asks for the access token (stored in the data folder). The connection is plain HTTP: use it in a trusted network only.</p>
+            <details>
+                <summary>Show the token</summary>
+                <p><code id="access-token">@Access.Token</code></p>
+            </details>
+            <form method="post" action="/settings/access" class="row">
+                <input type="hidden" name="required" value="false">
+                <button type="submit" id="access-toggle">Turn the access token off</button>
             </form>
-        </div>
-    }
+            @if (!Access.TokenFromEnvironment)
+            {
+                <form method="post" action="/settings/token/regenerate" class="row">
+                    <button type="submit" id="regenerate" class="danger">Generate a new token</button>
+                    <span class="muted">This browser stays logged in, all others are logged out.</span>
+                </form>
+            }
+        }
+        else
+        {
+            <p>The access token is off: everybody who can reach this address can use the web UI and drive the motors. Turn it on
+                unless the network is trusted. The MCP token is not affected by this setting.</p>
+            <form method="post" action="/settings/access" class="row">
+                <input type="hidden" name="required" value="true">
+                <button type="submit" id="access-toggle">Require the access token</button>
+                <span class="muted">This browser stays logged in.</span>
+            </form>
+        }
+    </div>
 </div>
 
 @code {

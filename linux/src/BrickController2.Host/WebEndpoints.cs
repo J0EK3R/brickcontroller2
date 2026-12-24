@@ -7,14 +7,16 @@ using Microsoft.AspNetCore.Http;
 namespace BrickController2.Host;
 
 /// <summary>
-/// Middleware of the web UI. Only <c>/healthz</c>, <c>/login</c> and <c>/logout</c> are reachable without a valid
-/// session cookie; pages, static files and the <c>/_blazor</c> circuit all need it.
+/// Middleware of the web UI. While the login is required only <c>/healthz</c>, <c>/login</c> and <c>/logout</c> are reachable without a valid
+/// session cookie; pages, static files and the <c>/_blazor</c> circuit all need it. While it is off everything is open,
+/// but the same-origin checks stay.
 /// </summary>
 public sealed class WebEndpoints
 {
     private readonly WebAuth _auth;
     private readonly TokenStore _tokens;
     private readonly string _version;
+    private readonly Action<bool> _persistRequired;
 
     /// <summary>
     /// Creates the endpoint set.
@@ -22,8 +24,10 @@ public sealed class WebEndpoints
     /// <param name="auth">Authenticator.</param>
     /// <param name="tokens">Token file store.</param>
     /// <param name="version">Version text for /healthz.</param>
-    public WebEndpoints(WebAuth auth, TokenStore tokens, string version)
+    /// <param name="persistRequired">Stores the "login required" choice in settings.json.</param>
+    public WebEndpoints(WebAuth auth, TokenStore tokens, string version, Action<bool> persistRequired)
     {
+        _persistRequired = persistRequired;
         _auth = auth;
         _tokens = tokens;
         _version = version;
@@ -61,6 +65,12 @@ public sealed class WebEndpoints
             return;
         }
 
+        if (path == "/settings/access")
+        {
+            await SwitchAccessAsync(ctx);
+            return;
+        }
+
         // CSWSH / DNS rebinding guard for the circuit: a browser supplied Origin must name this host
         if (path.StartsWith("/_blazor", StringComparison.Ordinal) && !OriginOk(ctx.Request))
         {
@@ -95,6 +105,7 @@ public sealed class WebEndpoints
     /// </summary>
     private async Task LoginAsync(HttpContext ctx)
     {
+        // without a required login (or with a valid session) there is nothing to log in to
         if (!_auth.Required || (HttpMethods.IsGet(ctx.Request.Method) && _auth.CookieValid(ctx.Request.Cookies[WebAuth.CookieName])))
         {
             ctx.Response.Redirect("/");
@@ -184,6 +195,37 @@ public sealed class WebEndpoints
         _auth.SetToken(_tokens.Regenerate());
         SetCookie(ctx);
         ctx.Response.Redirect("/settings?regenerated=1");
+    }
+
+    /// <summary>
+    /// POST /settings/access (form field required=true|false): switches the login on or off. Switching on gives this
+    /// browser a session cookie so it is not locked out.
+    /// </summary>
+    private async Task SwitchAccessAsync(HttpContext ctx)
+    {
+        if (!HttpMethods.IsPost(ctx.Request.Method))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        // same rule as the regeneration: a form post of our own page always carries its Origin
+        if (!ctx.Request.Headers.ContainsKey("Origin") || !OriginOk(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var form = await ctx.Request.ReadFormAsync();
+        var required = string.Equals(form["required"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        if (required)
+        {
+            SetCookie(ctx); // before the switch is visible to other requests
+        }
+
+        _auth.SetRequired(required);
+        _persistRequired(required);
+        ctx.Response.Redirect(required ? "/settings?access=on" : "/settings?access=off");
     }
 
     /// <summary>

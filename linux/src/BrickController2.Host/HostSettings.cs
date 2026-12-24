@@ -36,6 +36,11 @@ public sealed class HostSettings
         /// Listen URL(s), separated by semicolons.
         /// </summary>
         public string Url { get; set; } = DefaultUrl;
+
+        /// <summary>
+        /// True when the web UI asks for the access token. Off by default, also when the key is missing.
+        /// </summary>
+        public bool RequireToken { get; set; }
     }
 
     /// <summary>
