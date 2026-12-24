@@ -6,6 +6,7 @@
   -->
   <ItemGroup>
     <PackageReference Include="Autofac" />
+    <PackageReference Include="Tmds.DBus.Protocol" />
     <PackageReference Include="Autofac.Extensions.DependencyInjection" />
     <ProjectReference Include="..\..\..\BrickController2\BrickController2\BrickController2.csproj" />
   </ItemGroup>
