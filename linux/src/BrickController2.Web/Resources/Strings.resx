@@ -856,8 +856,8 @@
   <data name="These values are only used for the test here. Set them in the controller action of a creation to keep them." xml:space="preserve">
     <value>These values are only used for the test here. Set them in the controller action of a creation to keep them.</value>
   </data>
-  <data name="These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt). Edit the file and restart the service to change them." xml:space="preserve">
-    <value>These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto </value>
+  <data name="These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt, Bluetooth:AdvertisingShaper = true | false, Bluetooth:AdvertisingSets = 1..32). Edit the file and restart the service to change them." xml:space="preserve">
+    <value>These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt, Bluetooth:AdvertisingShaper = true | false, Bluetooth:AdvertisingSets = 1..32). Edit the file and restart the service to change them.</value>
   </data>
   <data name="This browser as a controller" xml:space="preserve">
     <value>This browser as a controller</value>
@@ -1125,5 +1125,8 @@
   </data>
   <data name="Stick only" xml:space="preserve">
     <value>Stick only</value>
+  </data>
+  <data name="Advertising shaper" xml:space="preserve">
+    <value>Advertising shaper</value>
   </data>
 </root>

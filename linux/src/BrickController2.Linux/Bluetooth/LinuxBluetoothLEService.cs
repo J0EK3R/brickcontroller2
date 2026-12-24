@@ -26,6 +26,8 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     private readonly ConcurrentDictionary<string, LinuxBluetoothLEDevice> _devices = new();
     private readonly AdvertisingInstancePool _instances = new();
     private readonly IStickAdvertiserSelector? _stick;
+    private readonly AdvertisingShaper _shaper;
+    private readonly AdvertisingShaperOptions _shaperOptions;
     private IAdvertisingTransport? _transport;
     private bool _transportResolved;
 
@@ -36,15 +38,50 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// <param name="adapter">Adapter name, for example hci0.</param>
     /// <param name="transportFactory">Chooses the advertising transport (see <see cref="AdvertisingTransportSelector"/>).</param>
     /// <param name="logger">Logger.</param>
+    /// <param name="useShaper">True: advertising devices share the hardware sets through the advertising shaper; false: one instance per device.</param>
+    /// <param name="advertisingSets">Number of hardware advertising sets the shaper may use (see <see cref="ClampSets"/>).</param>
     /// <param name="stick">Optional USB advertiser stick; asked before the kernel advertiser is used (null = no stick support).</param>
-    public LinuxBluetoothLEService(IBlueZClient client, string adapter, Func<Task<IAdvertisingTransport?>> transportFactory, ILogger<LinuxBluetoothLEService> logger, IStickAdvertiserSelector? stick = null)
+    public LinuxBluetoothLEService(
+        IBlueZClient client,
+        string adapter,
+        Func<Task<IAdvertisingTransport?>> transportFactory,
+        ILogger<LinuxBluetoothLEService> logger,
+        bool useShaper = false,
+        int advertisingSets = 1,
+        IStickAdvertiserSelector? stick = null)
     {
         _stick = stick;
         _client = client;
         _adapter = adapter;
         _transportFactory = transportFactory;
         _logger = logger;
+        UseShaper = useShaper;
+        _shaperOptions = new AdvertisingShaperOptions { MaxSets = ClampSets(advertisingSets) };
+        // the shaper always exists (so the MCP tool can report it); without streams it is idle and runs no pump
+        _shaper = new AdvertisingShaper(CreateSlot, _shaperOptions, logger);
+        _logger.LogInformation("Advertising shaper: {Mode}, {Sets} hardware set(s)", useShaper ? "on" : "off", _shaperOptions.MaxSets);
     }
+
+    /// <summary>
+    /// True when advertising devices go through the shaper.
+    /// </summary>
+    public bool UseShaper { get; }
+
+    /// <summary>
+    /// Diagnostics view of the shaper (state, counters, runtime tuning), registered for the MCP tool.
+    /// </summary>
+    public IAdvertisingShaperDiagnostics AdvertisingShaperDiagnostics => _shaper;
+
+    /// <summary>
+    /// Upper bound of the number of sets: the number of hardware sets is a setting, never more than the 32 the shaper allows.
+    /// </summary>
+    public const int MaxConfigurableSets = 32;
+
+    /// <summary>
+    /// Limits the configured number of hardware sets to 1..<see cref="MaxConfigurableSets"/>.
+    /// </summary>
+    /// <param name="sets">Configured value.</param>
+    public static int ClampSets(int sets) => Math.Clamp(sets, 1, MaxConfigurableSets);
 
     /// <summary>
     /// Time a targeted discovery may take to find a device that BlueZ has forgotten.
@@ -138,7 +175,22 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
 
         // the transport is resolved lazily and synchronously here: the core calls this from synchronous code
         var transport = GetTransportAsync().GetAwaiter().GetResult();
-        return transport is null ? null : new LinuxAdvertiserDevice(transport, _instances, _logger);
+        if (transport is null)
+        {
+            return null;
+        }
+
+        return UseShaper ? _shaper.CreateStream() : new LinuxAdvertiserDevice(transport, _instances, _logger);
+    }
+
+    /// <summary>
+    /// Slot factory of the shaper: a new, not yet started set on the advertising transport; null without a transport.
+    /// Called from pool threads, so resolving the transport synchronously is fine.
+    /// </summary>
+    private IAdvertisingSlot? CreateSlot()
+    {
+        var transport = GetTransportAsync().GetAwaiter().GetResult();
+        return transport is null ? null : new LinuxAdvertisingSlot(transport, _instances, _logger, _shaperOptions.AdvertisingIntervalMs);
     }
 
     /// <summary>
@@ -209,7 +261,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     private const int MinClearedWithoutCount = 3;
 
     /// <summary>
-    /// Orderly end of the advertising: removes every instance this process still holds and then whatever
+    /// Orderly end of the advertising: stops the shaper, removes every instance this process still holds and then whatever
     /// else of this host is left in the kernel, so no telegram stays on air after the process is gone.
     /// </summary>
     public async Task ShutdownAdvertisingAsync()
@@ -219,6 +271,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
             await _stick.ShutdownAsync().ConfigureAwait(false);
         }
 
+        _shaper.Dispose();
         if (await GetTransportAsync().ConfigureAwait(false) is null)
         {
             return;

@@ -77,6 +77,18 @@ public sealed class HostSettings
         /// </summary>
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public AdvertiserKind Advertiser { get; set; } = AdvertiserKind.Auto;
+
+        /// <summary>
+        /// True: advertising devices share the hardware sets through the advertising shaper; false (default): one instance per device.
+        /// The environment variable BC2_ADVERTISING_SHAPER (on / off) overrides it.
+        /// </summary>
+        public bool AdvertisingShaper { get; set; }
+
+        /// <summary>
+        /// Number of hardware advertising sets the shaper may use (default 1, the CYW43455 of a Raspberry Pi has one legacy set).
+        /// The environment variable BC2_ADVERTISING_SETS overrides it.
+        /// </summary>
+        public int AdvertisingSets { get; set; } = 1;
     }
 
     private static readonly JsonSerializerOptions Json = new()

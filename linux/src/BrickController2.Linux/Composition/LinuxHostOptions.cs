@@ -47,4 +47,16 @@ public sealed class LinuxHostOptions
     /// Advertising backend selection.
     /// </summary>
     public AdvertiserKind Advertiser { get; set; } = AdvertiserKind.Auto;
+
+    /// <summary>
+    /// True: advertising devices share the hardware advertising sets through the advertising shaper. False (default):
+    /// every advertising device gets an advertising instance of its own, the kernel rotates them.
+    /// </summary>
+    public bool AdvertisingShaper { get; set; }
+
+    /// <summary>
+    /// Number of hardware advertising sets the shaper may use (default 1: what a legacy controller such as the CYW43455 of a
+    /// Raspberry Pi has). There is no management command that reports the hardware sets of a legacy controller, so it is a setting.
+    /// </summary>
+    public int AdvertisingSets { get; set; } = 1;
 }
