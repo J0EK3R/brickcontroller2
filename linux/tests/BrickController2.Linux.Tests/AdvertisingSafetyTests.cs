@@ -94,6 +94,44 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
     /// <summary>Numbers that were removed successfully, in order.</summary>
     public List<int> Removed { get; } = [];
 
+    private readonly Dictionary<int, double> _remaining = new();
+
+    private void SetLifetime(int instance, uint flags, ushort timeout)
+    {
+        if ((flags & (1u << 13)) != 0 && timeout > 0)
+        {
+            _remaining[instance] = timeout;
+        }
+        else
+        {
+            _remaining.Remove(instance); // no timeout: advertises until removed
+        }
+    }
+
+    /// <summary>
+    /// Lets the kernel clock run: an instance whose lifetime is used up is removed (and the kernel sends Advertising Removed).
+    /// </summary>
+    /// <param name="seconds">Elapsed time.</param>
+    public void Elapse(double seconds)
+    {
+        lock (_lock)
+        {
+            foreach (var instance in _remaining.Keys.ToList())
+            {
+                _remaining[instance] -= seconds;
+                if (_remaining[instance] <= 0)
+                {
+                    _remaining.Remove(instance);
+                    Active.Remove(instance);
+                    Expired.Add(instance);
+                }
+            }
+        }
+    }
+
+    /// <summary>Numbers that expired through their timeout.</summary>
+    public List<int> Expired { get; } = [];
+
     public MgmtReply Execute(byte[] packet, ushort opcode)
     {
         lock (_lock)
@@ -110,10 +148,19 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
                         return new MgmtReply(opcode, 0x0D, []);
                     }
 
+                    _remaining.Remove(instance);
                     Removed.Add(instance);
                     return new MgmtReply(opcode, 0, []);
+                case MgmtProtocol.OpAddExtAdvParams:
+                    Active.Add(instance);
+                    SetLifetime(instance, BitConverter.ToUInt32(packet, 7), BitConverter.ToUInt16(packet, 13)); // kernel: hci_add_adv_instance resets the lifetime
+                    return new MgmtReply(opcode, 0, []);
+                case MgmtProtocol.OpAddExtAdvData:
+                    // the kernel answers invalid parameters for an instance that does not exist; the data does NOT touch the lifetime
+                    return Active.Contains(instance) ? new MgmtReply(opcode, 0, []) : new MgmtReply(opcode, 0x0D, []);
                 default:
-                    Active.Add(instance); // Add Advertising / Add Extended Advertising Parameters / Data
+                    Active.Add(instance); // legacy Add Advertising carries data and timeout
+                    SetLifetime(instance, 1u << 13, BitConverter.ToUInt16(packet, 13));
                     return new MgmtReply(opcode, 0, []);
             }
         }
@@ -184,6 +231,33 @@ public class OrphanedInstanceTests
         await service.RemoveOrphanedInstancesAsync();
 
         kernel.Active.Should().Equal(2); // 5 (the motor) is gone, 2 (maybe bluetoothd) stays
+    }
+
+    [Fact]
+    public async Task OnlyNumbersAboveBluetoothdsAreCleanedAndHandedOut()
+    {
+        // bluetoothd holds one instance (number 1); the host owns 2..5
+        var (service, kernel) = Create([1, 3], bluezCount: 1);
+
+        await service.RemoveOrphanedInstancesAsync();
+
+        kernel.Active.Should().Equal(1);
+        var started = new List<IBluetoothLEAdvertiserDevice?>();
+        for (var i = 0; i < 5; i++) // five devices, four numbers (2..5)
+        {
+            var device = service.CreateBluetoothLEAdvertiserDevice()!;
+            started.Add(device);
+            try
+            {
+                await device.StartAdvertiseAsync(AdvertisingInterval.Low, TxPowerLevel.High, 0xF0FF, [(byte)i]);
+            }
+            catch (InvalidOperationException)
+            {
+                // the fifth device finds no free number: bluetoothd's instance is not ours to take
+            }
+        }
+
+        kernel.Active.Should().Equal(1, 2, 3, 4, 5); // bluetoothd keeps number 1, the four numbers 2..5 are ours
     }
 
     [Fact]
@@ -327,4 +401,182 @@ public class AdvertisingRaceAndCacheTests
         channel.Sent.Select(p => BitConverter.ToUInt16(p, 0)).Should().Equal(MgmtProtocol.OpAddExtAdvParams, MgmtProtocol.OpAddExtAdvData);
     }
 
+}
+
+/// <summary>
+/// The kernel timeout and the keep-alive: a dead process must not leave a telegram on air, a living one must not lose its instance.
+/// </summary>
+public class KernelTimeoutTests
+{
+    private sealed class FakeClock
+    {
+        public TimeSpan Now { get; private set; }
+
+        public void Advance(TimeSpan by) => Now += by;
+    }
+
+    private static (MgmtAdvertisingTransport Transport, KernelLikeMgmtChannel Kernel, FakeClock Clock) Create()
+    {
+        var kernel = new KernelLikeMgmtChannel();
+        var clock = new FakeClock();
+        return (MgmtAdvertisingTransport.TryCreate(kernel, 0, () => clock.Now, runTimer: false)!, kernel, clock);
+    }
+
+    /// <summary>
+    /// Runs the world for some seconds in steps of 0.5 s: the kernel counts down and the keep-alive ticks.
+    /// </summary>
+    private static void Run(MgmtAdvertisingTransport transport, KernelLikeMgmtChannel kernel, FakeClock clock, int seconds, bool keepAlive)
+    {
+        for (var i = 0; i < seconds * 2; i++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(500));
+            kernel.Elapse(0.5);
+            if (keepAlive)
+            {
+                transport.KeepAliveOnce();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ADeadProcessLeavesNothingOnAirAfterTheKernelTimeout()
+    {
+        var (transport, kernel, clock) = Create();
+        await transport.SetAsync(5, 0xF0FF, [1], AdvertisingInterval.Low, TxPowerLevel.High);
+
+        Run(transport, kernel, clock, seconds: 2, keepAlive: false); // kill -9: nobody refreshes
+        kernel.Active.Should().Contain(5, "the timeout of 3 s is not over yet");
+        Run(transport, kernel, clock, seconds: 2, keepAlive: false);
+
+        kernel.Active.Should().BeEmpty("the kernel removed the instance on its own");
+        kernel.Expired.Should().Equal(5);
+    }
+
+    [Fact]
+    public async Task AHeldValueSurvivesBecauseTheKeepAliveRefreshesIt()
+    {
+        var (transport, kernel, clock) = Create();
+        await transport.SetAsync(5, 0xF0FF, [1], AdvertisingInterval.Low, TxPowerLevel.High);
+
+        Run(transport, kernel, clock, seconds: 30, keepAlive: true); // no new data for 30 s
+
+        kernel.Active.Should().Equal(5);
+        kernel.Expired.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheKeepAliveWaitsForTheIntervalAndSendsTheLastDataAgain()
+    {
+        var kernel = new KernelLikeMgmtChannel();
+        var sent = new List<ushort>();
+        var spy = new SpyChannel(kernel, sent);
+        var clock = new FakeClock();
+        var transport = MgmtAdvertisingTransport.TryCreate(spy, 0, () => clock.Now, runTimer: false)!;
+        await transport.SetAsync(5, 0xF0FF, [7], AdvertisingInterval.Low, TxPowerLevel.High);
+        sent.Clear();
+
+        clock.Advance(TimeSpan.FromMilliseconds(900));
+        transport.KeepAliveOnce().Should().Be(0, "an instance that was sent less than a second ago is left alone");
+        clock.Advance(TimeSpan.FromMilliseconds(200));
+        transport.KeepAliveOnce().Should().Be(1);
+
+        sent.Should().Equal(MgmtProtocol.OpAddExtAdvParams, MgmtProtocol.OpAddExtAdvData);
+        spy.LastData.TakeLast(1).Should().Equal(7);
+    }
+
+    [Fact]
+    public async Task AStoppedInstanceIsNeverRecreatedByTheKeepAlive()
+    {
+        var (transport, kernel, clock) = Create();
+        await transport.SetAsync(5, 0xF0FF, [1], AdvertisingInterval.Low, TxPowerLevel.High);
+        await transport.RemoveAsync(5);
+
+        Run(transport, kernel, clock, seconds: 5, keepAlive: true);
+
+        kernel.Active.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFailedRefreshIsRetriedAtTheNextTickAndAnExpiredInstanceComesBack()
+    {
+        var kernel = new KernelLikeMgmtChannel();
+        var failing = new FailingChannel(kernel);
+        var clock = new FakeClock();
+        var transport = MgmtAdvertisingTransport.TryCreate(failing, 0, () => clock.Now, runTimer: false)!;
+        await transport.SetAsync(5, 0xF0FF, [1], AdvertisingInterval.Low, TxPowerLevel.High);
+
+        failing.Fail = true; // "Failed" while a scan starts
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var act = () => transport.KeepAliveOnce();
+        act.Should().NotThrow();
+        kernel.Elapse(1);
+        failing.Fail = false;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        transport.KeepAliveOnce().Should().Be(1, "the next tick refreshes it again");
+
+        // the instance expired anyway (a long hang): the parameters of the next refresh re-create it
+        kernel.Active.Remove(5);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        transport.KeepAliveOnce().Should().Be(1);
+        kernel.Active.Should().Contain(5);
+    }
+
+    [Fact]
+    public async Task AFailedFirstSendIsNotTrackedForTheKeepAlive()
+    {
+        var kernel = new KernelLikeMgmtChannel();
+        var failing = new FailingChannel(kernel) { Fail = true };
+        var clock = new FakeClock();
+        var transport = MgmtAdvertisingTransport.TryCreate(failing, 0, () => clock.Now, runTimer: false)!;
+
+        var act = () => transport.SetAsync(5, 0xF0FF, [1], AdvertisingInterval.Low, TxPowerLevel.High);
+        await act.Should().ThrowAsync<MgmtCommandException>();
+        failing.Fail = false;
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        transport.KeepAliveOnce().Should().Be(0);
+        kernel.Active.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ThePoolOnlyHandsOutNumbersAboveBluetoothdsAndTheCleanupClearsExactlyThose()
+    {
+        var pool = new AdvertisingInstancePool { Lowest = 3 };
+
+        new[] { pool.Acquire(5), pool.Acquire(5), pool.Acquire(5), pool.Acquire(5) }.Should().Equal(5, 4, 3, null);
+    }
+
+    /// <summary>Passes everything to the kernel model and records the opcodes and the last data packet.</summary>
+    private sealed class SpyChannel(KernelLikeMgmtChannel inner, List<ushort> sent) : IMgmtChannel
+    {
+        public byte[] LastData { get; private set; } = [];
+
+        public MgmtReply Execute(byte[] packet, ushort opcode)
+        {
+            sent.Add(opcode);
+            if (opcode == MgmtProtocol.OpAddExtAdvData)
+            {
+                LastData = packet;
+            }
+
+            return inner.Execute(packet, opcode);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Answers every add command with "Failed" while <see cref="Fail"/> is set (the retries of SetAsync included).</summary>
+    private sealed class FailingChannel(KernelLikeMgmtChannel inner) : IMgmtChannel
+    {
+        public bool Fail { get; set; }
+
+        public MgmtReply Execute(byte[] packet, ushort opcode)
+            => Fail && opcode is MgmtProtocol.OpAddExtAdvParams or MgmtProtocol.OpAddExtAdvData ? new MgmtReply(opcode, 0x03, []) : inner.Execute(packet, opcode);
+
+        public void Dispose()
+        {
+        }
+    }
 }
