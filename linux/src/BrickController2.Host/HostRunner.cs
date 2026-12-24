@@ -1,5 +1,6 @@
 // HostRunner: wires command line, data folder, settings, auth, Blazor and the BrickController2 core into one web host.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -10,6 +11,7 @@ using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.Linux.Bluetooth;
 using BrickController2.Linux.Composition;
+using BrickController2.Linux.Extensions;
 using BrickController2.Web;
 using BrickController2.Web.Services;
 using Microsoft.AspNetCore.Builder;
@@ -161,9 +163,13 @@ public static class HostRunner
         builder.Logging.AddProvider(new LogBufferProvider(logBuffer));
 
         var buffer = logBuffer;
+        // optional extensions (MCP, MQTT, ...) next to the executable; their modules are registered after the web services
+        IReadOnlyList<ILinuxHostExtension> extensions = cli.NoExtensions ? [] : ExtensionLoader.Load(AppContext.BaseDirectory);
+        var clipboard = new ClipboardRelay();
+        var extensionContext = new LinuxExtensionContext(dataDir, cli.Simulate, clipboard);
         builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
         builder.Host.ConfigureContainer<ContainerBuilder>(cb =>
-            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer)]));
+            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer), new ExtensionsModule(extensions, extensionContext, clipboard)]));
 
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddScoped<CircuitPresenceHandler>();

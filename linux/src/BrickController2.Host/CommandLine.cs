@@ -45,6 +45,11 @@ public sealed class CommandLine
     public bool AdvBench { get; private set; }
 
     /// <summary>
+    /// Do not load extension assemblies (BrickController2.Linux.Ext*.dll) next to the executable.
+    /// </summary>
+    public bool NoExtensions { get; private set; }
+
+    /// <summary>
     /// Print the version and exit.
     /// </summary>
     public bool Version { get; private set; }
@@ -77,6 +82,7 @@ public sealed class CommandLine
                 case "--regenerate-token": result.RegenerateToken = true; break;
                 case "--no-auth": result.NoAuth = true; break;
                 case "--adv-bench": result.AdvBench = true; break;
+                case "--no-extensions": result.NoExtensions = true; break;
                 case "--version": result.Version = true; break;
                 case "--help" or "-h" or "-?": result.Help = true; break;
                 default: result.Error ??= $"Unknown argument: {args[i]}"; break;
@@ -100,6 +106,7 @@ public sealed class CommandLine
           --regenerate-token    create a new access token, print it and exit
           --no-auth             disable the login (only allowed with a loopback URL)
           --adv-bench           measure the advertising update time of each transport and exit
+          --no-extensions       do not load extension assemblies (for example MCP and MQTT)
           --version             print the version and exit
           --help                this text
 
