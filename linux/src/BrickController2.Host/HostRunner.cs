@@ -1,0 +1,179 @@
+// HostRunner: wires command line, data folder, settings, auth, Blazor and the BrickController2 core into one web host.
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using Autofac;
+using Autofac.Extensions.DependencyInjection;
+using BrickController2.CreationManagement;
+using BrickController2.DeviceManagement;
+using BrickController2.Linux.Bluetooth;
+using BrickController2.Linux.Composition;
+using BrickController2.Web;
+using BrickController2.Web.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace BrickController2.Host;
+
+/// <summary>
+/// Orchestrates the start of the host; <see cref="Program"/> only forwards to it.
+/// </summary>
+public static class HostRunner
+{
+    private static readonly string HostAssemblyName = typeof(HostRunner).Assembly.GetName().Name!;
+
+    /// <summary>
+    /// Application version taken from the assembly.
+    /// </summary>
+    public static string Version => typeof(HostRunner).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+    /// <summary>
+    /// Runs the host or one of the CLI verbs.
+    /// </summary>
+    /// <param name="args">Command line arguments.</param>
+    /// <param name="stdout">Where verbs print to (tests pass a writer).</param>
+    /// <param name="stderr">Where errors are printed to.</param>
+    /// <param name="cancel">Optional token to stop a running host (tests).</param>
+    /// <returns>Process exit code.</returns>
+    public static async Task<int> RunAsync(string[] args, TextWriter stdout, TextWriter stderr, System.Threading.CancellationToken cancel = default)
+    {
+        var cli = CommandLine.Parse(args);
+        if (cli.Error is not null)
+        {
+            await stderr.WriteLineAsync(cli.Error + "\n\n" + CommandLine.HelpText);
+            return 2;
+        }
+
+        if (cli.Help)
+        {
+            await stdout.WriteLineAsync(CommandLine.HelpText);
+            return 0;
+        }
+
+        if (cli.Version)
+        {
+            await stdout.WriteLineAsync(Version);
+            return 0;
+        }
+
+        var dataDir = PrepareDataDirectory(cli.DataDir);
+        var tokens = new TokenStore(dataDir);
+        if (cli.RegenerateToken)
+        {
+            await stdout.WriteLineAsync(tokens.Regenerate());
+            return 0;
+        }
+
+        if (cli.ShowToken)
+        {
+            await stdout.WriteLineAsync(tokens.GetOrCreate());
+            return 0;
+        }
+
+        var settings = HostSettings.Load(Path.Combine(dataDir, "settings.json"), out var settingsProblem);
+        var url = cli.Url ?? settings.Web.Url;
+        if (cli.NoAuth && !AllLoopback(url))
+        {
+            await stderr.WriteLineAsync("--no-auth is only allowed with a loopback URL (127.0.0.1, localhost, [::1]).");
+            return 2;
+        }
+
+        var app = BuildApp(cli, settings, dataDir, url, tokens, out var logBuffer);
+        if (settingsProblem is not null)
+        {
+            app.Logger.LogWarning("{Problem}", settingsProblem);
+        }
+
+        // load what the UI shows before the first request arrives
+        await app.Services.GetRequiredService<IDeviceManager>().LoadDevicesAsync();
+        await app.Services.GetRequiredService<ICreationManager>().LoadCreationsAndSequencesAsync();
+
+        app.Logger.LogInformation("BrickController2 {Version} listening on {Url} (data: {Data}, simulate: {Sim})", Version, url, dataDir, cli.Simulate);
+        await app.RunAsync(cancel);
+        return 0;
+    }
+
+    /// <summary>
+    /// Resolves the data folder, creates it and points XDG_DATA_HOME at it, because the core stores its databases in
+    /// the LocalApplicationData folder. Fails fast when that did not take effect.
+    /// </summary>
+    /// <param name="requested">Value of --data-dir or null.</param>
+    public static string PrepareDataDirectory(string? requested)
+    {
+        var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        var dir = requested
+            ?? (string.IsNullOrWhiteSpace(xdg)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "brickcontroller2")
+                : xdg);
+        dir = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar);
+        Directory.CreateDirectory(dir);
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", dir);
+
+        var effective = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).TrimEnd(Path.DirectorySeparatorChar);
+        if (!string.Equals(effective, dir, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"The core would store its databases in '{effective}' instead of the data folder '{dir}'.");
+        }
+
+        return dir;
+    }
+
+    /// <summary>
+    /// True when every URL of the semicolon separated list is a loopback address.
+    /// </summary>
+    public static bool AllLoopback(string urls) => urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .All(u => Uri.TryCreate(u.Replace("*", "0.0.0.0").Replace("+", "0.0.0.0"), UriKind.Absolute, out var uri)
+            && (uri.IsLoopback || uri.Host == "[::1]"));
+
+    /// <summary>
+    /// Builds the web application with all services and the request pipeline.
+    /// </summary>
+    private static WebApplication BuildApp(CommandLine cli, HostSettings settings, string dataDir, string url, TokenStore tokens, out LogBuffer logBuffer)
+    {
+        var options = new LinuxHostOptions
+        {
+            DataDirectory = dataDir,
+            Simulate = cli.Simulate,
+            Adapter = settings.Bluetooth.Adapter,
+            Advertiser = settings.Bluetooth.Advertiser,
+        };
+        var info = new HostInfo(Version, DateTimeOffset.UtcNow, dataDir, cli.Simulate, options.Adapter,
+            options.Advertiser.ToString().ToLowerInvariant(), url, !cli.NoAuth);
+        logBuffer = new LogBuffer();
+
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, ApplicationName = HostAssemblyName });
+        // when started from the build output (not published) the static files of the Razor class library live in the
+        // package/project folders; this resolves them from the runtime manifest (a no-op for a published app)
+        builder.WebHost.UseStaticWebAssets();
+        builder.WebHost.UseUrls(url.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        builder.Logging.AddProvider(new LogBufferProvider(logBuffer));
+
+        var buffer = logBuffer;
+        builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
+        builder.Host.ConfigureContainer<ContainerBuilder>(cb =>
+            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer)]));
+
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddScoped<CircuitPresenceHandler>();
+        builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
+        builder.Services.AddHostedService<ShutdownService>();
+
+        var app = builder.Build();
+        var auth = new WebAuth(cli.NoAuth ? null : tokens.GetOrCreate());
+        var endpoints = new WebEndpoints(auth, tokens, Version);
+
+        app.Use(endpoints.GuardAsync);
+        app.UseAntiforgery();
+        // explicit manifest name: the entry assembly differs when the host runs inside a test process
+        app.MapStaticAssets(Path.Combine(AppContext.BaseDirectory, HostAssemblyName + ".staticwebassets.endpoints.json"));
+        app.MapRazorComponents<BrickController2.Web.App>().AddInteractiveServerRenderMode();
+        return app;
+    }
+}
