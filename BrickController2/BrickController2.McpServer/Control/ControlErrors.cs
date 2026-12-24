@@ -196,6 +196,11 @@ public static class ControlErrors
     public const string DeleteFailed = "delete_failed";
 
     /// <summary>
+    /// The device type given to add_manual_devices is not a manual device type of this build.
+    /// </summary>
+    public const string UnknownDeviceType = "unknown_device_type";
+
+    /// <summary>
     /// Creates the tool exception for a code.
     /// </summary>
     /// <param name="code">One of the constants of this class.</param>
