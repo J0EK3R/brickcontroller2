@@ -535,7 +535,9 @@ public sealed class BlueZClient : IBlueZClient
         holder.SetInner(disposable);
     }
 
-    /// <summary>Delegate for readers that take the body reader by reference.</summary>
+    /// <summary>
+    /// Delegate for readers that take the body reader by reference.
+    /// </summary>
     private delegate T MessageValueReaderDelegate<T>(ref Reader reader);
 
     /// <summary>

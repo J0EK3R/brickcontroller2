@@ -12,10 +12,14 @@ namespace BrickController2.Host;
 /// </summary>
 public sealed class WebAuth
 {
-    /// <summary>Name of the session cookie.</summary>
+    /// <summary>
+    /// Name of the session cookie.
+    /// </summary>
     public const string CookieName = "bc2_session";
 
-    /// <summary>Lifetime of a session.</summary>
+    /// <summary>
+    /// Lifetime of a session.
+    /// </summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
     private const int MaxFailures = 5;
@@ -40,7 +44,9 @@ public sealed class WebAuth
         _state = Make(token);
     }
 
-    /// <summary>True when a token is required.</summary>
+    /// <summary>
+    /// True when a token is required.
+    /// </summary>
     public bool Required => _state.Token is not null;
 
     /// <summary>

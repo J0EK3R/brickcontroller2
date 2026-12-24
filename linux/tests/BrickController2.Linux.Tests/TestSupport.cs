@@ -25,14 +25,18 @@ public sealed class ProcessEnvironmentCollection
 /// </summary>
 public sealed class TempDir : IDisposable
 {
-    /// <summary>Creates the folder.</summary>
+    /// <summary>
+    /// Creates the folder.
+    /// </summary>
     public TempDir()
     {
         Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "bc2-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 
-    /// <summary>Full path of the folder.</summary>
+    /// <summary>
+    /// Full path of the folder.
+    /// </summary>
     public string Path { get; }
 
     /// <inheritdoc />
@@ -70,13 +74,19 @@ public sealed class Harness : IDisposable
         });
     }
 
-    /// <summary>The composed container.</summary>
+    /// <summary>
+    /// The composed container.
+    /// </summary>
     public IContainer Container { get; }
 
-    /// <summary>The simulated Bluetooth stack.</summary>
+    /// <summary>
+    /// The simulated Bluetooth stack.
+    /// </summary>
     public SimulatedBluetoothLEService Sim => Container.Resolve<SimulatedBluetoothLEService>();
 
-    /// <summary>Circuit registry used by the services.</summary>
+    /// <summary>
+    /// Circuit registry used by the services.
+    /// </summary>
     public CircuitRegistry Circuits => Container.Resolve<CircuitRegistry>();
 
     /// <summary>
