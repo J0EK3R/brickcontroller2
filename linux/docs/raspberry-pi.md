@@ -34,4 +34,8 @@ transmitting the last telegram, for example a motor command, and rotates between
   does, and the data command restarts the advertising of that instance, as every update does). A refresh that fails (for example
   "Failed" while a scan starts) is retried at the next tick, an instance that expired in between is re-created by the parameters.
   If the process hangs but its timer thread keeps running, the telegram stays on air (the application's own watchdog covers that);
-  if the whole process is frozen or dead, the instance disappears after at most 3 s.
+  if the whole process is frozen or dead, the instance disappears after about 3 s with one instance.
+  The kernel counts the 3 s in on-air rotation time (every instance gets a turn of 2 s), not in wall-clock time: with N
+  instances an orphan can stay on air up to about N x 3 s (about 15 s with five). A shorter lifetime is not possible (the
+  timeout is whole seconds, and 1 s would expire between two keep-alive ticks with a single instance), so this is documented
+  instead of tuned.
