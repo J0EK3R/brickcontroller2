@@ -1,0 +1,44 @@
+@* A range slider with a value label (percent, degrees); two way bindable. *@
+<div class="slider-row">
+    <input id="@Id" type="range" class="slider" min="@Min" max="@Max" step="@Step" value="@Value" @oninput="OnInput" />
+    <span class="value-pill" id="@(Id)-value">@Value@Unit</span>
+</div>
+
+@code {
+    /// <summary>
+    /// Element id of the range input.
+    /// </summary>
+    [Parameter] public string Id { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Lowest value.
+    /// </summary>
+    [Parameter] public int Min { get; set; }
+
+    /// <summary>
+    /// Highest value.
+    /// </summary>
+    [Parameter] public int Max { get; set; } = 100;
+
+    /// <summary>
+    /// Step size.
+    /// </summary>
+    [Parameter] public int Step { get; set; } = 1;
+
+    /// <summary>
+    /// Text after the value (for example "%").
+    /// </summary>
+    [Parameter] public string Unit { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The value.
+    /// </summary>
+    [Parameter] public int Value { get; set; }
+
+    /// <summary>
+    /// Raised when the value changed.
+    /// </summary>
+    [Parameter] public EventCallback<int> ValueChanged { get; set; }
+
+    private Task OnInput(ChangeEventArgs e) => ValueChanged.InvokeAsync(int.TryParse(e.Value?.ToString(), out var v) ? v : Value);
+}

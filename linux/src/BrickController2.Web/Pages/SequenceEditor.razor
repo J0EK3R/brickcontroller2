@@ -1,0 +1,118 @@
+@page "/sequences/{Id:int}"
+@inject ICreationManager CreationManager
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+@if (_draft is null)
+{
+    <PageHeader Title="Sequence not found" BackHref="sequences" />
+    return;
+}
+
+<PageHeader Title="Edit sequence" Subtitle="@($"{_draft.Points.Count} steps, {(_draft.TotalMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s")" BackHref="sequences">
+    <Actions>
+        <button @onclick="Cancel">Cancel</button>
+        <button class="primary" id="seq-save" @onclick="SaveAsync"><Icon Name="check" />Save</button>
+    </Actions>
+</PageHeader>
+
+@if (_error is not null)
+{
+    <div class="msg err" id="seq-error">@_error</div>
+}
+
+<div class="card">
+    <div class="form-grid">
+        <label for="seq-name">Name</label>
+        <input id="seq-name" @bind="_draft.Name" @bind:event="oninput" />
+        <label for="seq-loop">Loop</label>
+        <input id="seq-loop" type="checkbox" class="switch" @bind="_draft.Loop" />
+        <label for="seq-interp">Interpolate</label>
+        <input id="seq-interp" type="checkbox" class="switch" @bind="_draft.Interpolate" />
+    </div>
+</div>
+
+<div class="card" style="margin-top:12px">
+    <h2>Preview</h2>
+    <svg class="seq" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" aria-label="Sequence preview">
+        <line x1="0" y1="60" x2="400" y2="60" stroke="var(--border)" />
+        <polyline class="line" points="@Preview()" />
+    </svg>
+</div>
+
+<div class="card" style="margin-top:12px" id="seq-steps">
+    <div class="row"><h2 class="grow" style="margin:0">Steps</h2><button id="seq-add-step" @onclick="_draft.AddPoint"><Icon Name="plus" />Add step</button></div>
+    @if (_draft.Points.Count == 0)
+    {
+        <p class="muted">Add control points: each has an output value and how long it lasts.</p>
+    }
+    @for (var i = 0; i < _draft.Points.Count; i++)
+    {
+        var index = i;
+        var point = _draft.Points[i];
+        <div class="step-row" data-step="@(i + 1)">
+            <strong>@(i + 1)</strong>
+            <Slider Id="@($"seq-value-{i}")" Min="-100" Max="100" Step="5" Unit="%" Value="(int)point.Percent" ValueChanged="v => point.Percent = v" />
+            <label class="dur"><input id="@($"seq-dur-{i}")" type="number" min="@SequenceDraft.MinDurationMs" max="@SequenceDraft.MaxDurationMs" step="100" value="@point.DurationMs"
+                   @onchange="e => point.DurationMs = int.TryParse(e.Value?.ToString(), out var ms) ? ms : point.DurationMs" /> ms</label>
+            <span class="row" style="gap:2px">
+                <button class="icon ghost" title="Up" aria-label="Move up" disabled="@(i == 0)" @onclick="() => _draft.Move(index, -1)"><Icon Name="chevron-down" Class="flip" /></button>
+                <button class="icon ghost" title="Down" aria-label="Move down" disabled="@(i == _draft.Points.Count - 1)" @onclick="() => _draft.Move(index, 1)"><Icon Name="chevron-down" /></button>
+                <button class="icon danger" title="Remove" aria-label="Remove step" @onclick="() => _draft.Points.RemoveAt(index)"><Icon Name="delete" /></button>
+            </span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private SequenceDraft? _draft;
+    private string? _error;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        var sequence = CreationManager.Sequences.FirstOrDefault(s => s.Id == Id);
+        _draft = sequence is null ? null : new SequenceDraft(sequence);
+    }
+
+    /// <summary>
+    /// Polyline points of the preview: x is time, y the value; the last step is drawn to its end.
+    /// </summary>
+    private string Preview()
+    {
+        var total = Math.Max(1, _draft!.TotalMs);
+        var parts = new List<string>();
+        var t = 0;
+        foreach (var p in _draft.Points)
+        {
+            var y = 60 - p.Percent * 0.55;
+            parts.Add(FormattableString.Invariant($"{t * 400.0 / total:0.#},{y:0.#}"));
+            t += p.DurationMs;
+            // interpolation connects to the next step, otherwise the value is held for its duration
+            if (!_draft.Interpolate)
+            {
+                parts.Add(FormattableString.Invariant($"{t * 400.0 / total:0.#},{y:0.#}"));
+            }
+        }
+
+        return string.Join(' ', parts);
+    }
+
+    private async Task SaveAsync()
+    {
+        var taken = CreationManager.Sequences.Any(s => s.Id != _draft!.Source.Id && s.Name == _draft.Name.Trim());
+        _error = _draft!.Validate(taken);
+        if (_error is not null)
+        {
+            return;
+        }
+
+        await _draft.SaveAsync(CreationManager);
+        Toasts.Show("Sequence saved.");
+        Nav.NavigateTo("sequences");
+    }
+
+    private void Cancel() => Nav.NavigateTo("sequences");
+}

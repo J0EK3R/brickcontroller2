@@ -1,102 +1,121 @@
 @page "/creations"
 @inject ICreationManager CreationManager
+@inject IDeviceManager DeviceManager
+@inject SharingService Sharing
+@inject IDialogService Dialogs
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@inject NavigationManager Nav
 
-<h1>Creations</h1>
+<PageHeader Title="Creations" Subtitle="A creation is a model with its devices and one or more controller profiles.">
+    <Actions>
+        <a class="btn" href="share" id="import-creation"><Icon Name="import" />Import</a>
+        <button class="primary" id="add-creation" @onclick="AddAsync"><Icon Name="plus" />New creation</button>
+    </Actions>
+</PageHeader>
 
-@if (_error is not null)
+@{
+    var creations = Snapshots.Take(CreationManager.Creations);
+}
+@if (creations.Count == 0)
 {
-    <div class="msg err">@_error</div>
+    <EmptyState Icon="creation" Title="No creations yet" Text="Create one, then add a controller profile that connects inputs to device channels." />
 }
 
-<div class="card row">
-    <input id="new-creation" placeholder="Name of a new creation" @bind="_newName" @bind:event="oninput" @onkeydown="OnKey" />
-    <button id="add-creation" class="primary" @onclick="AddAsync">Add creation</button>
+<div class="cards" id="creation-list">
+    @foreach (var creation in creations)
+    {
+        var types = UsedDeviceTypes(creation);
+        <div class="card creation" data-name="@creation.Name">
+            <div class="row">
+                <Icon Name="creation" />
+                <a class="grow name" href="creations/@creation.Id"><strong>@creation.Name</strong></a>
+                <span class="badge">@creation.ControllerProfiles.Count profile@(creation.ControllerProfiles.Count == 1 ? "" : "s")</span>
+            </div>
+            <div class="pics">
+                @foreach (var type in types)
+                {
+                    <span class="pic-sm"><DeviceImage Type="type" Alt="@Names.Of(type)" /></span>
+                }
+                @if (types.Count == 0)
+                {
+                    <span class="muted">No devices used yet</span>
+                }
+            </div>
+            <div class="actions">
+                <a class="btn primary" href="creations/@creation.Id"><Icon Name="edit" />Open</a>
+                <button title="Rename" @onclick="() => RenameAsync(creation)"><Icon Name="edit" />Rename</button>
+                <button title="Copy" @onclick="() => CopyAsync(creation)"><Icon Name="copy" />Copy</button>
+                <button title="Export" @onclick="() => ExportAsync(creation)"><Icon Name="export" />Export</button>
+                <button class="danger" title="Delete" @onclick="() => DeleteAsync(creation)"><Icon Name="delete" />Delete</button>
+            </div>
+        </div>
+    }
 </div>
 
-@foreach (var creation in Snapshots.Take(CreationManager.Creations))
-{
-    <div class="card creation">
-        <div class="row">
-            @if (_renaming == creation.Id)
-            {
-                <input @bind="_renameText" />
-                <button class="primary" @onclick="() => RenameAsync(creation)">Save</button>
-                <button @onclick="() => _renaming = null">Cancel</button>
-            }
-            else
-            {
-                <strong class="grow">@creation.Name</strong>
-                <span class="muted">@creation.ControllerProfiles.Count profile(s)</span>
-                <a class="btn" href="creations/@creation.Id">Open</a>
-                <button @onclick="() => StartRename(creation)">Rename</button>
-                <button class="danger" @onclick="() => DeleteAsync(creation)">Delete</button>
-            }
-        </div>
-    </div>
-}
-
 @code {
-    private string _newName = string.Empty;
-    private string? _error;
-    private int? _renaming;
-    private string _renameText = string.Empty;
+    /// <summary>
+    /// The device types the actions of a creation use (for the pictures on the card).
+    /// </summary>
+    private IReadOnlyList<DeviceType> UsedDeviceTypes(Creation creation) => creation.ControllerProfiles
+        .SelectMany(p => p.ControllerEvents).SelectMany(e => e.ControllerActions).Select(a => a.DeviceId).Distinct()
+        .Select(id => DeviceManager.GetDeviceById(id)?.DeviceType).OfType<DeviceType>().Distinct().ToList();
 
     /// <summary>
-    /// Adds a creation when the name is free.
+    /// Asks for a free creation name; returns null when cancelled.
     /// </summary>
-    private async Task AddAsync()
+    private async Task<string?> AskNameAsync(string title, string initial)
     {
-        var name = _newName.Trim();
-        if (name.Length == 0)
+        var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
+        if (!result.IsOk)
         {
-            return;
+            return null;
         }
 
+        var name = result.Result.Trim();
         if (!await CreationManager.IsCreationNameAvailableAsync(name))
         {
-            _error = $"A creation named \"{name}\" already exists.";
-            return;
+            Toasts.ShowError($"A creation named \"{name}\" already exists.");
+            return null;
         }
 
-        _error = null;
-        await CreationManager.AddCreationAsync(name);
-        _newName = string.Empty;
+        return name;
     }
 
-    private async Task OnKey(KeyboardEventArgs e)
+    private async Task AddAsync()
     {
-        if (e.Key == "Enter")
+        if (await AskNameAsync("Name of the new creation", string.Empty) is { } name)
         {
-            await AddAsync();
+            var creation = await CreationManager.AddCreationAsync(name);
+            Nav.NavigateTo($"creations/{creation.Id}");
         }
     }
 
-    private void StartRename(Creation creation)
-    {
-        _renaming = creation.Id;
-        _renameText = creation.Name;
-    }
-
-    /// <summary>
-    /// Renames a creation when the new name is free.
-    /// </summary>
     private async Task RenameAsync(Creation creation)
     {
-        var name = _renameText.Trim();
-        if (name.Length > 0 && name != creation.Name)
+        if (await AskNameAsync("New name", creation.Name) is { } name)
         {
-            if (!await CreationManager.IsCreationNameAvailableAsync(name))
-            {
-                _error = $"A creation named \"{name}\" already exists.";
-                return;
-            }
-
             await CreationManager.RenameCreationAsync(creation, name);
         }
-
-        _error = null;
-        _renaming = null;
     }
 
-    private async Task DeleteAsync(Creation creation) => await CreationManager.DeleteCreationAsync(creation);
+    private async Task CopyAsync(Creation creation)
+    {
+        if (await AskNameAsync("Name of the copy", creation.Name + " copy") is { } name)
+        {
+            await Sharing.CopyAsync(creation, name);
+            Toasts.Show("Copied.");
+        }
+    }
+
+    private async Task ExportAsync(Creation creation) =>
+        await JS.InvokeVoidAsync("bc2.download", SharingService.FileName(creation.Name, ShareKind.Creation), await Sharing.ExportAsync(creation));
+
+    private async Task DeleteAsync(Creation creation)
+    {
+        if (await Dialogs.ShowQuestionDialogAsync("Delete creation", $"Delete \"{creation.Name}\" with all its profiles?", "Delete", "Cancel", default))
+        {
+            await CreationManager.DeleteCreationAsync(creation);
+        }
+    }
 }

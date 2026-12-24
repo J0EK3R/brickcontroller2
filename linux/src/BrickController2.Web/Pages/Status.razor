@@ -7,20 +7,46 @@
 @inject CircuitRegistry Circuits
 @inject IServiceProvider Services
 
-<h1>Status</h1>
+<PageHeader Title="Status" Subtitle="What this host is doing right now" />
 
-<div class="card">
-    <table>
-        <tr><td>Version</td><td id="st-version">@Info.Version</td></tr>
-        <tr><td>Uptime</td><td>@Uptime</td></tr>
-        <tr><td>Bluetooth</td><td id="st-bt">@(_bluetoothOn ? "on" : "off / no adapter")@(Info.Simulate ? " (simulated)" : "")</td></tr>
-        <tr><td>Adapter</td><td>@Info.Adapter (advertiser: @Info.Advertiser)</td></tr>
-        <tr><td>Data folder</td><td>@Info.DataDirectory</td></tr>
-        <tr><td>Listening on</td><td>@Info.Url</td></tr>
-        <tr><td>Devices</td><td>@DeviceManager.Devices.Count saved, @Snapshots.Take(DeviceManager.Devices).Count(d => d.DeviceState == DeviceState.Connected) connected</td></tr>
-        <tr><td>Play session</td><td>@Play.State</td></tr>
-        <tr><td>Browsers connected</td><td>@Circuits.ConnectedCount</td></tr>
-    </table>
+<div class="cards">
+    <div class="card">
+        <h2>Host</h2>
+        <dl class="kv">
+            <dt>Version</dt><dd id="st-version">@Info.Version</dd>
+            <dt>Uptime</dt><dd>@Uptime</dd>
+            <dt>Listening on</dt><dd>@Info.Url</dd>
+            <dt>Data folder</dt><dd>@Info.DataDirectory</dd>
+            <dt>Browsers</dt><dd>@Circuits.ConnectedCount connected</dd>
+        </dl>
+    </div>
+    <div class="card">
+        <h2>Bluetooth</h2>
+        <dl class="kv">
+            <dt>State</dt><dd id="st-bt"><span class="badge @(_bluetoothOn ? "ok" : "bad")">@(_bluetoothOn ? "on" : "off / no adapter")</span>@(Info.Simulate ? " (simulated)" : "")</dd>
+            <dt>Adapter</dt><dd>@Info.Adapter</dd>
+            <dt>Advertiser</dt><dd>@Info.Advertiser</dd>
+        </dl>
+    </div>
+    <div class="card">
+        <h2>Devices</h2>
+        @{
+            var devices = Snapshots.Take(DeviceManager.Devices);
+        }
+        <div class="muted">@devices.Count saved, @devices.Count(d => d.DeviceState == DeviceState.Connected) connected</div>
+        @foreach (var device in devices.Where(d => d.DeviceState != DeviceState.Disconnected))
+        {
+            <div class="row" style="margin-top:6px"><strong class="grow">@device.Name</strong><StateBadge State="device.DeviceState" /></div>
+        }
+    </div>
+    <div class="card">
+        <h2>Play session</h2>
+        <div id="st-play"><span class="badge @(Play.State == PlayState.Playing ? "ok" : "")">@Play.State</span></div>
+        @if (Play.State != PlayState.Idle)
+        {
+            <div class="muted">@Play.Creation?.Name &ndash; @Play.Profile?.Name</div>
+        }
+    </div>
 </div>
 
 @if (Extensions is { Names.Count: > 0 } extensions)
@@ -55,10 +81,14 @@
 }
 
 <h2>Recent log</h2>
-<pre class="log" id="st-log">@string.Join("\n", Log.Last(120))</pre>
+<div class="toolbar">
+    <input class="search" type="search" id="log-filter" placeholder="Filter the log" @bind="_filter" @bind:event="oninput" />
+</div>
+<pre class="log" id="st-log">@string.Join("\n", Log.Last(300).Where(l => _filter.Length == 0 || l.Contains(_filter, StringComparison.OrdinalIgnoreCase)).TakeLast(120))</pre>
 
 @code {
     private bool _bluetoothOn;
+    private string _filter = string.Empty;
 
     /// <summary>
     /// The loaded host extensions (MCP / MQTT), or null when the host runs without any.
@@ -66,7 +96,7 @@
     private BrickController2.Linux.Extensions.ExtensionRegistry? Extensions =>
         Services.GetService(typeof(BrickController2.Linux.Extensions.ExtensionRegistry)) as BrickController2.Linux.Extensions.ExtensionRegistry;
 
-    private TimeSpan Uptime => DateTimeOffset.UtcNow - Info.StartedAt;
+    private TimeSpan Uptime => TimeSpan.FromSeconds(Math.Floor((DateTimeOffset.UtcNow - Info.StartedAt).TotalSeconds));
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync() => _bluetoothOn = await DeviceManager.IsBluetoothOnAsync();
