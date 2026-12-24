@@ -4,6 +4,7 @@
   <ItemGroup>
     <!-- Packages only needed by the Linux host. -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.95.2" />
     <!-- blazor.web.js for the interactive server render mode (not part of the shared framework). -->
     <PackageVersion Include="Microsoft.AspNetCore.App.Internal.Assets" Version="10.0.16" />
   </ItemGroup>
