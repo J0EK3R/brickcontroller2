@@ -1,0 +1,131 @@
+@* Renders the dialog the web dialog server shows and registers the server with the core dialog service for this circuit. *@
+@implements IDisposable
+@inject IDialogServerHost DialogHosting
+@inject IInputDeviceEventService InputEvents
+@inject IJSRuntime JS
+@if (_server.Current is { } dialog)
+{
+    <div class="backdrop" @onclick="dialog.Cancel" @onkeydown="e => OnKey(e, dialog)">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="@dialog.Title" @onclick:stopPropagation="true">
+            @switch (dialog)
+            {
+                case MessageDialogModel message:
+                    <header>@message.Title</header>
+                    <div class="body">@message.Message</div>
+                    <footer><button class="primary" @onclick="message.Cancel">@message.ButtonText</button></footer>
+                    break;
+                case QuestionDialogModel question:
+                    <header>@question.Title</header>
+                    <div class="body">@question.Message</div>
+                    <footer>
+                        <button @onclick="() => question.Answer(false)">@question.NegativeText</button>
+                        <button class="primary" @onclick="() => question.Answer(true)">@question.PositiveText</button>
+                    </footer>
+                    break;
+                case InputDialogModel input:
+                    <header>@input.Title</header>
+                    <div class="body">
+                        <input type="@InputType(input)" inputmode="@InputMode(input)" placeholder="@input.Placeholder" value="@input.Value" @oninput="e => input.Value = e.Value?.ToString() ?? string.Empty"
+                               @onkeydown="e => OnInputKey(e, input)" autocomplete="off" />
+                    </div>
+                    <footer>
+                        <button @onclick="input.Cancel">@input.NegativeText</button>
+                        <button class="primary" disabled="@(!input.IsValid)" @onclick="input.Submit">@input.PositiveText</button>
+                    </footer>
+                    break;
+                case SelectionDialogModel selection:
+                    <header>@selection.Title</header>
+                    <div class="choices">
+                        @for (var i = 0; i < selection.Labels.Count; i++)
+                        {
+                            var index = i;
+                            <button @onclick="() => selection.Select(index)">@selection.Labels[i]</button>
+                        }
+                    </div>
+                    <footer><button @onclick="selection.Cancel">@selection.CancelText</button></footer>
+                    break;
+                case ProgressDialogModel progress:
+                    <header>@progress.Title</header>
+                    <div class="body">@progress.Message</div>
+                    <div class="body"><div class="progress @(progress.IsDeterministic ? "" : "busy")"><i style="width:@(progress.IsDeterministic ? progress.Percent : 40)%"></i></div></div>
+                    @if (progress.CancelText is not null)
+                    {
+                        <footer><button @onclick="progress.Cancel">@progress.CancelText</button></footer>
+                    }
+                    break;
+                case GameControllerEventDialogModel pad:
+                    <header>@pad.Title</header>
+                    <div class="body">@pad.Message</div>
+                    <footer><button @onclick="pad.Cancel">@pad.CancelText</button></footer>
+                    break;
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private readonly WebDialogServer _server = new();
+    private DialogModel? _shown;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _server.InputDeviceEventService = InputEvents;
+        _server.Changed += OnChanged;
+        // the most recently opened browser tab shows the dialogs
+        DialogHosting.RegisterDialogServer(_server);
+    }
+
+    // Moves the keyboard focus into a freshly opened dialog.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_server.Current is { } current && !ReferenceEquals(current, _shown))
+        {
+            _shown = current;
+            await JS.InvokeVoidAsync("bc2.focusDialog");
+        }
+        else if (_server.Current is null)
+        {
+            _shown = null;
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Escape closes the dialog like the cancel button.
+    private static void OnKey(KeyboardEventArgs e, DialogModel dialog)
+    {
+        if (e.Key == "Escape")
+        {
+            dialog.Cancel();
+        }
+    }
+
+    // Enter confirms the input dialog.
+    private static void OnInputKey(KeyboardEventArgs e, InputDialogModel input)
+    {
+        if (e.Key == "Enter")
+        {
+            input.Submit();
+        }
+    }
+
+    private static string InputType(InputDialogModel input) => input.Keyboard == BrickController2.UI.Services.Dialog.KeyboardType.Numeric ? "number" : "text";
+
+    private static string InputMode(InputDialogModel input) => input.Keyboard switch
+    {
+        BrickController2.UI.Services.Dialog.KeyboardType.Numeric => "numeric",
+        BrickController2.UI.Services.Dialog.KeyboardType.Dialer => "tel",
+        BrickController2.UI.Services.Dialog.KeyboardType.Email => "email",
+        _ => "text",
+    };
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _server.Changed -= OnChanged;
+        DialogHosting.UnregisterDialogServer(_server);
+        // a dialog that is still open must not block its caller after the tab is gone
+        _server.Current?.Cancel();
+    }
+}
