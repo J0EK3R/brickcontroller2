@@ -22,7 +22,7 @@ with sync_playwright() as pw:
     first.wait_for_selector(".content h1")
     check(first.url.endswith("/devices"), "default: the devices page opens without a login")
     check(first.locator("form[action='/logout']").count() == 0, "default: no log out button")
-    first.goto(base + "/settings")
+    first.goto(base + "/settings/web-access")
     first.wait_for_selector("#access-state")
     check(first.inner_text("#access-state") == "off", "settings: the access token is off")
     first.screenshot(path=f"{shots}/access-off.png", full_page=True)
@@ -48,7 +48,7 @@ with sync_playwright() as pw:
     check(True, "on: the token logs in")
 
     # --- switch off again --------------------------------------------------------------------------------------------------
-    first.goto(base + "/settings")
+    first.goto(base + "/settings/web-access")
     first.wait_for_selector("#access-toggle")
     first.click("#access-toggle")
     first.wait_for_selector("#access-switched")
