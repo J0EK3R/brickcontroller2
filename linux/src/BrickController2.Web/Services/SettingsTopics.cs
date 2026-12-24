@@ -13,19 +13,29 @@ namespace BrickController2.Web.Services;
 /// </summary>
 public enum SettingsTopicKind
 {
-    /// <summary>A parent node without content of its own; selecting it opens its first child.</summary>
+    /// <summary>
+    /// A parent node without content of its own; selecting it opens its first child.
+    /// </summary>
     Parent,
 
-    /// <summary>The theme switch.</summary>
+    /// <summary>
+    /// The theme switch.
+    /// </summary>
     Appearance,
 
-    /// <summary>The generic settings rows (<see cref="ISettingsItem"/>) of one group.</summary>
+    /// <summary>
+    /// The generic settings rows (<see cref="ISettingsItem"/>) of one group.
+    /// </summary>
     Rows,
 
-    /// <summary>The access token switch and the token.</summary>
+    /// <summary>
+    /// The access token switch and the token.
+    /// </summary>
     WebAccess,
 
-    /// <summary>Host facts (data folder, URL, Bluetooth adapter).</summary>
+    /// <summary>
+    /// Host facts (data folder, URL, Bluetooth adapter).
+    /// </summary>
     Host,
 }
 
