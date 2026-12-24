@@ -7,7 +7,11 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<h1>Play</h1>
+<PageHeader Title="Play" Subtitle="Drive your creation with the on-screen pad or a gamepad connected to this browser.">
+    <Actions>
+        <button id="play-fullscreen" @onclick="FullscreenAsync"><Icon Name="more" />Full screen</button>
+    </Actions>
+</PageHeader>
 
 @if (!string.IsNullOrEmpty(Session.Message))
 {
@@ -82,6 +86,8 @@ else
 }
 
 @code {
+    private async Task FullscreenAsync() => await JS.InvokeVoidAsync("bc2.fullscreen");
+
     [SupplyParameterFromQuery(Name = "creation")] public int? CreationParam { get; set; }
     [SupplyParameterFromQuery(Name = "profile")] public int? ProfileParam { get; set; }
 

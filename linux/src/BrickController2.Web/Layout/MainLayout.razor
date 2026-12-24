@@ -41,13 +41,15 @@
         new("devices", "Devices", "device"),
         new("creations", "Creations", "creation"),
         new("play", "Play", "play"),
+        new("sequences", "Sequences", "sequence"),
+        new("help", "Help", "help"),
         new("settings", "Settings", "gear"),
         new("status", "Status", "status"),
         new("more", "More", "more"),
     ];
 
     // The phone tab bar has five slots: Status moves into "More".
-    private static readonly NavItem[] TabItems = Items.Where(i => i.Href != "status").ToArray();
+    private static readonly NavItem[] TabItems = Items.Where(i => i.Href is not ("status" or "sequences" or "help")).ToArray();
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)

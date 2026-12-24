@@ -1,0 +1,95 @@
+@page "/sequences"
+@inject ICreationManager CreationManager
+@inject SharingService Sharing
+@inject IDialogService Dialogs
+@inject ToastService Toasts
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageHeader Title="Sequences" Subtitle="Timed value series that a button or axis can play.">
+    <Actions>
+        <a class="btn" href="share" id="import-sequence"><Icon Name="import" />Import</a>
+        <button class="primary" id="add-sequence" @onclick="AddAsync"><Icon Name="plus" />New sequence</button>
+    </Actions>
+</PageHeader>
+
+@{
+    var sequences = Snapshots.Take(CreationManager.Sequences);
+}
+@if (sequences.Count == 0)
+{
+    <EmptyState Icon="sequence" Title="No sequences yet" Text="A sequence is a list of steps (value and duration) that can be looped and interpolated." />
+}
+
+<div class="cards" id="sequence-list">
+    @foreach (var sequence in sequences)
+    {
+        <div class="card sequence" data-name="@sequence.Name">
+            <div class="row">
+                <Icon Name="sequence" />
+                <a class="grow name" href="sequences/@sequence.Id"><strong>@sequence.Name</strong></a>
+            </div>
+            <div class="row" style="margin-top:6px">
+                <span class="badge">@sequence.ControlPoints.Count step@(sequence.ControlPoints.Count == 1 ? "" : "s")</span>
+                <span class="badge">@((sequence.TotalDurationMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)) s</span>
+                @if (sequence.Loop) { <span class="badge info">loop</span> }
+                @if (sequence.Interpolate) { <span class="badge info">interpolate</span> }
+            </div>
+            <div class="actions">
+                <a class="btn primary" href="sequences/@sequence.Id"><Icon Name="edit" />Edit</a>
+                <button @onclick="() => CopyAsync(sequence)"><Icon Name="copy" />Copy</button>
+                <button @onclick="() => ExportAsync(sequence)"><Icon Name="export" />Export</button>
+                <button class="danger" @onclick="() => DeleteAsync(sequence)"><Icon Name="delete" />Delete</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private async Task<string?> AskNameAsync(string title, string initial)
+    {
+        var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
+        if (!result.IsOk)
+        {
+            return null;
+        }
+
+        var name = result.Result.Trim();
+        if (!await CreationManager.IsSequenceNameAvailableAsync(name))
+        {
+            Toasts.ShowError($"A sequence named \"{name}\" already exists.");
+            return null;
+        }
+
+        return name;
+    }
+
+    private async Task AddAsync()
+    {
+        if (await AskNameAsync("Name of the new sequence", string.Empty) is { } name)
+        {
+            var sequence = await CreationManager.AddSequenceAsync(name);
+            Nav.NavigateTo($"sequences/{sequence.Id}");
+        }
+    }
+
+    private async Task CopyAsync(Sequence sequence)
+    {
+        if (await AskNameAsync("Name of the copy", sequence.Name + " copy") is { } name)
+        {
+            await Sharing.CopyAsync(sequence, name);
+            Toasts.Show("Copied.");
+        }
+    }
+
+    private async Task ExportAsync(Sequence sequence) =>
+        await JS.InvokeVoidAsync("bc2.download", SharingService.FileName(sequence.Name, ShareKind.Sequence), await Sharing.ExportAsync(sequence));
+
+    private async Task DeleteAsync(Sequence sequence)
+    {
+        if (await Dialogs.ShowQuestionDialogAsync("Delete sequence", $"Delete \"{sequence.Name}\"? Actions that use it stop working.", "Delete", "Cancel", default))
+        {
+            await CreationManager.DeleteSequenceAsync(sequence);
+        }
+    }
+}
