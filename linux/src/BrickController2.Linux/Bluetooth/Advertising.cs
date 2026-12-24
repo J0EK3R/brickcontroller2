@@ -39,6 +39,24 @@ public interface IAdvertisingTransport
 }
 
 /// <summary>
+/// Optional capability of a transport whose instances live in the kernel and therefore outlive the process that created
+/// them (the management API). BlueZ advertisements disappear with the D-Bus connection and need nothing like this.
+/// </summary>
+/// <remarks>
+/// There is deliberately no "list the active instances": the kernel only lists the instances whose number is not above the
+/// number of active instances (net/bluetooth/mgmt.c, read_adv_features), so one instance with a high number is invisible.
+/// </remarks>
+public interface IAdvertisingInstanceCleaner
+{
+    /// <summary>
+    /// Sends Remove Advertising for one instance number and tells whether something was there.
+    /// </summary>
+    /// <param name="instance">Instance number.</param>
+    /// <returns>True when an instance was removed, false when there was none (the kernel answers "invalid parameters").</returns>
+    bool RemoveIfPresent(int instance);
+}
+
+/// <summary>
 /// Builds the AD structure bytes of a legacy connectable-style advertisement exactly like Android does: a flags AD
 /// (02 01 06) followed by the manufacturer specific AD, so the platform services written for Android can be reused.
 /// </summary>
@@ -106,6 +124,19 @@ public sealed class AdvertisingInstancePool
     }
 
     /// <summary>
+    /// The numbers that are handed out right now, ascending.
+    /// </summary>
+    public IReadOnlyList<int> InUse()
+    {
+        lock (_lock)
+        {
+            var numbers = new List<int>(_used);
+            numbers.Sort();
+            return numbers;
+        }
+    }
+
+    /// <summary>
     /// Returns a number to the pool.
     /// </summary>
     public void Release(int instance)
@@ -127,6 +158,10 @@ public sealed class LinuxAdvertiserDevice : IBluetoothLEAdvertiserDevice
     private readonly AdvertisingInstancePool _pool;
     private readonly ILogger _logger;
     private readonly object _lock = new();
+
+    // serialises the transport calls: a stop waits for a data command that is still running, otherwise the late command
+    // re-creates the instance after it was removed and it stays on air (and its number may already belong to someone else)
+    private readonly System.Threading.SemaphoreSlim _gate = new(1, 1);
     private int? _instance;
     private AdvertisingInterval _interval;
     private TxPowerLevel _txPower;
@@ -158,19 +193,54 @@ public sealed class LinuxAdvertiserDevice : IBluetoothLEAdvertiserDevice
                 ?? throw new InvalidOperationException("No free advertising instance left on this adapter.");
         }
 
-        await _transport.SetAsync(_instance!.Value, manufacturerId, rawData, advertisingIterval, txPowerLevel).ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            int instance;
+            lock (_lock)
+            {
+                if (_instance is not { } current)
+                {
+                    return; // stopped while this call waited
+                }
+
+                instance = current;
+            }
+
+            await _transport.SetAsync(instance, manufacturerId, rawData, advertisingIterval, txPowerLevel).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <inheritdoc />
     public async Task UpdateAdvertisedDataAsync(ushort manufacturerId, byte[] rawData)
     {
         AdvertisementBuilder.Build(manufacturerId, rawData);
-        if (_instance is not { } instance)
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            return; // not started (or already stopped): nothing to update
-        }
+            int instance;
+            AdvertisingInterval interval;
+            TxPowerLevel txPower;
+            lock (_lock)
+            {
+                if (_instance is not { } current)
+                {
+                    return; // not started (or already stopped, also while this call waited): nothing to update
+                }
 
-        await _transport.SetAsync(instance, manufacturerId, rawData, _interval, _txPower).ConfigureAwait(false);
+                (instance, interval, txPower) = (current, _interval, _txPower);
+            }
+
+            await _transport.SetAsync(instance, manufacturerId, rawData, interval, txPower).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <inheritdoc />
@@ -185,6 +255,7 @@ public sealed class LinuxAdvertiserDevice : IBluetoothLEAdvertiserDevice
 
         if (instance is { } number)
         {
+            await _gate.WaitAsync().ConfigureAwait(false); // let a running data command finish first
             try
             {
                 await _transport.RemoveAsync(number).ConfigureAwait(false);
@@ -196,6 +267,7 @@ public sealed class LinuxAdvertiserDevice : IBluetoothLEAdvertiserDevice
             finally
             {
                 _pool.Release(number);
+                _gate.Release();
             }
         }
     }
