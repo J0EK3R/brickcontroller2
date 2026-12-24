@@ -152,8 +152,10 @@ public static class HostRunner
             Advertiser = settings.Bluetooth.Advertiser,
         };
         var info = new HostInfo(Version, DateTimeOffset.UtcNow, dataDir, cli.Simulate, options.Adapter,
-            options.Advertiser.ToString().ToLowerInvariant(), url, !cli.NoAuth);
+            options.Advertiser.ToString().ToLowerInvariant(), url);
         logBuffer = new LogBuffer();
+        // the login is off unless settings.json or --require-token ask for it; --no-auth wins over both
+        var auth = new WebAuth(tokens.GetOrCreate(), !cli.NoAuth && (cli.RequireToken || settings.Web.RequireToken));
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, ApplicationName = HostAssemblyName });
         // when started from the build output (not published) the static files of the Razor class library live in the
@@ -169,7 +171,7 @@ public static class HostRunner
         var extensionContext = new LinuxExtensionContext(dataDir, cli.Simulate, clipboard);
         builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
         builder.Host.ConfigureContainer<ContainerBuilder>(cb =>
-            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer), new ExtensionsModule(extensions, extensionContext, clipboard)]));
+            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer, auth), new ExtensionsModule(extensions, extensionContext, clipboard)]));
 
         builder.Services.AddRazorComponents().AddInteractiveServerComponents()
             // imports and pasted exports are bigger than the 32 KB default of a circuit message
@@ -180,8 +182,13 @@ public static class HostRunner
         builder.Services.AddHostedService<ShutdownService>();
 
         var app = builder.Build();
-        var auth = new WebAuth(cli.NoAuth ? null : tokens.GetOrCreate());
-        var endpoints = new WebEndpoints(auth, tokens, Version);
+        var settingsPath = Path.Combine(dataDir, "settings.json");
+        var endpoints = new WebEndpoints(auth, tokens, Version, required =>
+        {
+            // remember the choice for the next start
+            settings.Web.RequireToken = required;
+            settings.Save(settingsPath);
+        });
 
         app.Use(endpoints.GuardAsync);
         app.UseAntiforgery();

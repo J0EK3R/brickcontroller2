@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject HostInfo Info
+@inject IWebAccess Access
 @inject ClipboardRelay Clipboard
 @inject IJSRuntime JS
 @inject NavigationManager Nav
@@ -16,7 +17,7 @@
         <div class="spacer"></div>
         <div class="side-foot">
             <ThemeSwitch ShowLabels="false" />
-            @if (Info.AuthRequired)
+            @if (Access.Required)
             {
                 <form method="post" action="/logout"><button type="submit" class="ghost"><Icon Name="logout" />Log out</button></form>
             }

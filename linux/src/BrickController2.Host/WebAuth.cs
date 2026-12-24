@@ -3,14 +3,16 @@ using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using BrickController2.Web.Services;
 
 namespace BrickController2.Host;
 
 /// <summary>
 /// The token is exchanged for a stateless session cookie (expiry + HMAC keyed from the token). Replacing the token
-/// invalidates every session. Failed logins are limited per client address.
+/// invalidates every session. Failed logins are limited per client address. The login can be switched off and on at
+/// run time; while it is off every request counts as authenticated, the token stays ready.
 /// </summary>
-public sealed class WebAuth
+public sealed class WebAuth : IWebAccess
 {
     /// <summary>
     /// Name of the session cookie.
@@ -26,39 +28,57 @@ public sealed class WebAuth
     private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(1);
 
     // token and derived key as one immutable value: a replacement swaps it atomically
-    private sealed record State(string? Token, byte[]? Key);
+    private sealed record State(string Token, byte[] Key);
 
     private volatile State _state;
+    private volatile bool _required;
     private readonly TimeProvider _time;
     private readonly Dictionary<string, Queue<DateTimeOffset>> _failures = [];
     private readonly object _lock = new();
 
     /// <summary>
-    /// Creates the authenticator; a null token switches authentication off.
+    /// Creates the authenticator.
     /// </summary>
-    /// <param name="token">The access token, or null.</param>
+    /// <param name="token">The access token (kept ready even while it is not required).</param>
+    /// <param name="required">True when the login is required.</param>
     /// <param name="time">Clock, replaceable in tests.</param>
-    public WebAuth(string? token, TimeProvider? time = null)
+    public WebAuth(string token, bool required, TimeProvider? time = null)
     {
         _time = time ?? TimeProvider.System;
         _state = Make(token);
+        _required = required;
     }
 
     /// <summary>
-    /// True when a token is required.
+    /// True when a login with the token is required.
     /// </summary>
-    public bool Required => _state.Token is not null;
+    public bool Required => _required;
+
+    /// <summary>
+    /// The current token.
+    /// </summary>
+    public string Token => _state.Token;
+
+    /// <summary>
+    /// True when the token comes from the BC2_TOKEN environment variable.
+    /// </summary>
+    public bool TokenFromEnvironment => TokenStore.IsFromEnvironment;
+
+    /// <summary>
+    /// Switches the login requirement on or off.
+    /// </summary>
+    public void SetRequired(bool required) => _required = required;
 
     /// <summary>
     /// Replaces the token; cookies signed with the old one stop working.
     /// </summary>
-    public void SetToken(string? token) => _state = Make(token);
+    public void SetToken(string token) => _state = Make(token);
 
     /// <summary>
-    /// Constant time token comparison (true when no token is required).
+    /// Constant time token comparison.
     /// </summary>
-    public bool TokenMatches(string supplied) => _state.Token is not { } token
-        || CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(supplied)), SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    public bool TokenMatches(string supplied) => CryptographicOperations.FixedTimeEquals(
+        SHA256.HashData(Encoding.UTF8.GetBytes(supplied)), SHA256.HashData(Encoding.UTF8.GetBytes(_state.Token)));
 
     /// <summary>
     /// A new session cookie value.
@@ -70,12 +90,12 @@ public sealed class WebAuth
     }
 
     /// <summary>
-    /// True when the cookie value is genuine and not expired (always true without a token).
+    /// True when the cookie value is genuine and not expired (always true while no login is required).
     /// </summary>
     public bool CookieValid(string? cookie)
     {
         var state = _state; // one consistent token / key pair for the whole check
-        if (state.Token is null)
+        if (!_required)
         {
             return true;
         }
@@ -136,8 +156,8 @@ public sealed class WebAuth
         return queue;
     }
 
-    private static State Make(string? token) => new(token,
-        token is null ? null : HMACSHA256.HashData(Encoding.UTF8.GetBytes(token), "brickcontroller2 web session v1"u8));
+    private static State Make(string token) => new(token,
+        HMACSHA256.HashData(Encoding.UTF8.GetBytes(token), "brickcontroller2 web session v1"u8));
 
-    private static string Sign(State state, string value) => Convert.ToHexString(HMACSHA256.HashData(state.Key!, Encoding.ASCII.GetBytes(value)));
+    private static string Sign(State state, string value) => Convert.ToHexString(HMACSHA256.HashData(state.Key, Encoding.ASCII.GetBytes(value)));
 }

@@ -32,10 +32,11 @@ stop_host() {
 }
 trap stop_host EXIT
 
-# starts a fresh host in a new data folder and waits until it answers
+# starts a fresh host in a new data folder and waits until it answers; the first argument (optional) is an extra option
+# (the login specs start with --require-token, the access spec with the default: login off)
 start_host() {
     data=$(mktemp -d)
-    "$dotnet" "$dll" --simulate --data-dir "$data" --url "http://127.0.0.1:$port" >"$data/host.log" 2>&1 &
+    "$dotnet" "$dll" --simulate ${1:-} --data-dir "$data" --url "http://127.0.0.1:$port" >"$data/host.log" 2>&1 &
     pid=$!
     i=0
     until curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; do
@@ -45,21 +46,31 @@ start_host() {
     done
 }
 
-start_host
+start_host --require-token
 echo "healthz ok"
 code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")
 [ "$code" = "302" ] && echo "unauthenticated / redirects to login" || { echo "expected 302, got $code"; exit 1; }
+stop_host
+
+# default: no login
+start_host
+code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")
+[ "$code" = "200" ] && echo "default host needs no login" || { echo "expected 200, got $code"; exit 1; }
 stop_host
 
 if [ "$ui" = 1 ]; then
     for spec in ui-smoke.py m1_shell.py m3_devices.py m4_device_detail.py m5_creations.py m6_sequences.py m7_help_status.py m2_integrations.py; do
         # the integrations spec needs the extension assembly next to the host
         if [ "$spec" = m2_integrations.py ] && ! ls "$(dirname "$dll")"/BrickController2.Linux.Ext*.dll >/dev/null 2>&1; then continue; fi
-        start_host
+        start_host --require-token
         path="$here/$spec"
         [ -f "$path" ] || path="$root/linux/tests/ui/$spec"
         (cd "$(dirname "$path")" && "$python" "$path" "http://127.0.0.1:$port" "$(cat "$data/token")" "$shots")
         stop_host
     done
+    # the access token is off by default: this spec switches it on and off again
+    start_host
+    (cd "$root/linux/tests/ui" && "$python" m8_access.py "http://127.0.0.1:$port" "$(cat "$data/token")" "$shots")
+    stop_host
 fi
 echo "smoke ok"
