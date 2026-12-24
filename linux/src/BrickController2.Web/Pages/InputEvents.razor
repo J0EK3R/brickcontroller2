@@ -1,0 +1,243 @@
+@page "/input"
+@inherits PollingComponentBase
+@using BrickController2.PlatformServices.InputDevice
+@inject InputMonitor Recorder
+@inject BrickController2.Linux.Input.WebInputDeviceService WebPad
+@inject CircuitPresenceHandler Circuit
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@* Input page: read-only view of every controller event. The same events that the play logic receives are listed, the
+   browser gamepad and the on-screen pad feed this browser as a controller (reusing play-input.js). Nothing here writes
+   to a device output. *@
+
+<PageHeader Title="Input" Subtitle="Every controller event of this host, live. Read-only: nothing is sent to a device." />
+
+<div class="card">
+    <div class="row">
+        <strong class="grow">This browser as a controller</strong>
+        <label class="row"><input type="checkbox" id="input-pad-toggle" checked="@_showPad" @onchange="OnPadToggle" /> On-screen pad</label>
+    </div>
+    <div class="muted" id="gamepad-info">@(string.IsNullOrEmpty(_gamepadName) ? "No physical gamepad detected (standard mapping needed; press a button on it)." : "Gamepad: " + _gamepadName)</div>
+    @if (_showPad)
+    {
+        <OnScreenPad />
+    }
+</div>
+
+<div id="input-controllers">
+    @foreach (var controller in _controllers)
+    {
+        <div class="card input-controller" data-controller="@controller.Id">
+            <div class="row"><strong class="grow">@controller.Name</strong><span class="badge">@controller.Id</span></div>
+            <div class="input-axes">
+                @foreach (var key in CodesOf(controller, InputDeviceEventType.Axis))
+                {
+                    var value = ValueOf(controller, InputDeviceEventType.Axis, key);
+                    <div class="input-axis" data-code="@key">
+                        <span class="name">@key</span>
+                        <span class="axis-bar"><i style="@BarStyle(value)"></i></span>
+                        <span class="val">@Format(value)</span>
+                    </div>
+                }
+            </div>
+            <div class="input-buttons">
+                @foreach (var key in CodesOf(controller, InputDeviceEventType.Button))
+                {
+                    var on = Math.Abs(ValueOf(controller, InputDeviceEventType.Button, key)) > BrickController2.PlatformServices.InputDevice.InputDevices.BUTTON_PRESSED_THRESHOLD;
+                    <span class="lamp @(on ? "on" : "")" data-code="@key">@key.Replace("Button", "")</span>
+                }
+            </div>
+        </div>
+    }
+    @if (_controllers.Count == 0)
+    {
+        <div class="card muted" id="input-none">No controller yet. Use the on-screen pad or press a button on a gamepad connected to this browser.</div>
+    }
+</div>
+
+<div class="card">
+    <div class="row input-tools">
+        <strong class="grow">Event log</strong>
+        <select id="input-filter-controller" @bind="_filterController" aria-label="Controller filter">
+            <option value="">All controllers</option>
+            @foreach (var controller in _controllers)
+            {
+                <option value="@controller.Id">@controller.Id</option>
+            }
+        </select>
+        <select id="input-filter-type" @bind="_filterType" aria-label="Event type filter">
+            <option value="">Buttons and axes</option>
+            <option value="Button">Buttons</option>
+            <option value="Axis">Axes</option>
+        </select>
+        <button id="input-pause" @onclick="TogglePause">@(_frozen is null ? "Pause" : "Resume")</button>
+        <button id="input-clear" @onclick="ClearLog">Clear</button>
+        <button id="input-export" @onclick="ExportAsync"><Icon Name="export" />Export</button>
+    </div>
+    @{
+        var rows = VisibleLog();
+    }
+    <div class="muted">@rows.Count events@(_frozen is null ? "" : " (paused)")@(rows.Count > ShownRows ? $", newest {ShownRows} shown" : "")</div>
+    <div class="input-log" id="input-log">
+        @foreach (var entry in rows.TakeLast(ShownRows).Reverse())
+        {
+            <div class="log-row" data-code="@entry.Code">
+                <span class="t">@entry.Time.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture)</span>
+                <span class="c">@entry.ControllerId</span>
+                <span class="e">@entry.Type</span>
+                <span class="k">@entry.Code</span>
+                <span class="v">@Format(entry.Value)</span>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private const int ShownRows = 200;
+
+    private IReadOnlyList<InputControllerState> _controllers = [];
+    private IReadOnlyList<InputLogEntry> _log = [];
+    private IReadOnlyList<InputLogEntry>? _frozen;
+    private string _filterController = string.Empty;
+    private string _filterType = string.Empty;
+    private bool _showPad = true;
+    private bool _padBound;
+    private bool _acquired;
+    private string _gamepadName = string.Empty;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<InputEvents>? _ref;
+
+    /// <inheritdoc />
+    protected override TimeSpan PollInterval => TimeSpan.FromMilliseconds(250);
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Refresh();
+
+    /// <inheritdoc />
+    protected override void OnPoll() => Refresh();
+
+    /// <summary>
+    /// Pulls the live state and the log from the monitor.
+    /// </summary>
+    private void Refresh()
+    {
+        _controllers = Recorder.Controllers();
+        _log = Recorder.Log();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // only the interactive instance listens (not the prerender pass); the first listener makes the core create the
+            // input devices, so this browser is attached after subscribing
+            Recorder.Acquire();
+            _acquired = true;
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BrickController2.Web/js/play-input.js");
+            _ref = DotNetObjectReference.Create(this);
+            var browser = await _module.InvokeAsync<string>("start", _ref);
+            WebPad.Attach(Circuit.CircuitId, browser);
+        }
+
+        // the pad markup appears and disappears with the checkbox: bind its pointer events once per appearance
+        if (_module is not null && _showPad && !_padBound)
+        {
+            _padBound = true;
+            await _module.InvokeVoidAsync("bindPad");
+        }
+        else if (!_showPad)
+        {
+            _padBound = false;
+        }
+    }
+
+    private void OnPadToggle(ChangeEventArgs e) => _showPad = e.Value is true;
+
+    private void TogglePause() => _frozen = _frozen is null ? _log : null;
+
+    private void ClearLog()
+    {
+        Recorder.Clear();
+        _frozen = _frozen is null ? null : [];
+        Refresh();
+    }
+
+    private async Task ExportAsync()
+        => await JS.InvokeVoidAsync("bc2.download", "input-events.txt", InputMonitor.Export(VisibleLog()));
+
+    /// <summary>
+    /// The log (live or frozen) after the controller and type filters, oldest first.
+    /// </summary>
+    private IReadOnlyList<InputLogEntry> VisibleLog()
+        => (_frozen ?? _log)
+            .Where(e => _filterController.Length == 0 || e.ControllerId == _filterController)
+            .Where(e => _filterType.Length == 0 || e.Type.ToString() == _filterType)
+            .ToArray();
+
+    /// <summary>
+    /// Codes to draw for a controller: the standard gamepad set plus anything else the controller reported.
+    /// </summary>
+    private static IEnumerable<string> CodesOf(InputControllerState controller, InputDeviceEventType type)
+        => BrickController2.Linux.Input.BrowserGamepadMapper.AllCodes.Where(c => c.Type == type).Select(c => c.Code)
+            .Concat(controller.Values.Keys.Where(k => k.Type == type).Select(k => k.Code))
+            .Distinct();
+
+    private static float ValueOf(InputControllerState controller, InputDeviceEventType type, string code)
+        => controller.Values.GetValueOrDefault((type, code));
+
+    private static string Format(float value) => value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Inline style of the centred axis bar: grows to the right for positive and to the left for negative values.
+    /// </summary>
+    private static string BarStyle(float value)
+    {
+        var width = Math.Clamp(Math.Abs(value), 0f, 1f) * 50;
+        var left = value < 0 ? 50 - width : 50;
+        return $"left:{left.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%;width:{width.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}%";
+    }
+
+    /// <summary>
+    /// Called by the script with the merged pad snapshot (physical gamepad plus on-screen pad).
+    /// </summary>
+    [JSInvokable]
+    public void PadFrame(float[] axes, float[] buttons)
+        => WebPad.Submit(Circuit.CircuitId, BrickController2.Linux.Input.BrowserGamepadMapper.Map(axes, buttons));
+
+    /// <summary>
+    /// Called by the script when the physical gamepad appears or disappears.
+    /// </summary>
+    [JSInvokable]
+    public void GamepadInfo(string name)
+    {
+        _gamepadName = name;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        base.Dispose();
+        WebPad.Detach(Circuit.CircuitId);
+        if (_acquired)
+        {
+            Recorder.Release();
+        }
+
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("stop");
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // the circuit is already gone
+        }
+
+        _ref?.Dispose();
+    }
+}
