@@ -25,6 +25,29 @@ namespace BrickController2.McpServer.DI;
 /// </summary>
 public sealed class McpServerModule : Module
 {
+    private readonly Action<Action> _dispatch;
+    private readonly Func<string, Task> _copyText;
+
+    /// <summary>
+    /// Creates the module with the MAUI behaviour (the platform heads use this constructor; the generic
+    /// <c>RegisterModule&lt;T&gt;()</c> needs it).
+    /// </summary>
+    public McpServerModule() : this(null, null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the module. Both parameters are optional hooks for hosts without MAUI Essentials; the platform heads
+    /// pass nothing and keep the MAUI behaviour.
+    /// </summary>
+    /// <param name="dispatch">Runs an action on the UI thread (default: <c>MainThread.BeginInvokeOnMainThread</c>).</param>
+    /// <param name="copyText">Puts text on the clipboard (default: <c>Clipboard.Default.SetTextAsync</c>).</param>
+    public McpServerModule(Action<Action>? dispatch, Func<string, Task>? copyText)
+    {
+        _dispatch = dispatch ?? MainThread.BeginInvokeOnMainThread;
+        _copyText = copyText ?? (text => Clipboard.Default.SetTextAsync(text));
+    }
+
     /// <inheritdoc />
     protected override void Load(ContainerBuilder builder)
     {
@@ -92,17 +115,17 @@ public sealed class McpServerModule : Module
     /// Settings storage and the four rows of the settings page (#317 mechanism, no page code is touched).
     /// Server events come from background threads, so the rows get the UI thread dispatcher.
     /// </summary>
-    private static void RegisterSettings(ContainerBuilder builder)
+    private void RegisterSettings(ContainerBuilder builder)
     {
         builder.RegisterType<McpSettings>().As<IMcpSettings>().SingleInstance();
         builder.RegisterType<McpTexts>().AsSelf().SingleInstance();
 
-        var dispatch = TypedParameter.From<Action<Action>>(MainThread.BeginInvokeOnMainThread);
+        var dispatch = TypedParameter.From(_dispatch);
         builder.RegisterSettingsItem<McpEnabledSettingsItem>().WithParameter(dispatch);
         builder.RegisterSettingsItem<McpPortSettingsItem>().WithParameter(dispatch);
         builder.RegisterSettingsItem<McpTokenSettingsItem>()
             .WithParameter(dispatch)
-            .WithParameter(TypedParameter.From<Func<string, Task>>(text => Clipboard.Default.SetTextAsync(text)));
+            .WithParameter(TypedParameter.From(_copyText));
         builder.RegisterSettingsItem<McpBufferSettingsItem>().WithParameter(dispatch);
     }
 }
