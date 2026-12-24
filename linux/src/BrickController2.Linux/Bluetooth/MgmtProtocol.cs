@@ -90,6 +90,11 @@ public static class MgmtProtocol
     public const uint FlagParamIntervals = 1u << 14;
 
     /// <summary>
+    /// <c>MGMT_ADV_PARAM_TIMEOUT</c> (bit 13, include/net/bluetooth/mgmt.h): the timeout field of the parameters is valid.
+    /// </summary>
+    public const uint FlagParamTimeout = 1u << 13;
+
+    /// <summary>
     /// Advertising flag: use the TX power field of the parameters.
     /// </summary>
     public const uint FlagParamTxPower = 1u << 15;
@@ -115,13 +120,13 @@ public static class MgmtProtocol
     /// <param name="instance">Instance number.</param>
     /// <param name="flags">MGMT_ADV_FLAG_* bits.</param>
     /// <param name="adData">Complete advertising data.</param>
-    public static byte[] AddAdvertising(ushort controller, byte instance, uint flags, ReadOnlySpan<byte> adData)
+    public static byte[] AddAdvertising(ushort controller, byte instance, uint flags, ReadOnlySpan<byte> adData, ushort timeoutSeconds = 0)
     {
         var parameters = new byte[11 + adData.Length];
         parameters[0] = instance;
         BinaryPrimitives.WriteUInt32LittleEndian(parameters.AsSpan(1), flags);
         BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(5), 0); // duration 0: no per-instance rotation limit
-        BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(7), 0); // timeout 0: advertise until removed
+        BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(7), timeoutSeconds); // timeout in seconds, 0: advertise until removed
         parameters[9] = (byte)adData.Length;
         parameters[10] = 0; // scan response length
         adData.CopyTo(parameters.AsSpan(11));
@@ -137,13 +142,14 @@ public static class MgmtProtocol
     /// <c>Add Extended Advertising Parameters</c>: instance, flags, duration, timeout, min/max interval (units of 0.625 ms),
     /// TX power (dBm, 127 = no preference).
     /// </summary>
-    public static byte[] AddExtendedAdvertisingParameters(ushort controller, byte instance, uint flags, uint minIntervalUnits, uint maxIntervalUnits, sbyte txPower)
+    public static byte[] AddExtendedAdvertisingParameters(ushort controller, byte instance, uint flags, uint minIntervalUnits, uint maxIntervalUnits, sbyte txPower, ushort timeoutSeconds = 0)
     {
         var parameters = new byte[18];
         parameters[0] = instance;
-        BinaryPrimitives.WriteUInt32LittleEndian(parameters.AsSpan(1), flags);
-        BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(5), 0);
-        BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(7), 0);
+        // the timeout field only counts when its flag bit is set (kernel: add_ext_adv_params)
+        BinaryPrimitives.WriteUInt32LittleEndian(parameters.AsSpan(1), timeoutSeconds > 0 ? flags | FlagParamTimeout : flags);
+        BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(5), 0); // duration: kernel default (flag bit 12 not set)
+        BinaryPrimitives.WriteUInt16LittleEndian(parameters.AsSpan(7), timeoutSeconds);
         BinaryPrimitives.WriteUInt32LittleEndian(parameters.AsSpan(9), minIntervalUnits);
         BinaryPrimitives.WriteUInt32LittleEndian(parameters.AsSpan(13), maxIntervalUnits);
         parameters[17] = (byte)txPower;

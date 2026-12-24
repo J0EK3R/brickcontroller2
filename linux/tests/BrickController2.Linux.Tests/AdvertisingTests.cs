@@ -183,18 +183,23 @@ public class AdvertisingTransportTests
     }
 
     [Fact]
-    public async Task WithIntervalSupportParametersAreSentOnceThenOnlyData()
+    public async Task WithIntervalSupportEveryUpdateSendsTheParametersWithTheTimeoutAndThenTheData()
     {
+        // the parameters reset the kernel lifetime of the instance (a data command alone does not), so they go first every time
         var channel = new FakeMgmtChannel();
-        var transport = MgmtAdvertisingTransport.TryCreate(channel, 0)!;
+        var transport = MgmtAdvertisingTransport.TryCreate(channel, 0, runTimer: false)!;
         channel.Sent.Clear();
 
         await transport.SetAsync(5, 0xF0FF, [1, 2], AdvertisingInterval.Min, TxPowerLevel.Max);
         await transport.SetAsync(5, 0xF0FF, [3, 4], AdvertisingInterval.Min, TxPowerLevel.Max);
 
-        channel.Sent.Select(p => BitConverter.ToUInt16(p, 0)).Should().Equal(MgmtProtocol.OpAddExtAdvParams, MgmtProtocol.OpAddExtAdvData, MgmtProtocol.OpAddExtAdvData);
+        channel.Sent.Select(p => BitConverter.ToUInt16(p, 0)).Should().Equal(
+            MgmtProtocol.OpAddExtAdvParams, MgmtProtocol.OpAddExtAdvData, MgmtProtocol.OpAddExtAdvParams, MgmtProtocol.OpAddExtAdvData);
+        // flags: intervals (bit 14) + timeout (bit 13); timeout 3 s at offset 7 of the parameters (packet offset 13)
+        BitConverter.ToUInt32(channel.Sent[0], 7).Should().Be(0x6000u);
+        BitConverter.ToUInt16(channel.Sent[0], 13).Should().Be(3);
         // the second data packet carries the new payload inside flags + manufacturer data
-        channel.Sent[2].TakeLast(9).Should().Equal(0x02, 0x01, 0x06, 0x05, 0xFF, 0xFF, 0xF0, 3, 4);
+        channel.Sent[3].TakeLast(9).Should().Equal(0x02, 0x01, 0x06, 0x05, 0xFF, 0xFF, 0xF0, 3, 4);
     }
 
     [Fact]
@@ -209,6 +214,8 @@ public class AdvertisingTransportTests
         await transport.RemoveAsync(3);
 
         channel.Sent.Select(p => BitConverter.ToUInt16(p, 0)).Should().Equal(MgmtProtocol.OpAddAdvertising, MgmtProtocol.OpAddAdvertising, MgmtProtocol.OpRemoveAdvertising);
+        // the legacy command carries the kernel timeout (3 s) at offset 7 of its parameters (packet offset 13)
+        BitConverter.ToUInt16(channel.Sent[0], 13).Should().Be(3);
     }
 
     [Fact]

@@ -102,6 +102,29 @@ public sealed class AdvertisingInstancePool
 {
     private readonly object _lock = new();
     private readonly HashSet<int> _used = new();
+    private int _lowest = 1;
+
+    /// <summary>
+    /// The lowest number this pool hands out (default 1). The host raises it above the instances bluetoothd holds, so the
+    /// numbers of this host are exactly the range the start cleanup clears.
+    /// </summary>
+    public int Lowest
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lowest;
+            }
+        }
+        set
+        {
+            lock (_lock)
+            {
+                _lowest = Math.Max(1, value);
+            }
+        }
+    }
 
     /// <summary>
     /// Reserves a free instance number, highest first; null when none is left.
@@ -111,7 +134,7 @@ public sealed class AdvertisingInstancePool
     {
         lock (_lock)
         {
-            for (var number = maxInstances; number >= 1; number--)
+            for (var number = maxInstances; number >= _lowest; number--)
             {
                 if (_used.Add(number))
                 {
