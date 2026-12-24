@@ -25,7 +25,7 @@ public class WebAuthTests
     [Fact]
     public void IssuedCookieIsValidAndTamperedOnesAreNot()
     {
-        var auth = new WebAuth("secret");
+        var auth = new WebAuth("secret", true);
         var cookie = auth.IssueCookie();
 
         auth.CookieValid(cookie).Should().BeTrue();
@@ -39,7 +39,7 @@ public class WebAuthTests
     public void CookieExpiresAfterSevenDays()
     {
         var time = new FakeTime();
-        var auth = new WebAuth("secret", time);
+        var auth = new WebAuth("secret", true, time);
         var cookie = auth.IssueCookie();
 
         time.Advance(TimeSpan.FromDays(6));
@@ -51,7 +51,7 @@ public class WebAuthTests
     [Fact]
     public void ReplacingTheTokenInvalidatesCookies()
     {
-        var auth = new WebAuth("one");
+        var auth = new WebAuth("one", true);
         var cookie = auth.IssueCookie();
 
         auth.SetToken("two");
@@ -63,20 +63,27 @@ public class WebAuthTests
     }
 
     [Fact]
-    public void WithoutTokenEverythingIsAllowed()
+    public void WhileNotRequiredEverythingIsAllowedAndSwitchingOnKeepsIssuedCookies()
     {
-        var auth = new WebAuth(null);
+        var auth = new WebAuth("secret", false);
+        var cookie = auth.IssueCookie();
 
         auth.Required.Should().BeFalse();
         auth.CookieValid(null).Should().BeTrue();
-        auth.TokenMatches("whatever").Should().BeTrue();
+
+        auth.SetRequired(true);
+
+        auth.CookieValid(null).Should().BeFalse();
+        auth.CookieValid(cookie).Should().BeTrue("the browser that switched it on got this cookie");
+        auth.TokenMatches("whatever").Should().BeFalse();
+        auth.TokenMatches("secret").Should().BeTrue();
     }
 
     [Fact]
     public void FiveFailuresPerMinuteThrottleTheClient()
     {
         var time = new FakeTime();
-        var auth = new WebAuth("secret", time);
+        var auth = new WebAuth("secret", true, time);
 
         for (var i = 0; i < 4; i++)
         {
@@ -137,13 +144,14 @@ public class CommandLineTests
     [Fact]
     public void ParsesAllOptions()
     {
-        var cli = CommandLine.Parse(["--data-dir", "/d", "--url", "http://x:1", "--simulate", "--no-auth", "--show-token"]);
+        var cli = CommandLine.Parse(["--data-dir", "/d", "--url", "http://x:1", "--simulate", "--no-auth", "--require-token", "--show-token"]);
 
         cli.Error.Should().BeNull();
         cli.DataDir.Should().Be("/d");
         cli.Url.Should().Be("http://x:1");
         cli.Simulate.Should().BeTrue();
         cli.NoAuth.Should().BeTrue();
+        cli.RequireToken.Should().BeTrue();
         cli.ShowToken.Should().BeTrue();
         cli.RegenerateToken.Should().BeFalse();
     }
@@ -176,6 +184,7 @@ public class HostSettingsTests
 
         problem.Should().BeNull();
         settings.Web.Url.Should().Be("http://0.0.0.0:8790");
+        settings.Web.RequireToken.Should().BeFalse("the access token is off by default");
         settings.Bluetooth.Adapter.Should().Be("hci0");
         settings.Bluetooth.Advertiser.Should().Be(AdvertiserKind.Auto);
     }

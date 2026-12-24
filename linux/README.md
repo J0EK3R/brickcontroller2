@@ -63,21 +63,26 @@ without it the host builds and runs as before. `scripts/run-tests-ext.sh` runs a
 --simulate            simulated Bluetooth
 --show-token          print the access token and exit
 --regenerate-token    create a new token, print it and exit
---no-auth             disable the login (loopback URLs only)
+--require-token       ask for the access token from the start (default: off; or Web:RequireToken in settings.json)
+--no-auth             start with the login off, overriding settings.json (loopback URLs only)
 --adv-bench           measure the advertising update time per transport and exit
 ```
 
 ## Data folder
 
 `creations.db3`, `devices.db3` (owned by the core), `preferences.json` (replaces the MAUI preferences, contains the
-app identifier), `settings.json` (`Web:Url`, `Bluetooth:Adapter`, `Bluetooth:Advertiser`), `token` (mode 0600).
+app identifier), `settings.json` (`Web:Url`, `Web:RequireToken`, `Bluetooth:Adapter`, `Bluetooth:Advertiser`), `token` (mode 0600).
 The host sets `XDG_DATA_HOME` to the data folder because the core derives its database paths from it, and refuses to
 start if that did not take effect.
 
 ## Security
 
-The UI is protected by a random token (`token` file or `BC2_TOKEN`) that is exchanged for a signed 7 day cookie. Failed
-logins are limited to 5 per minute and address. The connection is **plain HTTP**: use it in a trusted network only.
+The access token is **off by default**: everybody who can reach the port can use the UI and drive the motors, so keep the
+host in a trusted network or switch the token on (Settings > Access token, or `Web:RequireToken` / `--require-token`). When on,
+the UI asks for a random token (`token` file or `BC2_TOKEN`) that is exchanged for a signed 7 day cookie; failed logins are
+limited to 5 per minute and address. Switching it on from the settings page keeps that browser logged in. The token file is
+created either way. The same-origin checks stay active when the token is off. The MCP token is separate and always required.
+The connection is **plain HTTP**.
 
 ## Play and safety
 
