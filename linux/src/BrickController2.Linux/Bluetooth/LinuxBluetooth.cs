@@ -41,7 +41,7 @@ public static class LinuxBluetooth
     /// <summary>
     /// Opens the management socket and reads the advertising features; null when that is not possible.
     /// </summary>
-    private static IAdvertisingTransport? OpenManagementTransport(string adapter)
+    internal static IAdvertisingTransport? OpenManagementTransport(string adapter)
     {
         var digits = new string(adapter.Where(char.IsDigit).ToArray());
         if (!ushort.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var controller))

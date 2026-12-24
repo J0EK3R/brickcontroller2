@@ -78,6 +78,11 @@ public static class HostRunner
         }
 
         var settings = HostSettings.Load(Path.Combine(dataDir, "settings.json"), out var settingsProblem);
+        if (cli.AdvBench)
+        {
+            return await BrickController2.Linux.Bluetooth.AdvertisingBench.RunAsync(settings.Bluetooth.Adapter, stdout);
+        }
+
         var url = cli.Url ?? settings.Web.Url;
         if (cli.NoAuth && !AllLoopback(url))
         {
