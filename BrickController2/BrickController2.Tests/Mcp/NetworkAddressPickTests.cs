@@ -58,7 +58,7 @@ public class NetworkAddressPickTests
             Wifi("192.168.1.20", gateway: false),
         ]);
 
-        picked.Select(c => c.Address).Should().Equal("192.168.1.20", "10.1.1.1"); // Android often reports no gateway for Wi-Fi
+        picked.Select(c => c.Address).Should().Equal("192.168.1.20", "10.1.1.1"); // Android: the gateway query throws, so the gateway is unknown
     }
 
     [Fact]
