@@ -136,7 +136,8 @@ public sealed class SequenceRunner : IDisposable
     /// <param name="servo">Whether the channel is a servo.</param>
     /// <param name="invert">Negate the values.</param>
     /// <param name="maxMs">Time limit (<see cref="MinRunMs"/>..<see cref="MaxRunMs"/>).</param>
-    public SequenceRun Start(Sequence sequence, Device device, int channel, bool servo, bool invert, int maxMs)
+    /// <param name="generation">Stop generation read when the request began; an emergency stop since then refuses the start.</param>
+    public SequenceRun Start(Sequence sequence, Device device, int channel, bool servo, bool invert, int maxMs, long? generation = null)
     {
         var points = sequence.ControlPoints.Select(p => (p.Value, p.DurationMs)).ToList();
         SequenceRun run;
@@ -158,7 +159,7 @@ public sealed class SequenceRunner : IDisposable
             }
 
             run = new SequenceRun(++_nextId, sequence.Id, sequence.Name, device, channel, invert, servo, sequence.Loop, sequence.Interpolate, points, _time.GetUtcNow(), maxMs);
-            FirstWrite(run);
+            FirstWrite(run, generation);
             _active.Add(run);
         }
 
@@ -223,12 +224,12 @@ public sealed class SequenceRunner : IDisposable
 
     // ---- one run ----------------------------------------------------------------------------------------------------------
 
-    private void FirstWrite(SequenceRun run)
+    private void FirstWrite(SequenceRun run, long? generation)
     {
         SequenceSampler.TryValueAt(run.Points, run.Loop, run.Interpolate, 0, out var value);
         try
         {
-            run.Token = _leases.ApplyRun(run.Device, run.Channel, Signed(run, value), run.Servo, LeaseTtlMs, null);
+            run.Token = _leases.ApplyRun(run.Device, run.Channel, Signed(run, value), run.Servo, LeaseTtlMs, null, generation);
         }
         catch (OutputRefusedException refused)
         {

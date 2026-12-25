@@ -79,11 +79,13 @@ public sealed class AdvertiseRawTool : ControlToolBase
     public override async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         Gate.RequireRaw();
+        // Read before anything is checked: a stop that begins or ends after this point refuses the advertisement.
+        var generation = Session.StopGeneration;
         var request = Parse(ControlArgs.From(arguments, Properties));
         EnforceRateLimits(request);
 
         var cursor = _traffic.Entries.NextSeq;
-        var expires = await _advertiser.StartAsync(request, Session.CheckAdvertiseAllowed, cancellationToken);
+        var expires = await _advertiser.StartAsync(request, () => Session.CheckAdvertiseAllowed(generation), cancellationToken);
         return Describe(request, expires, cursor);
     }
 

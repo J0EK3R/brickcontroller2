@@ -64,6 +64,8 @@ public sealed class SetOutputTool : ControlToolBase
     public override Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         Gate.RequireControl();
+        // Read before anything is checked: a stop that begins or ends after this point refuses the request (see StopGeneration).
+        var generation = _leases.StopGeneration;
         var args = ControlArgs.From(arguments, Properties);
         var device = FindDevice(args.GetRequiredString("deviceId"));
         var ttlMs = args.GetInt("ttlMs", OutputLeaseManager.DefaultTtlMs, OutputLeaseManager.MinTtlMs, OutputLeaseManager.MaxTtlMs);
@@ -86,7 +88,7 @@ public sealed class SetOutputTool : ControlToolBase
             LeaseInfo? lease;
             try
             {
-                lease = _leases.Apply(device, channel, value, servo, ttlMs);
+                lease = _leases.Apply(device, channel, value, servo, ttlMs, generation);
             }
             catch (OutputRefusedException refused)
             {
