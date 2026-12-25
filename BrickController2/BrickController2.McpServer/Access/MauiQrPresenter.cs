@@ -28,6 +28,9 @@ public sealed class MauiQrPresenter : IMcpQrPresenter
     }
 
     /// <inheritdoc />
+    public bool CoversSettingsPage => true;
+
+    /// <inheritdoc />
     public Task ShowAsync(McpQrContent content, CancellationToken token)
     {
         var closed = new TaskCompletionSource();

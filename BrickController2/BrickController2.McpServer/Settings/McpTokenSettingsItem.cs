@@ -42,6 +42,7 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     private readonly ITranslationService _translationService;
     private readonly Func<string, Task> _copyToClipboard;
     private readonly IMcpQrPresenter _qrPresenter;
+    private int _qrActive; // 1 while a code is being prepared or shown (double taps must not stack two modal pages)
     private string _prefix = "-"; // cached: reading the token may block on SecureStorage, never do that in a getter
 
     /// <summary>
@@ -147,15 +148,37 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     }
 
     /// <summary>
-    /// Shows the QR code of the access, or explains why there is none. The code closes when the page disappears, the
-    /// server status changes (off, port change, new token) or after <see cref="QrTimeout"/>. Nothing here logs or stores the payload.
+    /// Shows the QR code of the access, or explains why there is none. The code closes when the server status changes (off, port
+    /// change, new token) and after <see cref="QrTimeout"/>. A presenter that is a dialog ON the settings page also closes when the page
+    /// is left; a presenter that covers the page (MAUI modal) must not: showing it detaches the rows by itself.
+    /// Nothing here logs or stores the payload.
     /// </summary>
     private async Task ShowQrAsync()
     {
-        // Subscribe BEFORE the access is read: a token change in between must still cancel the code.
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(DisappearingToken);
+        if (Interlocked.Exchange(ref _qrActive, 1) == 1)
+        {
+            return; // double tap: one code at a time
+        }
+
+        // Covering presenter: independent of the page (its own Detach would cancel us); otherwise linked to the page.
+        using var cts = _qrPresenter.CoversSettingsPage
+            ? new CancellationTokenSource()
+            : CancellationTokenSource.CreateLinkedTokenSource(DisappearingToken);
         cts.CancelAfter(QrTimeout);
-        void OnChanged(object? sender, EventArgs e) => cts.Cancel();
+
+        // Subscribe BEFORE the access is read: a token change in between must still cancel the code.
+        void OnChanged(object? sender, EventArgs e)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // the code was closed already; a late status event must not fail the thread that raises it
+            }
+        }
+
         Server.StatusChanged += OnChanged;
         try
         {
@@ -184,6 +207,7 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
         finally
         {
             Server.StatusChanged -= OnChanged;
+            Volatile.Write(ref _qrActive, 0);
         }
     }
 

@@ -32,13 +32,18 @@ public class McpSettingsItemTests
     private sealed class FakeQrPresenter : IMcpQrPresenter
     {
         public List<McpQrContent> Shown { get; } = [];
-        public TaskCompletionSource Closed { get; } = new();
+        public TaskCompletionSource Closed { get; set; } = new();
         public CancellationToken Token { get; private set; }
+        public bool Covers { get; set; }
+        public Action? OnShown { get; set; }
+
+        bool IMcpQrPresenter.CoversSettingsPage => Covers;
 
         public async Task ShowAsync(McpQrContent content, CancellationToken token)
         {
             Shown.Add(content);
             Token = token;
+            OnShown?.Invoke();
             await using var registration = token.Register(() => Closed.TrySetResult());
             await Closed.Task;
         }
@@ -388,6 +393,95 @@ public class McpSettingsItemTests
         row.Detach();
 
         await press.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task ShowQr_CoveringPresenter_StaysOpenWhenTheRowDetaches_AndClosesOnStatusChange()
+    {
+        // a MAUI modal page hides the settings page, which detaches the rows: that must not close the code
+        Choose(McpTokenSettingsItem.ShowQr);
+        var row = Token();
+        row.Attach();
+        _qr.Covers = true;
+        _qr.OnShown = row.Detach;
+        var press = row.OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+        await Task.Delay(100);
+
+        _qr.Token.IsCancellationRequested.Should().BeFalse();
+        press.IsCompleted.Should().BeFalse();
+
+        row.Attach(); // the page comes back (e.g. activity recreated) while the code is still shown
+        row.Detach();
+        _qr.Token.IsCancellationRequested.Should().BeFalse();
+
+        _server.Raise(s => s.StatusChanged += null, EventArgs.Empty);
+
+        await press.WaitAsync(TimeSpan.FromSeconds(5));
+        _qr.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShowQr_CoveringPresenter_ClosesAfterTheTimeoutEvenWithoutAPage()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var row = Token();
+        row.QrTimeout = TimeSpan.FromMilliseconds(100);
+        _qr.Covers = true;
+        _qr.OnShown = row.Detach;
+
+        await row.OnPressedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        _qr.Shown.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task ShowQr_NonCoveringPresenter_ClosesWhenTheRowDetaches()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var row = Token();
+        row.Attach();
+        _qr.Covers = false;
+        _qr.OnShown = row.Detach;
+
+        await row.OnPressedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        _qr.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShowQr_DoubleTap_ShowsOneCode_AndAllowsTheNextOneAfterwards()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var row = Token();
+        var first = row.OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+
+        await row.OnPressedAsync().WaitAsync(TimeSpan.FromSeconds(5)); // second tap while the first code is shown: ignored
+        _qr.Shown.Should().HaveCount(1);
+
+        _qr.Closed.SetResult();
+        await first;
+        _qr.Closed = new TaskCompletionSource(); // the fake is reusable
+        var next = row.OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 2, TimeSpan.FromSeconds(5)).Should().BeTrue();
+        _qr.Closed.SetResult();
+        await next;
+    }
+
+    [Fact]
+    public async Task ShowQr_DoesNotLeakTheStatusSubscription_AndALateStatusEventIsHarmless()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var press = Token().OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+        _qr.Closed.SetResult();
+        await press;
+
+        _server.VerifyAdd(s => s.StatusChanged += It.IsAny<EventHandler>(), Times.Once);
+        _server.VerifyRemove(s => s.StatusChanged -= It.IsAny<EventHandler>(), Times.Once);
+        var late = () => _server.Raise(s => s.StatusChanged += null, EventArgs.Empty);
+        late.Should().NotThrow();
     }
 
     [Fact]
