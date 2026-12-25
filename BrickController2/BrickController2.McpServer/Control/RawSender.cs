@@ -122,7 +122,7 @@ public sealed class RawSender
     /// The wrapper of a device's live connection, or null.
     /// </summary>
     /// <param name="device">The device.</param>
-    public GatedBluetoothLEDevice? WrapperOf(Device device) => _registry.Get(device.Address)?.Wrapper;
+    public GatedBluetoothLEDevice? WrapperOf(Device device) => _registry.Get(device.Id)?.Wrapper;
 
     /// <summary>
     /// Sends validated messages.

@@ -67,7 +67,7 @@ public class ControlToolTests : IDisposable
         json["numberOfChannels"]!.GetValue<int>().Should().Be(4);
         json["channels"]![1]!["type"]!.GetValue<string>().Should().Be("servo");
         json["channels"]![1]!["maxServoAngle"]!.GetValue<int>().Should().Be(45);
-        _h.Registry.Get("AA")!.Owner.Should().Be(ConnectionOwner.Mcp);
+        _h.Registry.Get(TestIds.Of("AA"))!.Owner.Should().Be(ConnectionOwner.Mcp);
         _h.Session.GetOwned(device).Should().NotBeNull();
         device.LastConfigs.Should().HaveCount(2);
         device.LastConfigs[1].ChannelOutputType.Should().Be(ChannelOutputType.ServoMotor);
@@ -108,7 +108,7 @@ public class ControlToolTests : IDisposable
 
         (await ControlHarness.Fail(_h.Connect, $$"""{"deviceId":"{{device.Id}}"}""")).Should().StartWith("device_in_use");
 
-        _h.Registry.Get("BB")!.Owner.Should().Be(ConnectionOwner.App);
+        _h.Registry.Get(TestIds.Of("BB"))!.Owner.Should().Be(ConnectionOwner.App);
         device.ConnectCalls.Should().Be(1);
     }
 
@@ -130,7 +130,7 @@ public class ControlToolTests : IDisposable
         var error = await ControlHarness.Fail(_h.Connect, $$"""{"deviceId":"{{device.Id}}"}""");
 
         error.Should().StartWith("connect_failed").And.Contain("Disconnected");
-        _h.Registry.Get("AA").Should().BeNull();
+        _h.Registry.Get(TestIds.Of("AA")).Should().BeNull();
         _h.Registry.McpEntries().Should().BeEmpty();
     }
 
@@ -484,7 +484,7 @@ public class ControlToolTests : IDisposable
 
         error.Should().StartWith("connect_failed").And.Contain("radio exploded");
         device.DisconnectCalls.Should().Be(1, "the half connected link is closed again");
-        _h.Registry.Get("AA").Should().BeNull();
+        _h.Registry.Get(TestIds.Of("AA")).Should().BeNull();
     }
 
     [Fact]
