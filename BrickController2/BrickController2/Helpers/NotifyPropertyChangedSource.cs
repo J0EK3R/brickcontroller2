@@ -6,12 +6,12 @@ namespace BrickController2.Helpers
 {
     /// <summary>
     /// Base class of the observable core objects. Property change notifications are posted to a dispatcher, by default the
-    /// MAUI main thread (the behaviour of every MAUI head).
+    /// MAUI main thread.
     /// </summary>
     public abstract class NotifyPropertyChangedSource : INotifyPropertyChanged
     {
         /// <summary>
-        /// Backing field of <see cref="Dispatch"/>. The default is the MAUI main thread, the behaviour of every MAUI head.
+        /// Backing field of <see cref="Dispatch"/>.
         /// </summary>
         private static Action<Action> _dispatch = Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread;
 
