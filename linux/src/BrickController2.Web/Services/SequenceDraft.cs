@@ -110,12 +110,12 @@ public sealed class SequenceDraft
     {
         if (string.IsNullOrWhiteSpace(Name))
         {
-            return "The name must not be empty.";
+            return UiText.Key("The name must not be empty.");
         }
 
         if (nameTaken)
         {
-            return "A sequence with this name already exists.";
+            return UiText.Key("A sequence with this name already exists.");
         }
 
         var bad = Points.FindIndex(p => p.DurationMs is < MinDurationMs or > MaxDurationMs);
@@ -124,7 +124,7 @@ public sealed class SequenceDraft
             return $"Step {bad + 1}: the duration must be {MinDurationMs}-{MaxDurationMs} ms.";
         }
 
-        return Points.Any(p => p.Percent is < -100 or > 100) ? "Values must be between -100 and 100 %." : null;
+        return Points.Any(p => p.Percent is < -100 or > 100) ? UiText.Key("Values must be between -100 and 100 %.") : null;
     }
 
     /// <summary>

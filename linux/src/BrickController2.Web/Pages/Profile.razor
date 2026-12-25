@@ -10,15 +10,15 @@
 
 @if (_profile is null || _creation is null)
 {
-    <PageHeader Title="Profile not found" BackHref="creations" />
+    <PageHeader Title="@L["Profile not found"]" BackHref="creations" />
     return;
 }
 
 <PageHeader Title="@_profile.Name" Subtitle="@_creation.Name" BackHref="@($"creations/{_creation.Id}")">
     <Actions>
-        <button id="add-input-list" @onclick="PickInputAsync"><Icon Name="plus" />Add input from list</button>
-        <button id="add-input" class="primary" @onclick="ListenAsync"><Icon Name="plus" />Add input (press a key)</button>
-        <a class="btn primary" href="play?creation=@_creation.Id&profile=@_profile.Id"><Icon Name="play" />Play</a>
+        <button id="add-input-list" @onclick="PickInputAsync"><Icon Name="plus" />@L["Add input from list"]</button>
+        <button id="add-input" class="primary" @onclick="ListenAsync"><Icon Name="plus" />@L["Add input (press a key)"]</button>
+        <a class="btn primary" href="play?creation=@_creation.Id&profile=@_profile.Id"><Icon Name="play" />@C["Play"]</a>
     </Actions>
 </PageHeader>
 
@@ -27,13 +27,13 @@
 }
 @if (events.Count == 0)
 {
-    <EmptyState Icon="sliders" Title="No inputs yet" Text="Add an input (a stick, trigger or button) and connect it to a device channel." />
+    <EmptyState Icon="sliders" Title="@L["No inputs yet"]" Text="@L["Add an input (a stick, trigger or button) and connect it to a device channel."]" />
 }
 
 @if (events.Count > 0)
 {
     var actions = events.SelectMany(e => Snapshots.Take(e.ControllerActions)).ToList();
-    <div class="toolbar"><ViewMenu StorageKey="profile-inputs" @bind-Mode="_inputMode" /><strong>Inputs</strong></div>
+    <div class="toolbar"><ViewMenu StorageKey="profile-inputs" @bind-Mode="_inputMode" /><strong>@L["Inputs"]</strong></div>
     <ListView TItem="ControllerEvent" Items="Ordered(events)" Mode="_inputMode" Id="input-list" ItemClass="controller-event" ItemKey="@(e => e.Id)"
               ItemAttributes="@(e => new KeyValuePair<string, object>[] { new("data-event", e.EventType + " " + e.EventCode) })"
               Name="@(e => e.EventCode)" Href='@(e => $"events/{e.Id}/actions/new")' Columns="_inputColumns"
@@ -41,15 +41,15 @@
         <Picture Context="controllerEvent"><Icon Name="@InputIcon(controllerEvent)" /></Picture>
         <Badges Context="controllerEvent"><span class="badge">@ActionCount(controllerEvent)</span></Badges>
         <Actions Context="controllerEvent">
-            <a class="btn" title="Add action" href="events/@controllerEvent.Id/actions/new"><Icon Name="plus" />Action</a>
-            <button class="danger icon" title="Remove input" aria-label="Remove input" @onclick="() => DeleteEventAsync(controllerEvent)"><Icon Name="delete" /></button>
+            <a class="btn" title="@L["Add action"]" href="events/@controllerEvent.Id/actions/new"><Icon Name="plus" />@L["Action"]</a>
+            <button class="danger icon" title="@L["Remove input"]" aria-label="@L["Remove input"]" @onclick="() => DeleteEventAsync(controllerEvent)"><Icon Name="delete" /></button>
         </Actions>
     </ListView>
 
-    <div class="toolbar"><ViewMenu StorageKey="profile-actions" @bind-Mode="_actionMode" /><strong>Actions</strong></div>
+    <div class="toolbar"><ViewMenu StorageKey="profile-actions" @bind-Mode="_actionMode" /><strong>@L["Actions"]</strong></div>
     @if (actions.Count == 0)
     {
-        <div class="muted" id="no-actions">No actions yet. Add an action to an input.</div>
+        <div class="muted" id="no-actions">@L["No actions yet. Add an action to an input."]</div>
     }
     else
     {
@@ -71,12 +71,12 @@
                 <span class="badge info">@InputOf(action)</span>
                 @if (!Play.ValidateAction(action))
                 {
-                    <span class="badge bad" title="The device, sequence or macro of this action no longer exists">needs attention</span>
+                    <span class="badge bad" title="@L["The device, sequence or macro of this action no longer exists"]">@L["needs attention"]</span>
                 }
             </Badges>
             <Actions Context="action">
-                <a class="btn icon" title="Edit" aria-label="Edit" href="actions/@action.Id"><Icon Name="edit" /></a>
-                <button class="icon danger" title="Delete" aria-label="Delete" @onclick="() => DeleteActionAsync(action)"><Icon Name="delete" /></button>
+                <a class="btn icon" title="@L["Edit"]" aria-label="@L["Edit"]" href="actions/@action.Id"><Icon Name="edit" /></a>
+                <button class="icon danger" title="@L["Delete"]" aria-label="@L["Delete"]" @onclick="() => DeleteActionAsync(action)"><Icon Name="delete" /></button>
             </Actions>
         </ListView>
     }
@@ -91,11 +91,11 @@
     private ListViewMode _actionMode = ListViewMode.Tiles;
 
     // columns of the Details view of the inputs and of the actions
-    private static readonly IReadOnlyList<ListColumn<ControllerEvent>> _inputColumns =
+    private IReadOnlyList<ListColumn<ControllerEvent>> _inputColumns =>
     [
-        new("Controller", ControllerText, ControllerText),
-        new("Type", e => e.EventType.ToString(), e => e.EventType.ToString()),
-        new("Actions", e => e.ControllerActions.Count.ToString(), e => e.ControllerActions.Count),
+        new(L["Controller"], ControllerText, ControllerText),
+        new(L["Type"], e => e.EventType.ToString(), e => e.EventType.ToString()),
+        new(L["Actions"], e => e.ControllerActions.Count.ToString(), e => e.ControllerActions.Count),
     ];
 
     private IReadOnlyList<ListColumn<ControllerAction>> _actionColumns = [];
@@ -103,14 +103,14 @@
     /// <inheritdoc />
     protected override void OnInitialized() => _actionColumns =
     [
-        new("Channel", ChannelText, ChannelText),
-        new("Behaviour", Describe, Describe),
-        new("Input", InputOf, InputOf),
+        new(L["Channel"], ChannelText, ChannelText),
+        new(L["Behaviour"], Describe, Describe),
+        new(L["Input"], InputOf, InputOf),
     ];
 
-    private static string ControllerText(ControllerEvent e) => string.IsNullOrEmpty(e.ControllerId) ? "Any controller" : e.ControllerId;
+    private string ControllerText(ControllerEvent e) => string.IsNullOrEmpty(e.ControllerId) ? L["Any controller"] : e.ControllerId;
 
-    private static string ActionCount(ControllerEvent e) => $"{e.ControllerActions.Count} action{(e.ControllerActions.Count == 1 ? "" : "s")}";
+    private string ActionCount(ControllerEvent e) => e.ControllerActions.Count == 1 ? L["1 action"] : L["{0} actions", e.ControllerActions.Count];
 
     private static string InputIcon(ControllerEvent e) => e.EventType == InputDeviceEventType.Axis ? "axis" : "button";
 
@@ -135,35 +135,35 @@
         _profile = _creation?.ControllerProfiles.FirstOrDefault(p => p.Id == Id);
     }
 
-    private string DeviceName(string deviceId) => DeviceManager.GetDeviceById(deviceId)?.Name ?? deviceId + " (missing)";
+    private string DeviceName(string deviceId) => DeviceManager.GetDeviceById(deviceId)?.Name ?? L["{0} (missing)", deviceId];
 
-    private static string ChannelText(ControllerAction a) => a.Channel == ControllerAction.NoChannel ? "device macro" : $"channel {a.Channel}";
+    private string ChannelText(ControllerAction a) => a.Channel == ControllerAction.NoChannel ? L["device macro"] : L["channel {0}", a.Channel];
 
     /// <summary>
     /// One line that summarises the behaviour of an action.
     /// </summary>
-    private static string Describe(ControllerAction a)
+    private string Describe(ControllerAction a)
     {
         var behaviour = a.AxisType != ControllerAxisType.Normal ? a.AxisType.ToString() : a.ButtonType.ToString();
         var parts = new List<string> { behaviour, a.ChannelOutputType.ToString() };
         if (a.ChannelOutputType == ChannelOutputType.NormalMotor && a.ButtonType != ControllerButtonType.Macro)
         {
-            parts.Add($"max {a.MaxOutputPercent}%");
+            parts.Add(L["max {0}%", a.MaxOutputPercent]);
         }
 
         if (a.IsInvert)
         {
-            parts.Add("inverted");
+            parts.Add(L["inverted"]);
         }
 
         if (a.SequenceName.Length > 0 && (a.ButtonType == ControllerButtonType.Sequence || a.AxisType == ControllerAxisType.Sequence))
         {
-            parts.Add("sequence " + a.SequenceName);
+            parts.Add(L["sequence {0}", a.SequenceName]);
         }
 
         if (a.MacroId.Length > 0 && (a.ButtonType == ControllerButtonType.Macro || a.AxisType == ControllerAxisType.Macro))
         {
-            parts.Add("macro " + a.MacroId);
+            parts.Add(L["macro {0}", a.MacroId]);
         }
 
         return string.Join(", ", parts);
@@ -174,8 +174,8 @@
     /// </summary>
     private async Task ListenAsync()
     {
-        var result = await Dialogs.ShowGameControllerEventDialogAsync("Add input",
-            "Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button.", "Cancel", default);
+        var result = await Dialogs.ShowGameControllerEventDialogAsync(L["Add input"],
+            L["Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button."], C["Cancel"], default);
         if (result.IsOk)
         {
             await AddEventAsync(string.IsNullOrEmpty(result.ControllerId) ? "Controller 1" : result.ControllerId, result.EventType, result.EventCode);
@@ -188,7 +188,7 @@
     private async Task PickInputAsync()
     {
         var labels = BrowserGamepadMapper.AllCodes.Select(c => $"{c.Type} {c.Code}").ToList();
-        var result = await Dialogs.ShowSelectionDialogAsync(labels, "Choose an input", "Cancel", default);
+        var result = await Dialogs.ShowSelectionDialogAsync(labels, L["Choose an input"], C["Cancel"], default);
         if (result.IsOk)
         {
             var code = BrowserGamepadMapper.AllCodes[labels.IndexOf(result.SelectedItem)];
@@ -209,7 +209,7 @@
 
     private async Task DeleteEventAsync(ControllerEvent controllerEvent)
     {
-        if (await Dialogs.ShowQuestionDialogAsync("Remove input", $"Remove {controllerEvent.EventCode} with all its actions?", "Remove", "Cancel", default))
+        if (await Dialogs.ShowQuestionDialogAsync(L["Remove input"], L["Remove {0} with all its actions?", controllerEvent.EventCode], L["Remove"], C["Cancel"], default))
         {
             await CreationManager.DeleteControllerEventAsync(controllerEvent);
         }
@@ -217,7 +217,7 @@
 
     private async Task DeleteActionAsync(ControllerAction action)
     {
-        if (await Dialogs.ShowQuestionDialogAsync("Delete action", "Delete this action?", "Delete", "Cancel", default))
+        if (await Dialogs.ShowQuestionDialogAsync(L["Delete action"], L["Delete this action?"], L["Delete"], C["Cancel"], default))
         {
             await CreationManager.DeleteControllerActionAsync(action);
         }

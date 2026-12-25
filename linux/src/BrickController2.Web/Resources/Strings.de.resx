@@ -25,8 +25,26 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-      <data name="({0} add, {1} remove)" xml:space="preserve">
+        <data name="({0} add, {1} remove)" xml:space="preserve">
     <value>({0} hinzufügen, {1} entfernen)</value>
+  </data>
+  <data name="-- choose --" xml:space="preserve">
+    <value>-- auswählen --</value>
+  </data>
+  <data name="1 action" xml:space="preserve">
+    <value>1 Aktion</value>
+  </data>
+  <data name="1 profile" xml:space="preserve">
+    <value>1 Profil</value>
+  </data>
+  <data name="1 step" xml:space="preserve">
+    <value>1 Schritt</value>
+  </data>
+  <data name="A creation is a model with its devices and one or more controller profiles." xml:space="preserve">
+    <value>Eine Kreation ist ein Modell mit seinen Geräten und einem oder mehreren Controller-Profilen.</value>
+  </data>
+  <data name="A creation named &quot;{0}&quot; already exists." xml:space="preserve">
+    <value>Eine Kreation namens „{0}“ gibt es schon.</value>
   </data>
   <data name="A manual connection closes after 60 s without interaction or when this page is closed." xml:space="preserve">
     <value>Eine manuelle Verbindung wird nach 60 s ohne Bedienung oder beim Schließen dieser Seite getrennt.</value>
@@ -37,11 +55,62 @@
   <data name="A play session is running; stop it before testing a channel." xml:space="preserve">
     <value>Es läuft eine Spielsitzung; beende sie, bevor du einen Kanal testest.</value>
   </data>
+  <data name="A profile maps the inputs of a controller to device channels." xml:space="preserve">
+    <value>Ein Profil ordnet die Eingaben eines Controllers den Gerätekanälen zu.</value>
+  </data>
+  <data name="A profile named &quot;{0}&quot; already exists." xml:space="preserve">
+    <value>Ein Profil namens „{0}“ gibt es schon.</value>
+  </data>
+  <data name="A sequence is a list of steps (value and duration) that can be looped and interpolated." xml:space="preserve">
+    <value>Eine Sequenz ist eine Liste von Schritten (Wert und Dauer), die sich wiederholen und interpolieren lässt.</value>
+  </data>
+  <data name="A sequence named &quot;{0}&quot; already exists." xml:space="preserve">
+    <value>Eine Sequenz namens „{0}“ gibt es schon.</value>
+  </data>
+  <data name="A sequence with this name already exists." xml:space="preserve">
+    <value>Eine Sequenz mit diesem Namen gibt es schon.</value>
+  </data>
+  <data name="Action" xml:space="preserve">
+    <value>Aktion</value>
+  </data>
+  <data name="Action not found" xml:space="preserve">
+    <value>Aktion nicht gefunden</value>
+  </data>
+  <data name="Action saved." xml:space="preserve">
+    <value>Aktion gespeichert.</value>
+  </data>
   <data name="Actions" xml:space="preserve">
     <value>Aktionen</value>
   </data>
+  <data name="Active zone" xml:space="preserve">
+    <value>Aktive Zone</value>
+  </data>
+  <data name="Active zone must be 10-100 % and dead zone 0-100 %." xml:space="preserve">
+    <value>Die aktive Zone muss 10-100 % und die tote Zone 0-100 % betragen.</value>
+  </data>
+  <data name="Add action" xml:space="preserve">
+    <value>Aktion hinzufügen</value>
+  </data>
+  <data name="Add an input (a stick, trigger or button) and connect it to a device channel." xml:space="preserve">
+    <value>Füge eine Eingabe (Stick, Trigger oder Taste) hinzu und verbinde sie mit einem Gerätekanal.</value>
+  </data>
+  <data name="Add control points: each has an output value and how long it lasts." xml:space="preserve">
+    <value>Füge Kontrollpunkte hinzu: Jeder hat einen Ausgabewert und eine Dauer.</value>
+  </data>
+  <data name="Add input" xml:space="preserve">
+    <value>Eingabe hinzufügen</value>
+  </data>
+  <data name="Add input (press a key)" xml:space="preserve">
+    <value>Eingabe hinzufügen (Taste drücken)</value>
+  </data>
+  <data name="Add input from list" xml:space="preserve">
+    <value>Eingabe aus Liste hinzufügen</value>
+  </data>
   <data name="Add manually" xml:space="preserve">
     <value>Manuell hinzufügen</value>
+  </data>
+  <data name="Add step" xml:space="preserve">
+    <value>Schritt hinzufügen</value>
   </data>
   <data name="Added {0}, removed {1} device(s)" xml:space="preserve">
     <value>{0} Gerät(e) hinzugefügt, {1} entfernt</value>
@@ -51,6 +120,9 @@
   </data>
   <data name="All" xml:space="preserve">
     <value>Alle</value>
+  </data>
+  <data name="Any controller" xml:space="preserve">
+    <value>Beliebiger Controller</value>
   </data>
   <data name="Appearance" xml:space="preserve">
     <value>Darstellung</value>
@@ -67,14 +139,44 @@
   <data name="Battery" xml:space="preserve">
     <value>Batterie</value>
   </data>
+  <data name="Behaviour" xml:space="preserve">
+    <value>Verhalten</value>
+  </data>
   <data name="Bluetooth is off or no adapter was found." xml:space="preserve">
     <value>Bluetooth ist aus oder es wurde kein Adapter gefunden.</value>
   </data>
   <data name="Change the search text or the filter." xml:space="preserve">
     <value>Ändere den Suchtext oder den Filter.</value>
   </data>
+  <data name="Channel" xml:space="preserve">
+    <value>Kanal</value>
+  </data>
   <data name="Channel not available" xml:space="preserve">
     <value>Kanal nicht verfügbar</value>
+  </data>
+  <data name="Characteristic" xml:space="preserve">
+    <value>Kennlinie</value>
+  </data>
+  <data name="Choose a creation first." xml:space="preserve">
+    <value>Wähle zuerst eine Kreation aus.</value>
+  </data>
+  <data name="Choose a device first." xml:space="preserve">
+    <value>Wähle zuerst ein Gerät aus.</value>
+  </data>
+  <data name="Choose a macro and its option." xml:space="preserve">
+    <value>Wähle ein Makro und seine Option aus.</value>
+  </data>
+  <data name="Choose a macro." xml:space="preserve">
+    <value>Wähle ein Makro aus.</value>
+  </data>
+  <data name="Choose an existing sequence." xml:space="preserve">
+    <value>Wähle eine vorhandene Sequenz aus.</value>
+  </data>
+  <data name="Choose an export file (.json) or drop it here" xml:space="preserve">
+    <value>Wähle eine Exportdatei (.json) oder lege sie hier ab</value>
+  </data>
+  <data name="Choose an input" xml:space="preserve">
+    <value>Eingabe auswählen</value>
   </data>
   <data name="Collapse all" xml:space="preserve">
     <value>Alle einklappen</value>
@@ -91,17 +193,62 @@
   <data name="Content" xml:space="preserve">
     <value>Inhalt</value>
   </data>
+  <data name="Controller" xml:space="preserve">
+    <value>Controller</value>
+  </data>
+  <data name="Controller profiles of this creation" xml:space="preserve">
+    <value>Controller-Profile dieser Kreation</value>
+  </data>
+  <data name="Copied." xml:space="preserve">
+    <value>Kopiert.</value>
+  </data>
   <data name="Could not connect ({0})." xml:space="preserve">
     <value>Verbindung nicht möglich ({0}).</value>
   </data>
   <data name="Could not connect ({0}). Is the device switched on and in range?" xml:space="preserve">
     <value>Verbindung nicht möglich ({0}). Ist das Gerät eingeschaltet und in Reichweite?</value>
   </data>
+  <data name="Create one" xml:space="preserve">
+    <value>Lege eine an</value>
+  </data>
+  <data name="Create one, then add a controller profile that connects inputs to device channels." xml:space="preserve">
+    <value>Lege eine an und füge dann ein Controller-Profil hinzu, das Eingaben mit Gerätekanälen verbindet.</value>
+  </data>
+  <data name="Creation not found" xml:space="preserve">
+    <value>Kreation nicht gefunden</value>
+  </data>
   <data name="Creations that use them: {0}" xml:space="preserve">
     <value>Kreationen, die sie verwenden: {0}</value>
   </data>
+  <data name="Dead zone" xml:space="preserve">
+    <value>Tote Zone</value>
+  </data>
   <data name="Delete" xml:space="preserve">
     <value>Löschen</value>
+  </data>
+  <data name="Delete &quot;{0}&quot; with all its profiles?" xml:space="preserve">
+    <value>„{0}“ mit allen Profilen löschen?</value>
+  </data>
+  <data name="Delete &quot;{0}&quot;? Actions that use it stop working." xml:space="preserve">
+    <value>„{0}“ löschen? Aktionen, die sie verwenden, funktionieren dann nicht mehr.</value>
+  </data>
+  <data name="Delete action" xml:space="preserve">
+    <value>Aktion löschen</value>
+  </data>
+  <data name="Delete creation" xml:space="preserve">
+    <value>Kreation löschen</value>
+  </data>
+  <data name="Delete profile" xml:space="preserve">
+    <value>Profil löschen</value>
+  </data>
+  <data name="Delete sequence" xml:space="preserve">
+    <value>Sequenz löschen</value>
+  </data>
+  <data name="Delete the profile &quot;{0}&quot;?" xml:space="preserve">
+    <value>Das Profil „{0}“ löschen?</value>
+  </data>
+  <data name="Delete this action?" xml:space="preserve">
+    <value>Diese Aktion löschen?</value>
   </data>
   <data name="Deleted {0}" xml:space="preserve">
     <value>{0} gelöscht</value>
@@ -121,8 +268,29 @@
   <data name="Discovering" xml:space="preserve">
     <value>Erkunde</value>
   </data>
+  <data name="Down" xml:space="preserve">
+    <value>Nach unten</value>
+  </data>
+  <data name="Duration" xml:space="preserve">
+    <value>Dauer</value>
+  </data>
+  <data name="Edit" xml:space="preserve">
+    <value>Bearbeiten</value>
+  </data>
+  <data name="Edit action" xml:space="preserve">
+    <value>Aktion bearbeiten</value>
+  </data>
+  <data name="Edit sequence" xml:space="preserve">
+    <value>Sequenz bearbeiten</value>
+  </data>
   <data name="Expand all" xml:space="preserve">
     <value>Alle ausklappen</value>
+  </data>
+  <data name="Export" xml:space="preserve">
+    <value>Exportieren</value>
+  </data>
+  <data name="Export the creation" xml:space="preserve">
+    <value>Kreation exportieren</value>
   </data>
   <data name="Extra large icons" xml:space="preserve">
     <value>Extra große Symbole</value>
@@ -139,8 +307,38 @@
   <data name="Host" xml:space="preserve">
     <value>Host</value>
   </data>
+  <data name="If the name is already used, a number is appended." xml:space="preserve">
+    <value>Ist der Name schon vergeben, wird eine Zahl angehängt.</value>
+  </data>
+  <data name="Import" xml:space="preserve">
+    <value>Importieren</value>
+  </data>
+  <data name="Import profile" xml:space="preserve">
+    <value>Profil importieren</value>
+  </data>
+  <data name="Imported the creation &quot;{0}&quot;." xml:space="preserve">
+    <value>Die Kreation „{0}“ wurde importiert.</value>
+  </data>
+  <data name="Imported the profile &quot;{0}&quot; into &quot;{1}&quot;." xml:space="preserve">
+    <value>Das Profil „{0}“ wurde in „{1}“ importiert.</value>
+  </data>
+  <data name="Imported the sequence &quot;{0}&quot;." xml:space="preserve">
+    <value>Die Sequenz „{0}“ wurde importiert.</value>
+  </data>
+  <data name="Imported." xml:space="preserve">
+    <value>Importiert.</value>
+  </data>
+  <data name="Input" xml:space="preserve">
+    <value>Eingabe</value>
+  </data>
+  <data name="Inputs" xml:space="preserve">
+    <value>Eingaben</value>
+  </data>
   <data name="Integrations" xml:space="preserve">
     <value>Integrationen</value>
+  </data>
+  <data name="Into creation" xml:space="preserve">
+    <value>In Kreation</value>
   </data>
   <data name="Language" xml:space="preserve">
     <value>Sprache</value>
@@ -151,11 +349,26 @@
   <data name="List" xml:space="preserve">
     <value>Liste</value>
   </data>
+  <data name="Load a creation, a controller profile or a sequence that was exported from BrickController2." xml:space="preserve">
+    <value>Lade eine Kreation, ein Controller-Profil oder eine Sequenz, die aus BrickController2 exportiert wurde.</value>
+  </data>
   <data name="Log out" xml:space="preserve">
     <value>Abmelden</value>
   </data>
+  <data name="Macro option" xml:space="preserve">
+    <value>Makro-Option</value>
+  </data>
   <data name="Main navigation" xml:space="preserve">
     <value>Hauptnavigation</value>
+  </data>
+  <data name="Maximum output" xml:space="preserve">
+    <value>Maximale Ausgabe</value>
+  </data>
+  <data name="Maximum output must be between 0 and 100 %." xml:space="preserve">
+    <value>Die maximale Ausgabe muss zwischen 0 und 100 % liegen.</value>
+  </data>
+  <data name="Maximum servo angle" xml:space="preserve">
+    <value>Maximaler Servo-Winkel</value>
   </data>
   <data name="Medium icons" xml:space="preserve">
     <value>Mittelgroße Symbole</value>
@@ -163,20 +376,74 @@
   <data name="More" xml:space="preserve">
     <value>Mehr</value>
   </data>
+  <data name="Move down" xml:space="preserve">
+    <value>Nach unten schieben</value>
+  </data>
+  <data name="Move up" xml:space="preserve">
+    <value>Nach oben schieben</value>
+  </data>
   <data name="Name" xml:space="preserve">
     <value>Name</value>
+  </data>
+  <data name="Name of the copy" xml:space="preserve">
+    <value>Name der Kopie</value>
+  </data>
+  <data name="Name of the new creation" xml:space="preserve">
+    <value>Name der neuen Kreation</value>
+  </data>
+  <data name="Name of the new profile" xml:space="preserve">
+    <value>Name des neuen Profils</value>
+  </data>
+  <data name="Name of the new sequence" xml:space="preserve">
+    <value>Name der neuen Sequenz</value>
+  </data>
+  <data name="New action" xml:space="preserve">
+    <value>Neue Aktion</value>
+  </data>
+  <data name="New creation" xml:space="preserve">
+    <value>Neue Kreation</value>
+  </data>
+  <data name="New name" xml:space="preserve">
+    <value>Neuer Name</value>
+  </data>
+  <data name="New profile" xml:space="preserve">
+    <value>Neues Profil</value>
+  </data>
+  <data name="New sequence" xml:space="preserve">
+    <value>Neue Sequenz</value>
+  </data>
+  <data name="No actions yet. Add an action to an input." xml:space="preserve">
+    <value>Noch keine Aktionen. Füge einer Eingabe eine Aktion hinzu.</value>
+  </data>
+  <data name="No creations yet" xml:space="preserve">
+    <value>Noch keine Kreationen</value>
   </data>
   <data name="No device matches" xml:space="preserve">
     <value>Kein Gerät passt</value>
   </data>
+  <data name="No devices used" xml:space="preserve">
+    <value>Keine Geräte verwendet</value>
+  </data>
+  <data name="No devices used yet" xml:space="preserve">
+    <value>Noch keine Geräte verwendet</value>
+  </data>
   <data name="No devices yet" xml:space="preserve">
     <value>Noch keine Geräte</value>
+  </data>
+  <data name="No inputs yet" xml:space="preserve">
+    <value>Noch keine Eingaben</value>
   </data>
   <data name="No manual devices available" xml:space="preserve">
     <value>Keine manuellen Geräte verfügbar</value>
   </data>
+  <data name="No profiles yet" xml:space="preserve">
+    <value>Noch keine Profile</value>
+  </data>
   <data name="No real Bluetooth is used" xml:space="preserve">
     <value>Es wird kein echtes Bluetooth verwendet</value>
+  </data>
+  <data name="No sequences yet" xml:space="preserve">
+    <value>Noch keine Sequenzen</value>
   </data>
   <data name="No settings" xml:space="preserve">
     <value>Keine Einstellungen</value>
@@ -193,11 +460,44 @@
   <data name="Open" xml:space="preserve">
     <value>Öffnen</value>
   </data>
+  <data name="Or paste the exported text" xml:space="preserve">
+    <value>Oder füge den exportierten Text ein</value>
+  </data>
+  <data name="Output" xml:space="preserve">
+    <value>Ausgabe</value>
+  </data>
+  <data name="Output type" xml:space="preserve">
+    <value>Ausgabetyp</value>
+  </data>
   <data name="Output {0} sent to channel {1}" xml:space="preserve">
     <value>Ausgabe {0} an Kanal {1} gesendet</value>
   </data>
   <data name="Outputs" xml:space="preserve">
     <value>Ausgänge</value>
+  </data>
+  <data name="Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button." xml:space="preserve">
+    <value>Drücke jetzt eine Taste oder bewege einen Stick an deinem Controller. Der Browser braucht den Fokus; ein Gamepad muss durch einen Tastendruck geweckt werden.</value>
+  </data>
+  <data name="Preview" xml:space="preserve">
+    <value>Vorschau</value>
+  </data>
+  <data name="Profile not found" xml:space="preserve">
+    <value>Profil nicht gefunden</value>
+  </data>
+  <data name="Profiles" xml:space="preserve">
+    <value>Profile</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Entfernen</value>
+  </data>
+  <data name="Remove input" xml:space="preserve">
+    <value>Eingabe entfernen</value>
+  </data>
+  <data name="Remove step" xml:space="preserve">
+    <value>Schritt entfernen</value>
+  </data>
+  <data name="Remove {0} with all its actions?" xml:space="preserve">
+    <value>{0} mit allen Aktionen entfernen?</value>
   </data>
   <data name="Response curve" xml:space="preserve">
     <value>Kennlinie</value>
@@ -211,6 +511,9 @@
   <data name="Scanning for devices ..." xml:space="preserve">
     <value>Suche nach Geräten ...</value>
   </data>
+  <data name="Scope" xml:space="preserve">
+    <value>Bereich</value>
+  </data>
   <data name="Search by name, type or address" xml:space="preserve">
     <value>Nach Name, Typ oder Adresse suchen</value>
   </data>
@@ -219,6 +522,15 @@
   </data>
   <data name="Search vendor, type or name" xml:space="preserve">
     <value>Nach Hersteller, Typ oder Name suchen</value>
+  </data>
+  <data name="Sequence not found" xml:space="preserve">
+    <value>Sequenz nicht gefunden</value>
+  </data>
+  <data name="Sequence preview" xml:space="preserve">
+    <value>Sequenzvorschau</value>
+  </data>
+  <data name="Sequence saved." xml:space="preserve">
+    <value>Sequenz gespeichert.</value>
   </data>
   <data name="Servo" xml:space="preserve">
     <value>Servo</value>
@@ -244,6 +556,12 @@
   <data name="Stepper" xml:space="preserve">
     <value>Schrittmotor</value>
   </data>
+  <data name="Steps" xml:space="preserve">
+    <value>Schritte</value>
+  </data>
+  <data name="Stick position (horizontal) against the output (vertical) with the dead zone, active zone, characteristic, invert and maximum output you chose." xml:space="preserve">
+    <value>Stickposition (waagerecht) gegen die Ausgabe (senkrecht) mit der gewählten toten Zone, aktiven Zone, Kennlinie, Invertierung und maximalen Ausgabe.</value>
+  </data>
   <data name="Stop all outputs" xml:space="preserve">
     <value>Alle Ausgänge stoppen</value>
   </data>
@@ -259,14 +577,38 @@
   <data name="System (browser language)" xml:space="preserve">
     <value>System (Browsersprache)</value>
   </data>
+  <data name="Target" xml:space="preserve">
+    <value>Ziel</value>
+  </data>
+  <data name="The channel does not exist on this device." xml:space="preserve">
+    <value>Der Kanal existiert an diesem Gerät nicht.</value>
+  </data>
+  <data name="The dead zone must be smaller than the active zone." xml:space="preserve">
+    <value>Die tote Zone muss kleiner sein als die aktive Zone.</value>
+  </data>
   <data name="The device is connecting automatically when you test." xml:space="preserve">
     <value>Das Gerät verbindet sich automatisch, sobald du testest.</value>
+  </data>
+  <data name="The device, sequence or macro of this action no longer exists" xml:space="preserve">
+    <value>Das Gerät, die Sequenz oder das Makro dieser Aktion gibt es nicht mehr</value>
+  </data>
+  <data name="The file could not be read: {0}" xml:space="preserve">
+    <value>Die Datei konnte nicht gelesen werden: {0}</value>
+  </data>
+  <data name="The file is not a valid BrickController2 export: {0}" xml:space="preserve">
+    <value>Die Datei ist kein gültiger BrickController2-Export: {0}</value>
+  </data>
+  <data name="The file is too large to import." xml:space="preserve">
+    <value>Die Datei ist zu groß zum Importieren.</value>
   </data>
   <data name="The language was changed." xml:space="preserve">
     <value>Die Sprache wurde geändert.</value>
   </data>
   <data name="The last scan added {0} device(s)." xml:space="preserve">
     <value>Die letzte Suche hat {0} Gerät(e) hinzugefügt.</value>
+  </data>
+  <data name="The name must not be empty." xml:space="preserve">
+    <value>Der Name darf nicht leer sein.</value>
   </data>
   <data name="The scan failed (see the status page log)." xml:space="preserve">
     <value>Die Suche ist fehlgeschlagen (siehe Protokoll auf der Statusseite).</value>
@@ -276,6 +618,9 @@
   </data>
   <data name="The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded." xml:space="preserve">
     <value>Die Auswahl „System (Browsersprache)“ verwendet die Sprache deines Browsers (Englisch, wenn das nicht Deutsch ist). Eine feste Auswahl gilt für die gesamte Weboberfläche und alle Browser und wirkt beim nächsten Laden einer Seite.</value>
+  </data>
+  <data name="There are no sequences yet." xml:space="preserve">
+    <value>Es gibt noch keine Sequenzen.</value>
   </data>
   <data name="There is nothing at this address." xml:space="preserve">
     <value>Unter dieser Adresse gibt es nichts.</value>
@@ -304,11 +649,20 @@
   <data name="Tiles" xml:space="preserve">
     <value>Kacheln</value>
   </data>
+  <data name="Timed value series that a button or axis can play." xml:space="preserve">
+    <value>Zeitgesteuerte Wertereihen, die eine Taste oder Achse abspielen kann.</value>
+  </data>
   <data name="Type" xml:space="preserve">
     <value>Typ</value>
   </data>
+  <data name="Up" xml:space="preserve">
+    <value>Nach oben</value>
+  </data>
   <data name="Used by: {0}" xml:space="preserve">
     <value>Verwendet von: {0}</value>
+  </data>
+  <data name="Values must be between -100 and 100 %." xml:space="preserve">
+    <value>Die Werte müssen zwischen -100 und 100 % liegen.</value>
   </data>
   <data name="View" xml:space="preserve">
     <value>Ansicht</value>
@@ -334,8 +688,14 @@
   <data name="changed" xml:space="preserve">
     <value>geändert</value>
   </data>
+  <data name="channel {0}" xml:space="preserve">
+    <value>Kanal {0}</value>
+  </data>
   <data name="colour" xml:space="preserve">
     <value>Farbe</value>
+  </data>
+  <data name="copy" xml:space="preserve">
+    <value>Kopie</value>
   </data>
   <data name="dark" xml:space="preserve">
     <value>dunkel</value>
@@ -345,6 +705,9 @@
   </data>
   <data name="deutsch" xml:space="preserve">
     <value>deutsch</value>
+  </data>
+  <data name="device macro" xml:space="preserve">
+    <value>Geräte-Makro</value>
   </data>
   <data name="english" xml:space="preserve">
     <value>englisch</value>
@@ -361,6 +724,12 @@
   <data name="hardware {0}" xml:space="preserve">
     <value>Hardware {0}</value>
   </data>
+  <data name="interpolate" xml:space="preserve">
+    <value>interpolieren</value>
+  </data>
+  <data name="inverted" xml:space="preserve">
+    <value>invertiert</value>
+  </data>
   <data name="language" xml:space="preserve">
     <value>Sprache</value>
   </data>
@@ -373,6 +742,24 @@
   <data name="login" xml:space="preserve">
     <value>Anmeldung</value>
   </data>
+  <data name="loop" xml:space="preserve">
+    <value>Wiederholung</value>
+  </data>
+  <data name="macro {0}" xml:space="preserve">
+    <value>Makro {0}</value>
+  </data>
+  <data name="max {0}%" xml:space="preserve">
+    <value>max. {0} %</value>
+  </data>
+  <data name="needs attention" xml:space="preserve">
+    <value>braucht Aufmerksamkeit</value>
+  </data>
+  <data name="none" xml:space="preserve">
+    <value>keine</value>
+  </data>
+  <data name="not recognised" xml:space="preserve">
+    <value>nicht erkannt</value>
+  </data>
   <data name="password" xml:space="preserve">
     <value>Passwort</value>
   </data>
@@ -384,6 +771,9 @@
   </data>
   <data name="security" xml:space="preserve">
     <value>Sicherheit</value>
+  </data>
+  <data name="sequence {0}" xml:space="preserve">
+    <value>Sequenz {0}</value>
   </data>
   <data name="settings.json" xml:space="preserve">
     <value>settings.json</value>
@@ -400,10 +790,25 @@
   <data name="theme" xml:space="preserve">
     <value>Design</value>
   </data>
+  <data name="{0} (missing)" xml:space="preserve">
+    <value>{0} (fehlt)</value>
+  </data>
+  <data name="{0} actions" xml:space="preserve">
+    <value>{0} Aktionen</value>
+  </data>
   <data name="{0} device(s), {1} connected" xml:space="preserve">
     <value>{0} Gerät(e), {1} verbunden</value>
   </data>
   <data name="{0} output(s)" xml:space="preserve">
     <value>{0} Ausgang/Ausgänge</value>
+  </data>
+  <data name="{0} profiles" xml:space="preserve">
+    <value>{0} Profile</value>
+  </data>
+  <data name="{0} steps" xml:space="preserve">
+    <value>{0} Schritte</value>
+  </data>
+  <data name="{0} steps, {1} s" xml:space="preserve">
+    <value>{0} Schritte, {1} s</value>
   </data>
 </root>
