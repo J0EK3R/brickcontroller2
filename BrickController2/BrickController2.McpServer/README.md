@@ -138,7 +138,7 @@ This is **not an emergency stop** in the safety sense: a lost BLE write, a broke
 11. Calibration (MKH4 + XL motor with coloured pins): `connect_device` with `channels:[{channel:N,type:"servo",servoBaseAngle:0}]`, move the pins off-centre (`set_output`, then `set_output 0`), `calibrate_output {deviceId, channel:N}` gives `success:true`.
     `disconnect_device`, `connect_device` again with the same servo config: the pins stay exactly where they were at the calibration (new centre). With an active lease: `device_busy`; motor channel: `unsupported`; control switch off: `control_disabled`.
 
-## Creations and sequences (`Creations/`, serverVersion 1.8.0)
+## Creations and sequences (`Creations/`, serverVersion 1.9.0)
 16 tools manage the stored creations and sequences and test-play a sequence. Registered by `McpControlModule`; code in `Creations/` (tools in `Creations/Tools/`) and `Control/Sequences/`.
 Read tools (`list_creations`, `export_creations`, `validate_creation`, `list_sequences`, `get_sequence`, `export_sequences`) are read-only and work without *allow control*; every other tool needs it, is audited
 (`mcp-control` trace: tool, target, outcome) and shares one rate limit of 10 changes per second. Starting and stopping a creation is not a tool of its own: `navigate` with `open player` / `back` / `home` does it.
