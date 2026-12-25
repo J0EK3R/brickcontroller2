@@ -201,7 +201,8 @@ public static class HostRunner
             options.AdvertisingShaper ? $"on, {options.AdvertisingSets} hardware set(s), dwell {options.AdvertisingDwellMs} ms" : "off");
         logBuffer = new LogBuffer();
         // the login is off unless settings.json or --require-token ask for it; --no-auth wins over both
-        var auth = new WebAuth(tokens.GetOrCreate(), !cli.NoAuth && (cli.RequireToken || settings.Web.RequireToken));
+        var auth = new WebAuth(tokens.GetOrCreate(), !cli.NoAuth && (cli.RequireToken || settings.Web.RequireToken),
+            blockEmbedding: settings.Web.BlockEmbedding);
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, ApplicationName = HostAssemblyName });
         // when started from the build output (not published) the static files of the Razor class library live in the
@@ -224,6 +225,10 @@ public static class HostRunner
         builder.Services.AddRazorComponents().AddInteractiveServerComponents()
             // imports and pasted exports are bigger than the 32 KB default of a circuit message
             .AddHubOptions(options => options.MaximumReceiveMessageSize = 4 * 1024 * 1024);
+        // embedding is allowed unless the option is on: drop the X-Frame-Options header of the antiforgery service here;
+        // the CSP frame-ancestors default of the interactive render mode is dropped at MapRazorComponents below.
+        // WebEndpoints sets both headers itself while the option is on.
+        builder.Services.AddAntiforgery(o => o.SuppressXFrameOptionsHeader = true);
         builder.Services.AddScoped<CircuitPresenceHandler>();
         builder.Services.AddScoped<ToastService>();
         builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
@@ -238,6 +243,10 @@ public static class HostRunner
             // remember the choice for the next start
             settings.Web.RequireToken = required;
             settings.Save(settingsPath);
+        }, block =>
+        {
+            settings.Web.BlockEmbedding = block;
+            settings.Save(settingsPath);
         });
 
         app.Use(endpoints.GuardAsync);
@@ -249,7 +258,7 @@ public static class HostRunner
             DeviceImages.Open(name) is { } stream
                 ? Results.File(stream, "image/png", enableRangeProcessing: false)
                 : Results.NotFound());
-        app.MapRazorComponents<BrickController2.Web.App>().AddInteractiveServerRenderMode();
+        app.MapRazorComponents<BrickController2.Web.App>().AddInteractiveServerRenderMode(o => o.ContentSecurityFrameAncestorsPolicy = null);
         return app;
     }
 }

@@ -17,6 +17,7 @@ public sealed class WebEndpoints
     private readonly TokenStore _tokens;
     private readonly string _version;
     private readonly Action<bool> _persistRequired;
+    private readonly Action<bool> _persistBlockEmbedding;
 
     /// <summary>
     /// Creates the endpoint set.
@@ -25,8 +26,10 @@ public sealed class WebEndpoints
     /// <param name="tokens">Token file store.</param>
     /// <param name="version">Version text for /healthz.</param>
     /// <param name="persistRequired">Stores the "login required" choice in settings.json.</param>
-    public WebEndpoints(WebAuth auth, TokenStore tokens, string version, Action<bool> persistRequired)
+    /// <param name="persistBlockEmbedding">Stores the "block embedding" choice in settings.json.</param>
+    public WebEndpoints(WebAuth auth, TokenStore tokens, string version, Action<bool> persistRequired, Action<bool> persistBlockEmbedding)
     {
+        _persistBlockEmbedding = persistBlockEmbedding;
         _persistRequired = persistRequired;
         _auth = auth;
         _tokens = tokens;
@@ -39,6 +42,9 @@ public sealed class WebEndpoints
     public async Task GuardAsync(HttpContext ctx, RequestDelegate next)
     {
         var path = ctx.Request.Path.Value ?? "/";
+        // the framework defaults are switched off, so these headers are the only source; they are added when the
+        // response starts and thereby cover pages, static files, the login page and error answers alike
+        ctx.Response.OnStarting(ApplyEmbeddingHeaders, ctx);
         switch (path)
         {
             case "/healthz":
@@ -68,6 +74,12 @@ public sealed class WebEndpoints
         if (path == "/settings/access")
         {
             await SwitchAccessAsync(ctx);
+            return;
+        }
+
+        if (path == "/settings/embedding")
+        {
+            await SwitchEmbeddingAsync(ctx);
             return;
         }
 
@@ -226,6 +238,47 @@ public sealed class WebEndpoints
         _auth.SetRequired(required);
         _persistRequired(required);
         ctx.Response.Redirect(required ? "/settings/web-access?access=on" : "/settings/web-access?access=off");
+    }
+
+    /// <summary>
+    /// POST /settings/embedding (form field block=true|false): switches the anti-embedding headers on or off. Persists
+    /// first, then changes the run-time state.
+    /// </summary>
+    private async Task SwitchEmbeddingAsync(HttpContext ctx)
+    {
+        if (!HttpMethods.IsPost(ctx.Request.Method))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        // a form post of our own page always carries its Origin
+        if (!ctx.Request.Headers.ContainsKey("Origin") || !OriginOk(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var form = await ctx.Request.ReadFormAsync();
+        var block = string.Equals(form["block"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        _persistBlockEmbedding(block);
+        _auth.SetBlockEmbedding(block);
+        ctx.Response.Redirect(block ? "/settings/web-access?embedding=on" : "/settings/web-access?embedding=off");
+    }
+
+    /// <summary>
+    /// Adds <c>X-Frame-Options</c> and the CSP <c>frame-ancestors</c> directive while the option is on.
+    /// </summary>
+    private Task ApplyEmbeddingHeaders(object state)
+    {
+        if (_auth.BlockEmbedding)
+        {
+            var headers = ((HttpContext)state).Response.Headers;
+            headers["X-Frame-Options"] = "SAMEORIGIN";
+            headers["Content-Security-Policy"] = "frame-ancestors 'self'";
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>

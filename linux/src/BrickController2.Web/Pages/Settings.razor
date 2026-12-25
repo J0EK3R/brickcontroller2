@@ -119,6 +119,35 @@
             </form>
         }
     </div>
+    @if (Nav.Uri.Contains("embedding=on", StringComparison.Ordinal))
+    {
+        <div class="msg info" id="embedding-switched">Embedding in other sites is now blocked.</div>
+    }
+    @if (Nav.Uri.Contains("embedding=off", StringComparison.Ordinal))
+    {
+        <div class="msg info" id="embedding-switched">Embedding in other sites is now allowed.</div>
+    }
+    <div class="card">
+        <p>Embedding in other sites: <strong id="embedding-state">@(Access.BlockEmbedding ? "blocked" : "allowed")</strong></p>
+        @if (Access.BlockEmbedding)
+        {
+            <p>The UI refuses to be shown in a frame of another site (clickjacking protection).</p>
+            <form method="post" action="/settings/embedding" class="row">
+                <input type="hidden" name="block" value="false">
+                <button type="submit" id="embedding-toggle">Allow embedding</button>
+            </form>
+        }
+        else
+        {
+            <p>Any page can show this UI in an iframe, and a malicious page could trick you into clicking in it (clickjacking). Block
+                embedding unless you need it. With the access token on, the login does not work in a frame on another site, and a page
+                served over HTTPS cannot embed this plain HTTP UI.</p>
+            <form method="post" action="/settings/embedding" class="row">
+                <input type="hidden" name="block" value="true">
+                <button type="submit" id="embedding-toggle">Block embedding</button>
+            </form>
+        }
+    </div>
     </div>;
 
 
