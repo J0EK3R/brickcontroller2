@@ -38,16 +38,30 @@ public sealed record StickFirmwareStats(
 /// </summary>
 public static class StickFirmwareCodec
 {
-    /// <summary>GET_STATS request type.</summary>
+    /// <summary>
+    /// GET_STATS request type.
+    /// </summary>
     public const byte TypeGetStats = 0x20;
 
-    /// <summary>GET_TUNING request type.</summary>
+    /// <summary>
+
+    /// GET_TUNING request type.
+
+    /// </summary>
     public const byte TypeGetTuning = 0x21;
 
-    /// <summary>SET_TUNING request type.</summary>
+    /// <summary>
+
+    /// SET_TUNING request type.
+
+    /// </summary>
     public const byte TypeSetTuning = 0x22;
 
-    /// <summary>STATS_RSP response type.</summary>
+    /// <summary>
+
+    /// STATS_RSP response type.
+
+    /// </summary>
     public const byte TypeStatsRsp = 0xA2;
 
     /// <summary>
