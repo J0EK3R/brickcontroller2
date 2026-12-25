@@ -37,7 +37,7 @@ public class ControlGateTests
     {
         // The connect is started by MCP: only those connections are gated and raw-capable.
         GatedBluetoothLEDevice device;
-        using (ConnectionOrigin.BeginMcp(address))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of(address), address))
         {
             device = (GatedBluetoothLEDevice)(await _service.GetKnownDeviceAsync(address))!;
         }
@@ -79,7 +79,7 @@ public class ControlGateTests
     {
         _inner.For("SP").SinglePassServices = true;
         GatedBluetoothLEDevice device;
-        using (ConnectionOrigin.BeginMcp("SP"))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of("SP"), "SP"))
         {
             device = (GatedBluetoothLEDevice)(await _service.GetKnownDeviceAsync("SP"))!;
         }
@@ -291,7 +291,7 @@ public class ControlGateTests
         // make the gate wait time out (fail open) or a half written message stale, which is not what is tested here.
         var service = new GatedBluetoothLEService(_inner, _registry, new FixedProfileLookup(new TwProfile(TimeSpan.FromHours(1))), TimeProvider.System);
         GatedBluetoothLEDevice device;
-        using (ConnectionOrigin.BeginMcp("IL"))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of("IL"), "IL"))
         {
             device = (GatedBluetoothLEDevice)(await service.GetKnownDeviceAsync("IL"))!;
         }
@@ -338,7 +338,7 @@ public class ControlGateTests
     {
         var service = new GatedBluetoothLEService(_inner, _registry, new FixedProfileLookup(null), _clock);
         GatedBluetoothLEDevice device;
-        using (ConnectionOrigin.BeginMcp("CC"))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of("CC"), "CC"))
         {
             device = (GatedBluetoothLEDevice)(await service.GetKnownDeviceAsync("CC"))!;
         }
@@ -352,15 +352,15 @@ public class ControlGateTests
     [Fact]
     public async Task Service_OwnerIsMcpInsideTheScopeAndAppOtherwise()
     {
-        using (ConnectionOrigin.BeginMcp("AA"))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of("AA"), "AA"))
         {
             await _service.GetKnownDeviceAsync("AA");
         }
 
         await _service.GetKnownDeviceAsync("BB");
 
-        _registry.Get("AA")!.Owner.Should().Be(ConnectionOwner.Mcp);
-        _registry.Get("BB")!.Owner.Should().Be(ConnectionOwner.App);
+        _registry.Get(TestIds.Of("AA"))!.Owner.Should().Be(ConnectionOwner.Mcp);
+        _registry.Get(TestIds.Of("BB"))!.Owner.Should().Be(ConnectionOwner.App);
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public class ControlGateTests
         var release = new TaskCompletionSource();
         var mcp = Task.Run(async () =>
         {
-            using var scope = ConnectionOrigin.BeginMcp("AA");
+            using var scope = ConnectionOrigin.BeginMcp(TestIds.Of("AA"), "AA");
             await release.Task;
             await Task.Yield();
             await _service.GetKnownDeviceAsync("AA");
@@ -383,9 +383,55 @@ public class ControlGateTests
         release.SetResult();
         await Task.WhenAll(mcp, app);
 
-        _registry.Get("AA")!.Owner.Should().Be(ConnectionOwner.Mcp);
-        _registry.Get("AA2")!.Owner.Should().Be(ConnectionOwner.App);
-        ConnectionOrigin.IsMcp("AA").Should().BeFalse("the scope ended with the flow");
+        _registry.Get(TestIds.Of("AA"))!.Owner.Should().Be(ConnectionOwner.Mcp);
+        _registry.Get(TestIds.Of("AA2"))!.Owner.Should().Be(ConnectionOwner.App);
+        ConnectionOrigin.McpDeviceId("AA").Should().BeNull("the scope ended with the flow");
+    }
+
+    [Fact]
+    public void Origin_MarkerCarriesTheDeviceIdAndEndsWithTheScope()
+    {
+        using (ConnectionOrigin.BeginMcp("MK6#X", "X"))
+        {
+            ConnectionOrigin.McpDeviceId("X").Should().Be("MK6#X");
+            ConnectionOrigin.McpDeviceId("x").Should().Be("MK6#X", "addresses compare case-insensitively");
+            ConnectionOrigin.McpDeviceId("Y").Should().BeNull("another address is not part of this connect");
+        }
+
+        ConnectionOrigin.McpDeviceId("X").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Service_TwoDevicesOfOneAddressGetOwnEntriesWhenMcpConnectsThem()
+    {
+        var lookup = new DeviceListLookup([new ControlTestDevice("SH", _inner, deviceType: DeviceType.MK6, usesBle: false), new ControlTestDevice("SH", _inner, deviceType: DeviceType.MK4, usesBle: false)], _profile);
+        var service = new GatedBluetoothLEService(_inner, _registry, lookup, _clock);
+
+        using (ConnectionOrigin.BeginMcp("MK6#SH", "SH"))
+        {
+            await service.GetKnownDeviceAsync("SH");
+        }
+
+        using (ConnectionOrigin.BeginMcp("MK4#SH", "SH"))
+        {
+            await service.GetKnownDeviceAsync("SH");
+        }
+
+        _registry.Get("MK6#SH")!.Owner.Should().Be(ConnectionOwner.Mcp);
+        _registry.Get("MK4#SH")!.Owner.Should().Be(ConnectionOwner.Mcp);
+    }
+
+    [Fact]
+    public async Task Service_AppConnectOfAnAmbiguousAddressIsNotRegisteredButStillWrapped()
+    {
+        var lookup = new DeviceListLookup([new ControlTestDevice("SH", _inner, deviceType: DeviceType.MK6), new ControlTestDevice("SH", _inner, deviceType: DeviceType.MK4)], _profile);
+        var service = new GatedBluetoothLEService(_inner, _registry, lookup, _clock);
+
+        var device = await service.GetKnownDeviceAsync("SH");
+
+        device.Should().BeOfType<GatedBluetoothLEDevice>();
+        _registry.Get("MK6#SH").Should().BeNull();
+        _registry.Get("MK4#SH").Should().BeNull();
     }
 
     [Fact]
@@ -393,15 +439,15 @@ public class ControlGateTests
     {
         var (device, fake) = await ConnectedAsync("AA");
         await device.DisconnectAsync();
-        _registry.Get("AA").Should().BeNull();
+        _registry.Get(TestIds.Of("AA")).Should().BeNull();
 
         var lost = 0;
         var second = (GatedBluetoothLEDevice)(await _service.GetKnownDeviceAsync("BB"))!;
         await second.ConnectAndDiscoverServicesAsync(false, (_, _) => { }, _ => lost++, CancellationToken.None);
-        _registry.Get("BB").Should().NotBeNull();
+        _registry.Get(TestIds.Of("BB")).Should().NotBeNull();
         _inner.For("BB").DisconnectCallback!(_inner.For("BB"));
 
-        _registry.Get("BB").Should().BeNull();
+        _registry.Get(TestIds.Of("BB")).Should().BeNull();
         lost.Should().Be(1, "the app's own callback must still run");
         fake.Connected.Should().BeFalse();
     }
@@ -410,7 +456,7 @@ public class ControlGateTests
     public async Task Service_DoesNotRemoveAnAdoptedMcpEntryAndNeverBreaksTheConnect()
     {
         var device = new ControlTestDevice("AA", _service);
-        using (ConnectionOrigin.BeginMcp("AA"))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of("AA"), "AA"))
         {
             await device.ConnectAsync(false, _ => { }, [], true, true, CancellationToken.None);
         }
@@ -418,7 +464,7 @@ public class ControlGateTests
         _registry.Adopt(device, ChannelPlan.Empty);
         await device.DisconnectAsync();
 
-        _registry.Get("AA").Should().NotBeNull("the session removes adopted entries itself, it needs them to clean up leases");
+        _registry.Get(TestIds.Of("AA")).Should().NotBeNull("the session removes adopted entries itself, it needs them to clean up leases");
     }
 
     [Fact]
@@ -431,7 +477,7 @@ public class ControlGateTests
 
         (await service.GetKnownDeviceAsync("ZZ")).Should().BeNull();
         (await service.IsBluetoothOnAsync()).Should().BeTrue();
-        _registry.Get("ZZ").Should().BeNull();
+        _registry.Get(TestIds.Of("ZZ")).Should().BeNull();
     }
 
     [Fact]
