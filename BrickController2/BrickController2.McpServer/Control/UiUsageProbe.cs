@@ -1,4 +1,4 @@
-// Detects which devices a page or the player uses right now.
+// Detects which devices, creations and sequences a page or the player uses right now.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +26,13 @@ public interface IUiUsageProbe
     /// </summary>
     /// <param name="token">Cancellation.</param>
     Task<IReadOnlySet<string>?> GetDeviceIdsInUseAsync(CancellationToken token);
+
+    /// <summary>
+    /// The creations and sequences that pages edit or play. The default (hosts without pages, test fakes) is "none open".
+    /// Throws when the pages cannot be read; callers must then refuse to change anything.
+    /// </summary>
+    /// <param name="token">Cancellation.</param>
+    Task<UiOpenItems> GetOpenItemsAsync(CancellationToken token) => Task.FromResult(UiOpenItems.None);
 }
 
 /// <summary>
@@ -41,6 +48,51 @@ public sealed class MauiUiUsageProbe : IUiUsageProbe
     /// <inheritdoc />
     public Task<IReadOnlySet<string>?> GetDeviceIdsInUseAsync(CancellationToken token)
         => MainThread.InvokeOnMainThreadAsync<IReadOnlySet<string>?>(Collect).WaitAsync(token);
+
+    /// <inheritdoc />
+    public Task<UiOpenItems> GetOpenItemsAsync(CancellationToken token)
+        => MainThread.InvokeOnMainThreadAsync(CollectOpenItems).WaitAsync(token);
+
+    // Runs on the UI thread: same page stack walk as the device probe, mapped to creation and sequence ids.
+    private static UiOpenItems CollectOpenItems()
+    {
+        var edited = new HashSet<int>();
+        var played = new HashSet<int>();
+        var sequences = new HashSet<int>();
+        foreach (var page in EnumeratePages())
+        {
+            switch (page?.BindingContext)
+            {
+                case CreationPageViewModel creation:
+                    edited.Add(creation.Creation.Id);
+                    break;
+                case ControllerProfilePageViewModel profile:
+                    edited.Add(profile.ControllerProfile.CreationId);
+                    break;
+                case PlayerPageViewModel player:
+                    played.Add(player.Creation.Id);
+                    break;
+                case SequenceEditorPageViewModel editor:
+                    sequences.Add(editor.OriginalSequence.Id);
+                    break;
+            }
+        }
+
+        return new UiOpenItems(edited, played, sequences);
+    }
+
+    // Navigation and modal stack of every window plus the window page itself.
+    private static IEnumerable<Page?> EnumeratePages()
+    {
+        foreach (var window in Application.Current?.Windows ?? [])
+        {
+            var navigation = window.Page?.Navigation;
+            foreach (var page in (navigation?.NavigationStack ?? []).Concat(navigation?.ModalStack ?? []).Append(window.Page))
+            {
+                yield return page;
+            }
+        }
+    }
 
     // Runs on the UI thread.
     private static IReadOnlySet<string> Collect()
