@@ -80,12 +80,15 @@ namespace BrickController2.Tests.Helpers
         [Fact]
         public void Dispatch_RejectsNull_AndKeepsTheCurrentDispatcher()
         {
-            var previous = NotifyPropertyChangedSource.Dispatch;
+            WithDispatcher(_ => { }, () =>
+            {
+                var previous = NotifyPropertyChangedSource.Dispatch;
 
-            var assign = () => NotifyPropertyChangedSource.Dispatch = null!;
+                var assign = () => NotifyPropertyChangedSource.Dispatch = null!;
 
-            assign.Should().Throw<ArgumentNullException>();
-            NotifyPropertyChangedSource.Dispatch.Should().BeSameAs(previous);
+                assign.Should().Throw<ArgumentNullException>();
+                NotifyPropertyChangedSource.Dispatch.Should().BeSameAs(previous);
+            });
         }
 
         [Fact]
