@@ -146,6 +146,7 @@ public sealed class OutputLeaseManager : IDisposable
     private readonly KeyedRateLimit _setRate;
     private ITimer? _timer;
     private int _ticking;
+    private int _stopDepth;
     private bool _disposed;
 
     /// <summary>
@@ -174,6 +175,44 @@ public sealed class OutputLeaseManager : IDisposable
     public event Action<Device>? ExpiryFailed;
 
     /// <summary>
+    /// True while an emergency stop is running (see <see cref="BeginStop"/>).
+    /// </summary>
+    public bool IsStopping => Volatile.Read(ref _stopDepth) > 0;
+
+    /// <summary>
+    /// The refusal every non-zero output, raw drive and raw advertisement gets while an emergency stop runs.
+    /// </summary>
+    public static OutputRefusal StoppingRefusal { get; } = new(
+        ControlErrors.DeviceBusy, "An emergency stop is running; nothing was written, retry in a moment.");
+
+    /// <summary>
+    /// Opens the stop gate: until the returned scope is disposed every non-zero value of <see cref="Apply"/> and
+    /// <see cref="ApplyRun"/> is refused. The gate is closed BEFORE the stop looks at any device, and a writer checks it under
+    /// the device lock that also covers its lease insert. A writer therefore either saw the gate open and finished (lease in
+    /// the table) before the stop zeroes that device, or sees it closed and writes nothing. Nested and concurrent stops count.
+    /// </summary>
+    /// <returns>The scope; dispose it when the stop is complete.</returns>
+    public IDisposable BeginStop()
+    {
+        Interlocked.Increment(ref _stopDepth);
+        return new StopScope(this);
+    }
+
+    // Closes the gate once, however often it is disposed.
+    private sealed class StopScope(OutputLeaseManager owner) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner._stopDepth);
+            }
+        }
+    }
+
+    /// <summary>
     /// Takes one token of the per-device <c>set_output</c> rate limit (20 calls per second, burst 20).
     /// </summary>
     /// <param name="deviceId">Device id.</param>
@@ -195,7 +234,7 @@ public sealed class OutputLeaseManager : IDisposable
         LeaseInfo? info = null;
         lock (DeviceLock(device.Id))
         {
-            if (value != 0F && Guard?.Invoke(device) is { } refusal)
+            if (value != 0F && CheckStartAllowed(device) is { } refusal)
             {
                 throw new OutputRefusedException(refusal);
             }
@@ -224,6 +263,9 @@ public sealed class OutputLeaseManager : IDisposable
         EnsureTimer();
         return info;
     }
+
+    // The stop gate first, then the owner's guard; both are evaluated under the device lock of the write.
+    private OutputRefusal? CheckStartAllowed(Device device) => IsStopping ? StoppingRefusal : Guard?.Invoke(device);
 
     /// <summary>
     /// Writes one value of a sequence run and renews the lease of the channel. Under the device lock: the table lease must be
@@ -258,7 +300,7 @@ public sealed class OutputLeaseManager : IDisposable
                 throw new LeaseLostException();
             }
 
-            if (value != 0F && Guard?.Invoke(device) is { } refusal)
+            if (value != 0F && CheckStartAllowed(device) is { } refusal)
             {
                 throw new OutputRefusedException(refusal);
             }
@@ -492,12 +534,22 @@ public sealed class OutputLeaseManager : IDisposable
     /// </summary>
     /// <param name="holdDevices">The devices that had a raw hold.</param>
     /// <returns>The number of dropped leases.</returns>
-    public int DropAll(out IReadOnlyList<Device> holdDevices)
+    public int DropAll(out IReadOnlyList<Device> holdDevices) => DropAll(out holdDevices, out _);
+
+    /// <summary>
+    /// Like <see cref="DropAll()"/>; also returns the devices whose raw hold was dropped and the devices that still had a lease.
+    /// The caller must zero the latter AFTER this call, so a lease can never be dropped without a zero write.
+    /// </summary>
+    /// <param name="holdDevices">The devices that had a raw hold.</param>
+    /// <param name="leaseDevices">The devices of the dropped leases.</param>
+    /// <returns>The number of dropped leases.</returns>
+    public int DropAll(out IReadOnlyList<Device> holdDevices, out IReadOnlyList<Device> leaseDevices)
     {
         lock (_table)
         {
             var count = _leases.Count;
             holdDevices = _holds.Values.Select(h => h.Device).ToList();
+            leaseDevices = _leases.Values.Select(l => l.Device).DistinctBy(d => d.Id).ToList();
             _leases.Clear();
             _holds.Clear();
             return count;
