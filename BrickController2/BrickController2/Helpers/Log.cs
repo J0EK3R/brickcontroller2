@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading;
 
@@ -19,7 +20,11 @@ namespace BrickController2.Helpers
         /// Registers a sink that receives all following messages.
         /// </summary>
         /// <param name="sink">The sink to register.</param>
-        /// <returns>A handle that removes the sink again when disposed.</returns>
+        /// <returns>
+        /// A handle that removes the sink again when disposed.
+        /// A log call that is already in flight works on a snapshot of the sink list,
+        /// so it may still invoke the sink briefly after the handle was disposed.
+        /// </returns>
         public static IDisposable AddSink(ILogSink sink)
         {
             ArgumentNullException.ThrowIfNull(sink);
@@ -84,10 +89,11 @@ namespace BrickController2.Helpers
 
             public void Dispose()
             {
-                // Only the first Dispose call removes the sink.
+                // Only the first Dispose call removes the sink; the reference comparer removes exactly
+                // this instance (not an Equals-equal one) and one entry per registration.
                 if (Interlocked.Exchange(ref _disposed, 1) == 0)
                 {
-                    ImmutableInterlocked.Update(ref _sinks, sinks => sinks.Remove(sink));
+                    ImmutableInterlocked.Update(ref _sinks, sinks => sinks.Remove(sink, ReferenceEqualityComparer.Instance));
                 }
             }
         }

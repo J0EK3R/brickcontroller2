@@ -7,6 +7,8 @@ namespace BrickController2.Helpers
     /// Receiver of the messages written through <see cref="Log"/>.
     /// Sinks are registered with <see cref="Log.AddSink"/> and work in every build configuration,
     /// so diagnostics tools can collect log output in Release builds as well.
+    /// Log calls work on a snapshot of the registered sinks: a call that is already in flight
+    /// may still invoke a sink briefly after its registration was disposed.
     /// </summary>
     public interface ILogSink
     {

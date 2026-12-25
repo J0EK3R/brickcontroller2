@@ -25,6 +25,17 @@ public class LogTests
         public void Write(LogLevel level, string message, Exception? exception) => throw new InvalidOperationException("sink failure");
     }
 
+    private sealed class AlwaysEqualSink : ILogSink
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+
+        public override bool Equals(object? obj) => obj is AlwaysEqualSink;
+
+        public override int GetHashCode() => 0;
+
+        public void Write(LogLevel level, string message, Exception? exception) => Messages.Enqueue(message);
+    }
+
     [Fact]
     public void Debug_ForwardsMessageToRegisteredSink()
     {
@@ -80,5 +91,33 @@ public class LogTests
         var act = () => Log.AddSink(null!);
 
         act.Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void Dispose_RemovesOnlyTheDisposedSink_WhenSinksCompareEqual()
+    {
+        var first = new AlwaysEqualSink();
+        var second = new AlwaysEqualSink();
+        using var firstRegistration = Log.AddSink(first);
+        var secondRegistration = Log.AddSink(second);
+        secondRegistration.Dispose();
+
+        Log.Debug("marker-equal-sinks");
+
+        first.Messages.Should().ContainSingle(m => m == "marker-equal-sinks");
+        second.Messages.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Dispose_RemovesOneEntry_WhenSameSinkIsRegisteredTwice()
+    {
+        var sink = new RecordingSink();
+        using var firstRegistration = Log.AddSink(sink);
+        var secondRegistration = Log.AddSink(sink);
+        secondRegistration.Dispose();
+
+        Log.Debug("marker-duplicate");
+
+        sink.Entries.Should().ContainSingle(e => e.Message == "marker-duplicate");
     }
 }
