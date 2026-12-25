@@ -47,6 +47,39 @@ public sealed class OutputRefusedException : Exception
 }
 
 /// <summary>
+/// Thrown by <see cref="OutputLeaseManager.ApplyRun"/> when the lease of the channel is no longer the one the run holds
+/// (a stop path dropped it, <c>set_output</c> replaced it, the link is gone). Nothing was written.
+/// </summary>
+public sealed class LeaseLostException : Exception
+{
+    /// <summary>
+    /// Creates the exception.
+    /// </summary>
+    public LeaseLostException() : base("The lease of the channel is not held by this run any more.")
+    {
+    }
+}
+
+/// <summary>
+/// The lease a sequence run holds. The manager compares it by reference, so a lease of another writer with equal values is
+/// never mistaken for it.
+/// </summary>
+public sealed class RunLeaseToken
+{
+    internal RunLeaseToken(OutputLeaseManager.Lease lease)
+    {
+        Lease = lease;
+    }
+
+    internal OutputLeaseManager.Lease Lease { get; }
+
+    /// <summary>
+    /// The lease values.
+    /// </summary>
+    public LeaseInfo Info => new(Lease.Channel, Lease.Value, Lease.Servo, Lease.Deadline);
+}
+
+/// <summary>
 /// A running raw drive hold (the stop telegram is sent when it ends).
 /// </summary>
 /// <param name="Deadline">When the hold ends.</param>
@@ -82,7 +115,10 @@ public sealed class OutputLeaseManager : IDisposable
 
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(50);
 
-    private sealed class Lease(Device device, int channel, float value, bool servo, DateTimeOffset deadline)
+    /// <summary>
+    /// One lease of the table (internal only so <see cref="RunLeaseToken"/> can hold it).
+    /// </summary>
+    internal sealed class Lease(Device device, int channel, float value, bool servo, DateTimeOffset deadline)
     {
         public Device Device { get; } = device;
         public int Channel { get; } = channel;
@@ -187,6 +223,91 @@ public sealed class OutputLeaseManager : IDisposable
 
         EnsureTimer();
         return info;
+    }
+
+    /// <summary>
+    /// Writes one value of a sequence run and renews the lease of the channel. Under the device lock: the table lease must be
+    /// exactly <paramref name="previous"/> (null = the channel must be free), otherwise nothing is written and
+    /// <see cref="LeaseLostException"/> is thrown; then the guard is checked for a non-zero value. The lease is also stored for
+    /// value 0, so a run keeps the channel through a zero point (<see cref="Apply"/> would drop it). If the runner dies the
+    /// lease expires on its own and writes 0.
+    /// </summary>
+    /// <param name="device">The connected device.</param>
+    /// <param name="channel">Channel number.</param>
+    /// <param name="value">Value -1..1.</param>
+    /// <param name="servo">Whether the channel is a servo.</param>
+    /// <param name="ttlMs">Lease duration.</param>
+    /// <param name="previous">The lease the run got from the last call, or null for the first call.</param>
+    /// <returns>The new lease token.</returns>
+    public RunLeaseToken ApplyRun(Device device, int channel, float value, bool servo, int ttlMs, RunLeaseToken? previous)
+    {
+        RunLeaseToken token;
+        lock (DeviceLock(device.Id))
+        {
+            lock (_table)
+            {
+                var held = _leases.GetValueOrDefault((device.Id, channel));
+                if (previous is null ? held is not null : !ReferenceEquals(held, previous.Lease))
+                {
+                    throw new LeaseLostException();
+                }
+            }
+
+            if (device.DeviceState != DeviceState.Connected)
+            {
+                throw new LeaseLostException();
+            }
+
+            if (value != 0F && Guard?.Invoke(device) is { } refusal)
+            {
+                throw new OutputRefusedException(refusal);
+            }
+
+            device.SetOutput(channel, value);
+            _outputs.Set(device.Id, channel, value);
+            var lease = new Lease(device, channel, value, servo, _time.GetUtcNow().AddMilliseconds(ttlMs));
+            lock (_table)
+            {
+                _leases[(device.Id, channel)] = lease;
+            }
+
+            token = new RunLeaseToken(lease);
+        }
+
+        EnsureTimer();
+        return token;
+    }
+
+    /// <summary>
+    /// Ends a sequence run: writes 0 (a servo returns to its centre) and removes the lease, but only while the lease is still
+    /// the one of the run. Under the same device lock as <see cref="ZeroDevice(Device)"/>, so no late write of the runner can
+    /// follow. When the write throws the lease stays in the table on purpose: its expiry retries and finally disconnects.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <param name="channel">Channel number.</param>
+    /// <param name="previous">The lease the run holds.</param>
+    /// <returns>True when the channel was written and the lease removed; false when the run no longer held the lease (nothing written).</returns>
+    public bool StopRun(Device device, int channel, RunLeaseToken previous)
+    {
+        lock (DeviceLock(device.Id))
+        {
+            lock (_table)
+            {
+                if (!ReferenceEquals(_leases.GetValueOrDefault((device.Id, channel)), previous.Lease))
+                {
+                    return false;
+                }
+            }
+
+            if (device.DeviceState == DeviceState.Connected)
+            {
+                device.SetOutput(channel, 0F);
+                _outputs.Set(device.Id, channel, 0F);
+            }
+
+            RemoveLease((device.Id, channel), previous.Lease);
+            return true;
+        }
     }
 
     /// <summary>
