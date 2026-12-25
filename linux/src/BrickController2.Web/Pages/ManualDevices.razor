@@ -62,7 +62,7 @@
     // columns of the Details view (the picture and the name come first)
     private IReadOnlyList<ListColumn<ManualEntry>> _columns =>
     [
-        new(L["Address"], e => e.Data.Address, e => e.Data.Address, Mono: true),
+        new(C["Address"], e => e.Data.Address, e => e.Data.Address, Mono: true),
         new(L["Status"], e => e.Existing is null ? L["available"] : L["added"], e => e.Existing is not null),
     ];
 
