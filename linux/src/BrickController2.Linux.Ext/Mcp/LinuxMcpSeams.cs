@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using BrickController2.Linux.Platform;
 using BrickController2.McpServer.Control;
 using BrickController2.McpServer.Tools;
 
@@ -37,16 +38,33 @@ public sealed class LinuxAppEnvironment : IAppEnvironment
 }
 
 /// <summary>
-/// The web UI has no page stack the MCP tools could navigate: the usage probe reports "not available", so the
-/// control block does not wait for a UI that does not exist.
+/// The web UI has no page stack the MCP tools could navigate: the probe reports "not available" for devices, so the
+/// control block does not wait for a UI that does not exist. The creations and sequences that browser pages edit or
+/// play are known, because the pages register them in the <see cref="OpenPageRegistry"/>; without that the MCP tools
+/// could change a creation that is open or played.
 /// </summary>
 public sealed class LinuxUiUsageProbe : IUiUsageProbe
 {
+    private readonly OpenPageRegistry _pages;
+
+    /// <summary>
+    /// Creates the probe.
+    /// </summary>
+    /// <param name="pages">Registry the pages of all browser sessions report to.</param>
+    public LinuxUiUsageProbe(OpenPageRegistry pages) => _pages = pages;
+
     /// <inheritdoc />
     public bool IsAvailable => false;
 
     /// <inheritdoc />
     public Task<IReadOnlySet<string>?> GetDeviceIdsInUseAsync(CancellationToken token) => Task.FromResult<IReadOnlySet<string>?>(null);
+
+    /// <inheritdoc />
+    public Task<UiOpenItems> GetOpenItemsAsync(CancellationToken token)
+    {
+        var open = _pages.Snapshot();
+        return Task.FromResult(new UiOpenItems(open.EditedCreationIds, open.PlayedCreationIds, open.EditedSequenceIds));
+    }
 }
 
 /// <summary>
