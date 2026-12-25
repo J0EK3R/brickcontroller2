@@ -1,6 +1,7 @@
 // MAUI presenter of the QR code: a white modal page, black modules, no view model, no payload in any property.
 using System;
 using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
@@ -35,44 +36,72 @@ public sealed class MauiQrPresenter : IMcpQrPresenter
     }
 
     /// <summary>
-    /// Pushes the page on the UI thread and completes <paramref name="closed"/> when it disappeared.
+    /// Pushes the page on the UI thread and completes <paramref name="closed"/> when the page was really popped. <c>Disappearing</c>
+    /// is not used for that: it also fires when the app only goes to the background, while the page (and the code) stays on screen.
     /// </summary>
     private static async Task PushAsync(McpQrContent content, CancellationToken token, TaskCompletionSource closed)
     {
         try
         {
-            var navigation = Application.Current!.Windows[0].Page!.Navigation;
+            var window = Application.Current!.Windows[0];
+            var navigation = window.Page!.Navigation;
             var pushed = false;
-            var popped = false;
+            var popping = false;
             var page = BuildPage(content, () => navigation.PopModalAsync());
-            page.Disappearing += (_, _) =>
-            {
-                popped = true; // user or system closed it already
-                closed.TrySetResult();
-            };
 
-            // Pops the page once (UI thread only); a no-op before the push finished or after it was closed.
+            // The modal stack decides: this fires for our own pop, the user's close button and the system back button.
+            void OnModalPopped(object? sender, ModalPoppedEventArgs e)
+            {
+                if (ReferenceEquals(e.Modal, page))
+                {
+                    window.ModalPopped -= OnModalPopped;
+                    closed.TrySetResult();
+                }
+            }
+
+            window.ModalPopped += OnModalPopped;
+
+            // Pops the page once (UI thread only); a no-op before the push finished, after it was closed or while a pop runs.
             async Task PopOnceAsync()
             {
-                if (pushed && !popped)
+                if (pushed && !popping && navigation.ModalStack.Contains(page))
                 {
-                    popped = true;
+                    popping = true;
                     await navigation.PopModalAsync();
                 }
             }
 
+            // Back from the background after the time is over (or the code was cancelled meanwhile): close it now.
+            void OnResumed(object? sender, EventArgs e)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    _ = PopOnceAsync();
+                }
+            }
+
+            window.Resumed += OnResumed;
+
             // The token closes the page from any thread; the pop itself must run on the UI thread.
             using var registration = token.Register(() => Application.Current?.Dispatcher.Dispatch(async () => await PopOnceAsync()));
 
-            await navigation.PushModalAsync(page);
-            pushed = true;
-            if (token.IsCancellationRequested)
+            try
             {
-                // Cancelled while the page was still being pushed: the registration ran too early.
-                await PopOnceAsync();
-            }
+                await navigation.PushModalAsync(page);
+                pushed = true;
+                if (token.IsCancellationRequested)
+                {
+                    // Cancelled while the page was still being pushed: the registration ran too early.
+                    await PopOnceAsync();
+                }
 
-            await closed.Task;
+                await closed.Task;
+            }
+            finally
+            {
+                window.ModalPopped -= OnModalPopped;
+                window.Resumed -= OnResumed;
+            }
         }
         catch (Exception ex)
         {
