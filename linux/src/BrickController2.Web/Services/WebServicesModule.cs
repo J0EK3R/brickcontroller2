@@ -1,5 +1,6 @@
 // WebServicesModule: Autofac registrations of the web layer, added to the host composition as an extra module.
 using Autofac;
+using BrickController2.Extensions;
 using BrickController2.CreationManagement;
 using BrickController2.CreationManagement.Sharing;
 using BrickController2.UI.Services.Dialog;
@@ -55,6 +56,9 @@ public sealed class WebServicesModule : Module
         builder.RegisterType<HelpPages>().AsSelf().SingleInstance();
         // per circuit / request: the culture is read when a text is looked up
         builder.RegisterType<CoreText>().AsSelf().InstancePerLifetimeScope();
+
+        // the row of the USB advertiser stick on the settings page (an instance per page, like the core rows)
+        builder.RegisterSettingsItem<UsbStickSettingsItem>();
 
         // the core dialog service forwards to the dialog server that the layout of the newest browser tab registers
         builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();

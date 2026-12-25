@@ -5,21 +5,23 @@
 #   sudo ./install/install-linux.sh [--enable] [--no-lan] [--uninstall [--purge]] [--dest-root DIR]
 #
 #   --enable       enable + start the service and print the access token
+#   --with-stick-tools  prepare the optional USB advertiser stick: udev rule, esptool in /opt/brickcontroller2-tools/venv (needs python3-venv + network)
 #   --no-lan       listen on 127.0.0.1 only (default: all interfaces, port 8790)
 #   --uninstall    remove service, program and link (data in /var/lib/brickcontroller2 is kept)
 #   --purge        with --uninstall: also delete the data folder and the service user
 #   --dest-root D  install below D instead of / (dry run for tests; no user, no systemctl)
 set -eu
 
-enable=0; lan=1; uninstall=0; purge=0; root=""
+enable=0; lan=1; uninstall=0; purge=0; stick=0; root=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --enable) enable=1 ;;
         --no-lan) lan=0 ;;
+        --with-stick-tools) stick=1 ;;
         --uninstall) uninstall=1 ;;
         --purge) purge=1 ;;
         --dest-root) shift; root=${1:?--dest-root needs a directory} ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -78,6 +80,23 @@ cp "$here/brickcontroller2.service" "$unit"
 [ "$lan" = 1 ] || sed -i 's|http://0.0.0.0:8790|http://127.0.0.1:8790|' "$unit"
 chmod 644 "$unit"
 if [ -z "$root" ]; then chown -R "$svcuser:$svcuser" "$data"; chmod 750 "$data"; fi
+
+# Optional: the USB advertiser stick. The udev rule gives the group "dialout" (the unit adds it to the service) the device; esptool
+# lives outside /opt/brickcontroller2 because that folder is replaced by every install.
+if [ "$stick" = 1 ]; then
+    mkdir -p "$root/etc/udev/rules.d"
+    cp "$here/99-brickcontroller2-usb-stick.rules" "$root/etc/udev/rules.d/"
+    if [ -z "$root" ]; then
+        udevadm control --reload-rules 2>/dev/null && udevadm trigger --subsystem-match=tty 2>/dev/null || true
+        tools=/opt/brickcontroller2-tools
+        mkdir -p "$tools"
+        if [ ! -x "$tools/venv/bin/esptool" ]; then
+            python3 -m venv "$tools/venv" && "$tools/venv/bin/pip" install --quiet esptool \
+                || echo "WARNING: esptool could not be installed (apt install python3-venv; needs network). Flashing the stick stays unavailable." >&2
+        fi
+    fi
+    echo "USB stick: udev rule installed, esptool in /opt/brickcontroller2-tools/venv (switch the stick on in Settings -> USB stick)"
+fi
 
 run_systemctl daemon-reload
 echo "installed to $opt (link $link, unit $unit)"

@@ -9,8 +9,9 @@ Wants=bluetooth.target network-online.target
 Type=simple
 User=brickcontroller2
 Group=brickcontroller2
-# The stock D-Bus policy lets members of "bluetooth" talk to org.bluez.
-SupplementaryGroups=bluetooth
+# The stock D-Bus policy lets members of "bluetooth" talk to org.bluez; "dialout" owns the serial device of the optional
+# USB advertiser stick (see docs/usb-stick.md; the host only ever opens a device with the identity 303A:1001).
+SupplementaryGroups=bluetooth dialout
 # Raw HCI management socket (advertising fast path) needs these two capabilities.
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW

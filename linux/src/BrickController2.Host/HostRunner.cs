@@ -214,7 +214,9 @@ public static class HostRunner
         builder.Services.AddScoped<CircuitPresenceHandler>();
         builder.Services.AddScoped<ToastService>();
         builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
-        // registered first: starts before and stops after the ShutdownService, so the instances are removed last
+        // the USB stick first: it stops after the devices (and the kernel instances) are gone
+        builder.Services.AddHostedService<UsbStickLifecycleService>();
+        // registered next: starts before and stops after the ShutdownService, so the instances are removed last
         builder.Services.AddHostedService<AdvertisingLifecycleService>();
         builder.Services.AddHostedService<ShutdownService>();
 
