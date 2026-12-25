@@ -201,6 +201,86 @@ public static class ControlErrors
     public const string UnknownDeviceType = "unknown_device_type";
 
     /// <summary>
+    /// The bundle or app JSON is malformed or breaks the schema (the text names the JSON path). Nothing was changed.
+    /// </summary>
+    public const string InvalidBundle = "invalid_bundle";
+
+    /// <summary>
+    /// The bundle has a newer version than this server understands.
+    /// </summary>
+    public const string UnsupportedVersion = "unsupported_version";
+
+    /// <summary>
+    /// The input is a compact (gzip) share string, which this server does not read.
+    /// </summary>
+    public const string UnsupportedFormat = "unsupported_format";
+
+    /// <summary>
+    /// The bundle text is larger than the limit.
+    /// </summary>
+    public const string BundleTooLarge = "bundle_too_large";
+
+    /// <summary>
+    /// A count, length or value of the bundle is beyond the limits.
+    /// </summary>
+    public const string LimitExceeded = "limit_exceeded";
+
+    /// <summary>
+    /// A name is empty, too long or contains control characters.
+    /// </summary>
+    public const string InvalidName = "invalid_name";
+
+    /// <summary>
+    /// Another creation or sequence already has this name (case-insensitive).
+    /// </summary>
+    public const string NameTaken = "name_taken";
+
+    /// <summary>
+    /// No sequence with this id or name.
+    /// </summary>
+    public const string UnknownSequence = "unknown_sequence";
+
+    /// <summary>
+    /// The creation or sequence is open in an editor or the player; <c>navigate back</c> or <c>home</c> frees it.
+    /// </summary>
+    public const string ItemInUse = "item_in_use";
+
+    /// <summary>
+    /// The sequence is still used by creations (use <c>force</c> to delete it anyway).
+    /// </summary>
+    public const string SequenceReferenced = "sequence_referenced";
+
+    /// <summary>
+    /// A test run of this sequence is active; stop it first.
+    /// </summary>
+    public const string SequenceRunning = "sequence_running";
+
+    /// <summary>
+    /// The store (database) failed; nothing was written.
+    /// </summary>
+    public const string StoreFailed = "store_failed";
+
+    /// <summary>
+    /// Some writes were done before a later one failed (the text lists them).
+    /// </summary>
+    public const string PartialWrite = "partial_write";
+
+    /// <summary>
+    /// A lease or sequence run is active on the channel; set the value to 0 first.
+    /// </summary>
+    public const string ChannelBusy = "channel_busy";
+
+    /// <summary>
+    /// The maximum number of simultaneous sequence runs is reached.
+    /// </summary>
+    public const string TooManyRuns = "too_many_runs";
+
+    /// <summary>
+    /// No sequence run with this id.
+    /// </summary>
+    public const string UnknownRun = "unknown_run";
+
+    /// <summary>
     /// Creates the tool exception for a code.
     /// </summary>
     /// <param name="code">One of the constants of this class.</param>

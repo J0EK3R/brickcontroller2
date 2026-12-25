@@ -119,6 +119,27 @@ public static class NavigateArgs
     }
 
     /// <summary>
+    /// Resolves a sequence by id (when the text is a number of an existing sequence) or by name (case-insensitive).
+    /// </summary>
+    /// <param name="sequences">Snapshot of the sequences.</param>
+    /// <param name="key">Id or name.</param>
+    public static Sequence ResolveSequence(IReadOnlyList<Sequence> sequences, string key)
+    {
+        if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && sequences.FirstOrDefault(s => s.Id == id) is { } byId)
+        {
+            return byId;
+        }
+
+        var byName = sequences.Where(s => string.Equals(s.Name, key, StringComparison.OrdinalIgnoreCase)).ToList();
+        return byName.Count switch
+        {
+            1 => byName[0],
+            0 => throw ControlErrors.Make(ControlErrors.UnknownSequence, $"No sequence with id or name '{key}'."),
+            _ => throw ControlErrors.Make(ControlErrors.Ambiguous, $"The name '{key}' matches several sequences; use one of the ids: {string.Join(", ", byName.Select(s => s.Id))}."),
+        };
+    }
+
+    /// <summary>
     /// Resolves a controller profile of a creation by id or name; without a key the answer is null (the page takes its first profile).
     /// </summary>
     /// <param name="creation">The creation.</param>
