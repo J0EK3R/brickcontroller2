@@ -69,3 +69,9 @@ transmitting the last telegram, for example a motor command, and rotates between
   instances an orphan can stay on air up to about N x 3 s (about 15 s with five). A shorter lifetime is not possible (the
   timeout is whole seconds, and 1 s would expire between two keep-alive ticks with a single instance), so this is documented
   instead of tuned.
+
+## USB advertiser stick
+
+The host can advertise through our USB stick instead of the kernel (setting `UsbAdvertiser` = Off | Auto | Only, default Off): five real
+parallel sets, exact intervals and a two second keep-alive that silences the motors after a crash. Setup, the MCP tools and flashing are in
+[usb-stick.md](usb-stick.md).

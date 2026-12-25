@@ -6,6 +6,7 @@
 @inject PlaySession Play
 @inject CircuitRegistry Circuits
 @inject IServiceProvider Services
+@inject BrickController2.Linux.UsbStick.LinuxStickService Stick
 
 <PageHeader Title="@L["Status"]" Subtitle="@L["What this host is doing right now"]" />
 
@@ -31,6 +32,7 @@
             <dt>@L["Adapter"]</dt><dd>@Info.Adapter</dd>
             <dt>@L["Advertiser"]</dt><dd>@Info.Advertiser</dd>
             <dt>@L["Advertising shaper"]</dt><dd id="st-shaper">@Info.Shaper</dd>
+            <dt>@C["UsbStick"]</dt><dd id="st-usb">@UsbStickText.Describe(L, Stick.GetStatus())</dd>
         </dl>
     </div>
     <div class="card">
