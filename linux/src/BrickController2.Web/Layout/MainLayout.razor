@@ -9,7 +9,7 @@
 <div class="app">
     <aside class="sidebar" aria-label="@L["Main navigation"]">
         <div class="brand"><Icon Name="plug" />BrickController2</div>
-        <div class="version">v@(Info.Version) @if (Info.Simulate) {<span class="badge sim" title="@L["No real Bluetooth is used"]">@L["simulation"]</span>}</div>
+        <div class="version">v@(Info.Version) @if (Info.Simulate) {<span class="badge sim" title="@L["No real Bluetooth is used"]">@L["Simulation"]</span>}</div>
         @foreach (var item in Items)
         {
             <NavLink href="@item.Href" Match="@item.Match"><Icon Name="@item.Icon" />@item.Label</NavLink>

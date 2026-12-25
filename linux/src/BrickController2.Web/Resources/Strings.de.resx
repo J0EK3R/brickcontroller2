@@ -25,7 +25,7 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-            <data name="(paused)" xml:space="preserve">
+              <data name="(paused)" xml:space="preserve">
     <value>(pausiert)</value>
   </data>
   <data name="(simulated)" xml:space="preserve">
@@ -88,6 +88,9 @@
   <data name="A sequence with this name already exists." xml:space="preserve">
     <value>Eine Sequenz mit diesem Namen gibt es schon.</value>
   </data>
+  <data name="Access token" xml:space="preserve">
+    <value>Zugriffstoken</value>
+  </data>
   <data name="Action" xml:space="preserve">
     <value>Aktion</value>
   </data>
@@ -139,9 +142,6 @@
   <data name="Added {0}, removed {1} device(s)" xml:space="preserve">
     <value>{0} Gerät(e) hinzugefügt, {1} entfernt</value>
   </data>
-  <data name="Address" xml:space="preserve">
-    <value>Adresse</value>
-  </data>
   <data name="Advertiser" xml:space="preserve">
     <value>Advertiser</value>
   </data>
@@ -181,9 +181,6 @@
   <data name="Back to devices" xml:space="preserve">
     <value>Zurück zu den Geräten</value>
   </data>
-  <data name="Battery" xml:space="preserve">
-    <value>Batterie</value>
-  </data>
   <data name="Behaviour" xml:space="preserve">
     <value>Verhalten</value>
   </data>
@@ -210,9 +207,6 @@
   </data>
   <data name="Change the search text or the filter." xml:space="preserve">
     <value>Ändere den Suchtext oder den Filter.</value>
-  </data>
-  <data name="Channel" xml:space="preserve">
-    <value>Kanal</value>
   </data>
   <data name="Channel not available" xml:space="preserve">
     <value>Kanal nicht verfügbar</value>
@@ -264,9 +258,6 @@
   </data>
   <data name="Content" xml:space="preserve">
     <value>Inhalt</value>
-  </data>
-  <data name="Controller" xml:space="preserve">
-    <value>Controller</value>
   </data>
   <data name="Controller filter" xml:space="preserve">
     <value>Controller-Filter</value>
@@ -394,9 +385,6 @@
   <data name="Export" xml:space="preserve">
     <value>Exportieren</value>
   </data>
-  <data name="Export the creation" xml:space="preserve">
-    <value>Kreation exportieren</value>
-  </data>
   <data name="Extra large icons" xml:space="preserve">
     <value>Extra große Symbole</value>
   </data>
@@ -454,9 +442,6 @@
   <data name="Imported." xml:space="preserve">
     <value>Importiert.</value>
   </data>
-  <data name="Input" xml:space="preserve">
-    <value>Eingabe</value>
-  </data>
   <data name="Inputs" xml:space="preserve">
     <value>Eingaben</value>
   </data>
@@ -468,9 +453,6 @@
   </data>
   <data name="Keyboard" xml:space="preserve">
     <value>Tastatur</value>
-  </data>
-  <data name="Language" xml:space="preserve">
-    <value>Sprache</value>
   </data>
   <data name="Large icons" xml:space="preserve">
     <value>Große Symbole</value>
@@ -498,6 +480,9 @@
   </data>
   <data name="Load an exported creation, profile or sequence" xml:space="preserve">
     <value>Eine exportierte Kreation, ein Profil oder eine Sequenz laden</value>
+  </data>
+  <data name="Log in" xml:space="preserve">
+    <value>Anmelden</value>
   </data>
   <data name="Log out" xml:space="preserve">
     <value>Abmelden</value>
@@ -730,6 +715,9 @@
   <data name="Show the token" xml:space="preserve">
     <value>Token anzeigen</value>
   </data>
+  <data name="Show the token on the device with {0}." xml:space="preserve">
+    <value>Zeige das Token auf dem Gerät mit {0} an.</value>
+  </data>
   <data name="Simulation" xml:space="preserve">
     <value>Simulation</value>
   </data>
@@ -907,6 +895,9 @@
   <data name="Timed value series that a button or axis can play." xml:space="preserve">
     <value>Zeitgesteuerte Wertereihen, die eine Taste oder Achse abspielen kann.</value>
   </data>
+  <data name="Too many failed attempts, wait a minute." xml:space="preserve">
+    <value>Zu viele Fehlversuche, warte eine Minute.</value>
+  </data>
   <data name="Turn the access token off" xml:space="preserve">
     <value>Zugriffstoken ausschalten</value>
   </data>
@@ -934,8 +925,8 @@
   <data name="What this host is doing right now" xml:space="preserve">
     <value>Was dieser Host gerade tut</value>
   </data>
-  <data name="access token" xml:space="preserve">
-    <value>Zugriffstoken</value>
+  <data name="Wrong token." xml:space="preserve">
+    <value>Falsches Token.</value>
   </data>
   <data name="added" xml:space="preserve">
     <value>hinzugefügt</value>
@@ -954,9 +945,6 @@
   </data>
   <data name="blocked" xml:space="preserve">
     <value>blockiert</value>
-  </data>
-  <data name="bluetooth adapter" xml:space="preserve">
-    <value>Bluetooth-Adapter</value>
   </data>
   <data name="changed" xml:space="preserve">
     <value>geändert</value>
@@ -978,9 +966,6 @@
   </data>
   <data name="dark" xml:space="preserve">
     <value>dunkel</value>
-  </data>
-  <data name="data folder" xml:space="preserve">
-    <value>Datenordner</value>
   </data>
   <data name="deutsch" xml:space="preserve">
     <value>deutsch</value>
@@ -1014,9 +999,6 @@
   </data>
   <data name="light" xml:space="preserve">
     <value>hell</value>
-  </data>
-  <data name="listen url" xml:space="preserve">
-    <value>Listen-URL</value>
   </data>
   <data name="login" xml:space="preserve">
     <value>Anmeldung</value>
@@ -1065,9 +1047,6 @@
   </data>
   <data name="settings.json" xml:space="preserve">
     <value>settings.json</value>
-  </data>
-  <data name="simulation" xml:space="preserve">
-    <value>Simulation</value>
   </data>
   <data name="started by another browser" xml:space="preserve">
     <value>von einem anderen Browser gestartet</value>
