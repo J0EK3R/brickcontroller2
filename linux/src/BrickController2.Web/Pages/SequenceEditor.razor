@@ -1,5 +1,9 @@
 @page "/sequences/{Id:int}"
+@using BrickController2.Linux.Platform
 @inject ICreationManager CreationManager
+@inject OpenPageRegistry OpenPages
+@inject CircuitPresenceHandler Circuit
+@implements IDisposable
 @inject ToastService Toasts
 @inject NavigationManager Nav
 
@@ -68,6 +72,20 @@
     [Parameter] public int Id { get; set; }
 
     private SequenceDraft? _draft;
+    private OpenPageHandle? _open;
+
+    /// <summary>
+    /// Registers the page as open so MCP tools do not change what it shows.
+    /// </summary>
+    private void Track(OpenPageKind kind, int? id)
+    {
+        _open ??= OpenPages.Track(Circuit.CircuitId, kind);
+        _open.Set(id);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _open?.Dispose();
+
     private string? _error;
 
     /// <inheritdoc />
@@ -75,6 +93,7 @@
     {
         var sequence = CreationManager.Sequences.FirstOrDefault(s => s.Id == Id);
         _draft = sequence is null ? null : new SequenceDraft(sequence);
+        Track(OpenPageKind.SequenceEditor, sequence?.Id);
     }
 
     /// <summary>
