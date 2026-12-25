@@ -1,5 +1,6 @@
 // Typed access to the raw JSON arguments for the types ToolArguments does not offer (numbers, booleans, arrays).
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using BrickController2.McpServer.Protocol;
@@ -83,6 +84,45 @@ public sealed class ControlArgs
         return node is JsonValue n && TryGetDouble(n, out var d) && d == Math.Floor(d) && Math.Abs(d) < int.MaxValue
             ? ((int)d).ToString(System.Globalization.CultureInfo.InvariantCulture)
             : throw new McpArgumentException($"Argument '{name}' must be a string or an integer.");
+    }
+
+    /// <summary>
+    /// Optional object argument (returned as it is, the caller validates the content).
+    /// </summary>
+    /// <param name="name">Argument name.</param>
+    public JsonObject? GetObject(string name)
+    {
+        var node = _json[name];
+        return node is null ? null : node as JsonObject ?? throw new McpArgumentException($"Argument '{name}' must be an object.");
+    }
+
+    /// <summary>
+    /// Optional object whose values are all strings (for example a device id mapping).
+    /// </summary>
+    /// <param name="name">Argument name.</param>
+    /// <param name="maxItems">Largest allowed number of entries.</param>
+    public Dictionary<string, string> GetStringMap(string name, int maxItems)
+    {
+        var map = new Dictionary<string, string>();
+        var node = GetObject(name);
+        if (node is null)
+        {
+            return map;
+        }
+
+        if (node.Count > maxItems)
+        {
+            throw new McpArgumentException($"Argument '{name}' has more than {maxItems} entries.");
+        }
+
+        foreach (var (key, value) in node)
+        {
+            map[key] = value is JsonValue v && v.TryGetValue<string>(out var text) && text.Length > 0
+                ? text
+                : throw new McpArgumentException($"The value of '{name}.{key}' must be a non-empty string.");
+        }
+
+        return map;
     }
 
     /// <summary>
