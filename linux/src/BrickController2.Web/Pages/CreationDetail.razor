@@ -1,5 +1,9 @@
 @page "/creations/{Id:int}"
+@using BrickController2.Linux.Platform
 @inject ICreationManager CreationManager
+@inject OpenPageRegistry OpenPages
+@inject CircuitPresenceHandler Circuit
+@implements IDisposable
 @inject IDeviceManager DeviceManager
 @inject SharingService Sharing
 @inject IDialogService Dialogs
@@ -55,6 +59,20 @@
     [Parameter] public int Id { get; set; }
 
     private Creation? _creation;
+    private OpenPageHandle? _open;
+
+    /// <summary>
+    /// Registers the page as open so MCP tools do not change what it shows.
+    /// </summary>
+    private void Track(OpenPageKind kind, int? id)
+    {
+        _open ??= OpenPages.Track(Circuit.CircuitId, kind);
+        _open.Set(id);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _open?.Dispose();
+
     private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
     private IReadOnlyList<ListColumn<ControllerProfile>> _columns = [];
 
@@ -80,7 +98,11 @@
     ];
 
     /// <inheritdoc />
-    protected override void OnParametersSet() => _creation = CreationManager.Creations.FirstOrDefault(c => c.Id == Id);
+    protected override void OnParametersSet()
+    {
+        _creation = CreationManager.Creations.FirstOrDefault(c => c.Id == Id);
+        Track(OpenPageKind.CreationEditor, _creation?.Id);
+    }
 
     private async Task<string?> AskNameAsync(string title, string initial)
     {

@@ -1,7 +1,11 @@
 @page "/profiles/{Id:int}"
 @using BrickController2.Linux.Input
 @using BrickController2.PlatformServices.InputDevice
+@using BrickController2.Linux.Platform
 @inject ICreationManager CreationManager
+@inject OpenPageRegistry OpenPages
+@inject CircuitPresenceHandler Circuit
+@implements IDisposable
 @inject IDeviceManager DeviceManager
 @inject IDialogService Dialogs
 @inject ToastService Toasts
@@ -86,6 +90,20 @@
     [Parameter] public int Id { get; set; }
 
     private Creation? _creation;
+    private OpenPageHandle? _open;
+
+    /// <summary>
+    /// Registers the page as open so MCP tools do not change what it shows.
+    /// </summary>
+    private void Track(OpenPageKind kind, int? id)
+    {
+        _open ??= OpenPages.Track(Circuit.CircuitId, kind);
+        _open.Set(id);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _open?.Dispose();
+
     private ControllerProfile? _profile;
     private ListViewMode _inputMode = ListViewMode.Tiles; // replaced by the remembered choice of the View menu
     private ListViewMode _actionMode = ListViewMode.Tiles;
@@ -133,6 +151,7 @@
     {
         _creation = CreationManager.Creations.FirstOrDefault(c => c.ControllerProfiles.Any(p => p.Id == Id));
         _profile = _creation?.ControllerProfiles.FirstOrDefault(p => p.Id == Id);
+        Track(OpenPageKind.CreationEditor, _creation?.Id);
     }
 
     private string DeviceName(string deviceId) => DeviceManager.GetDeviceById(deviceId)?.Name ?? L["{0} (missing)", deviceId];
