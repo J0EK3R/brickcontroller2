@@ -7,30 +7,30 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<PageHeader Title="Play" Subtitle="Drive your creation with the on-screen pad or a gamepad connected to this browser.">
+<PageHeader Title="@C["Play"]" Subtitle="@L["Drive your creation with the on-screen pad or a gamepad connected to this browser."]">
     <Actions>
-        <button id="play-fullscreen" @onclick="FullscreenAsync"><Icon Name="more" />Full screen</button>
+        <button id="play-fullscreen" @onclick="FullscreenAsync"><Icon Name="more" />@L["Full screen"]</button>
     </Actions>
 </PageHeader>
 
 @if (!string.IsNullOrEmpty(Session.Message))
 {
-    <div class="msg @(Session.State == PlayState.Idle ? "err" : "info")" id="play-message">@Session.Message</div>
+    <div class="msg @(Session.State == PlayState.Idle ? "err" : "info")" id="play-message">@L[Session.Message, Session.MessageArgs]</div>
 }
 
 @if (Session.State == PlayState.Idle)
 {
     <div class="card">
         <div class="form-grid">
-            <label>Creation</label>
+            <label>@C["Creation"]</label>
             <select id="play-creation" @bind="_creationId" @bind:after="OnCreationChanged">
-                <option value="0">-- choose --</option>
+                <option value="0">@L["-- choose --"]</option>
                 @foreach (var creation in Snapshots.Take(CreationManager.Creations))
                 {
                     <option value="@creation.Id">@creation.Name</option>
                 }
             </select>
-            <label>Controller profile</label>
+            <label>@C["ControllerProfile"]</label>
             <select id="play-profile" @bind="_profileId">
                 @foreach (var profile in Profiles)
                 {
@@ -39,30 +39,29 @@
             </select>
         </div>
         <div class="row" style="margin-top:10px">
-            <button id="play-start" class="primary" @onclick="StartAsync" disabled="@(_creationId == 0 || _profileId == 0 || _starting)">Start</button>
+            <button id="play-start" class="primary" @onclick="StartAsync" disabled="@(_creationId == 0 || _profileId == 0 || _starting)">@L["Start"]</button>
             @if (_starting)
             {
-                <span class="muted">Connecting devices ...</span>
+                <span class="muted">@L["Connecting devices ..."]</span>
             }
         </div>
-        <p class="muted">The devices of the creation are connected, then the on-screen pad and any gamepad connected to
-            this browser control them. Leaving this page or closing the browser stops everything.</p>
+        <p class="muted">@L["The devices of the creation are connected, then the on-screen pad and any gamepad connected to this browser control them. Leaving this page or closing the browser stops everything."]</p>
     </div>
 }
 else
 {
-    <div class="stop-bar"><button id="play-stop" @onclick="StopAsync">STOP</button></div>
+    <div class="stop-bar"><button id="play-stop" @onclick="StopAsync">@L["STOP"]</button></div>
     <div class="card">
         <strong>@Session.Creation?.Name</strong> &ndash; @Session.Profile?.Name
-        <span class="badge @(Session.State == PlayState.Playing ? "ok" : "warn")" id="play-state">@Session.State</span>
+        <span class="badge @(Session.State == PlayState.Playing ? "ok" : "warn")" id="play-state">@PlayStateText(Session.State)</span>
         @if (!Mine)
         {
-            <span class="badge warn">started by another browser</span>
+            <span class="badge warn">@L["started by another browser"]</span>
         }
         <table>
             @foreach (var device in Session.DeviceStatuses)
             {
-                <tr class="play-device"><td>@device.Name</td><td><span class="badge @(device.State == DeviceState.Connected ? "ok" : "warn")">@device.State</span></td><td class="muted">@device.Battery</td></tr>
+                <tr class="play-device"><td>@device.Name</td><td><span class="badge @(device.State == DeviceState.Connected ? "ok" : "warn")">@DeviceStateText(device.State)</span></td><td class="muted">@device.Battery</td></tr>
             }
         </table>
     </div>
@@ -70,11 +69,11 @@ else
     @if (Mine && Session.State == PlayState.Playing)
     {
         <div class="card">
-            <div class="muted" id="gamepad-info">@(string.IsNullOrEmpty(_gamepadName) ? "No physical gamepad detected (standard mapping needed; press a button on it)." : "Gamepad: " + _gamepadName)</div>
+            <div class="muted" id="gamepad-info">@(string.IsNullOrEmpty(_gamepadName) ? L["No physical gamepad detected (standard mapping needed; press a button on it)."] : L["Gamepad: {0}", _gamepadName])</div>
             <OnScreenPad />
         </div>
         <div class="card">
-            <strong>Input</strong>
+            <strong>@C["Input"]</strong>
             <div class="muted" id="live-values">
                 @foreach (var pair in Session.LiveValues.Where(p => Math.Abs(p.Value) > 0.001f).OrderBy(p => p.Key))
                 {
@@ -98,6 +97,23 @@ else
     private string _gamepadName = string.Empty;
     private IJSObjectReference? _module;
     private DotNetObjectReference<Play>? _ref;
+
+    private string PlayStateText(PlayState state) => state switch
+    {
+        PlayState.Idle => L["Idle"],
+        PlayState.Connecting => C["Connecting"],
+        PlayState.Playing => C["Play"],
+        _ => L["Stopping"],
+    };
+
+    private string DeviceStateText(DeviceState state) => state switch
+    {
+        DeviceState.Connected => L["Connected"],
+        DeviceState.Disconnected => L["Disconnected"],
+        DeviceState.Connecting => C["Connecting"],
+        DeviceState.Discovering => L["Discovering"],
+        _ => C["Disconnecting"],
+    };
 
     private bool Mine => Session.Owner == Circuit.CircuitId;
 
