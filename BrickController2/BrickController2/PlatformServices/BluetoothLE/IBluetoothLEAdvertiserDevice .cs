@@ -58,5 +58,28 @@ namespace BrickController2.PlatformServices.BluetoothLE
         Task StopAdvertiseAsync();
 
         Task UpdateAdvertisedDataAsync(ushort manufacturerId, byte[] rawData);
+
+        /// <summary>
+        /// Minimum time between two calls of <see cref="UpdateAdvertisedDataAsync"/>.
+        /// The default equals the fixed spacing used before this member existed, so platforms
+        /// that do not override it keep their behaviour.
+        /// </summary>
+        TimeSpan MinUpdateInterval => TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// Completes when the data passed to the last <see cref="UpdateAdvertisedDataAsync"/> call has been on air for
+        /// at least <paramref name="duration"/>. It is used before advertising is stopped so that the last telegram has
+        /// a chance to be sent. The default only waits, which is right for a platform that advertises the data at once;
+        /// an implementation that shares advertising sets between devices has to keep the data on its set meanwhile.
+        /// The wait can end early if advertising is stopped or the data cannot get on air at all.
+        /// </summary>
+        Task KeepOnAirAsync(TimeSpan duration) => Task.Delay(duration);
+
+        /// <summary>
+        /// true if <see cref="KeepOnAirAsync"/> knows how long the data has really been on air (and completes at once if
+        /// that was long enough). The default is false: the data is on air since the update call, so the caller shortens
+        /// the wait by the time that has passed since then instead of waiting the full duration every time.
+        /// </summary>
+        bool TracksTimeOnAir => false;
     }
 }
