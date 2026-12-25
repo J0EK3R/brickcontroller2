@@ -1,7 +1,9 @@
 @page "/play"
 @inherits PollingComponentBase
 @inject ICreationManager CreationManager
+@using BrickController2.Linux.Platform
 @inject PlaySession Session
+@inject OpenPageRegistry OpenPages
 @inject BrickController2.Linux.Input.WebInputDeviceService Input
 @inject CircuitPresenceHandler Circuit
 @inject IJSRuntime JS
@@ -128,6 +130,8 @@ else
             _creationId = creation;
             _profileId = ProfileParam ?? Profiles.FirstOrDefault()?.Id ?? 0;
         }
+
+        ReportOpenCreation();
     }
 
     /// <inheritdoc />
@@ -157,7 +161,26 @@ else
     /// <summary>
     /// Select a creation: pick its first profile.
     /// </summary>
-    private void OnCreationChanged() => _profileId = Profiles.FirstOrDefault()?.Id ?? 0;
+    private void OnCreationChanged()
+    {
+        _profileId = Profiles.FirstOrDefault()?.Id ?? 0;
+        ReportOpenCreation();
+    }
+
+    private OpenPageHandle? _open;
+
+    /// <summary>
+    /// Tells the registry which creation this player page shows (the running one, else the selected one), so MCP tools
+    /// do not change a creation that is open in the player.
+    /// </summary>
+    private void ReportOpenCreation()
+    {
+        _open ??= OpenPages.Track(Circuit.CircuitId, OpenPageKind.Player);
+        _open.Set(Session.State != PlayState.Idle ? Session.Creation?.Id : _creationId);
+    }
+
+    /// <inheritdoc />
+    protected override void OnPoll() => ReportOpenCreation();
 
     /// <summary>
     /// Starts the session.
@@ -206,6 +229,7 @@ else
     public async ValueTask DisposeAsync()
     {
         base.Dispose();
+        _open?.Dispose();
         Input.Detach(Circuit.CircuitId);
         if (Mine)
         {

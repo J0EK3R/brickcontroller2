@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using BrickController2.Linux.Platform;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 
 namespace BrickController2.Web.Services;
@@ -80,13 +81,17 @@ public sealed class CircuitRegistry : ICircuitRegistry
 public sealed class CircuitPresenceHandler : CircuitHandler
 {
     private readonly CircuitRegistry _registry;
+    private readonly OpenPageRegistry _pages;
 
     /// <summary>
     /// Creates the handler and generates the circuit identifier.
     /// </summary>
-    public CircuitPresenceHandler(CircuitRegistry registry)
+    /// <param name="registry">Circuit book-keeping.</param>
+    /// <param name="pages">Open pages; the ones of a closed circuit are dropped.</param>
+    public CircuitPresenceHandler(CircuitRegistry registry, OpenPageRegistry pages)
     {
         _registry = registry;
+        _pages = pages;
         CircuitId = Guid.NewGuid().ToString("N");
     }
 
@@ -120,6 +125,7 @@ public sealed class CircuitPresenceHandler : CircuitHandler
     public override System.Threading.Tasks.Task OnCircuitClosedAsync(Circuit circuit, System.Threading.CancellationToken cancellationToken)
     {
         _registry.Closed(CircuitId);
+        _pages.RemoveCircuit(CircuitId);
         return System.Threading.Tasks.Task.CompletedTask;
     }
 }
