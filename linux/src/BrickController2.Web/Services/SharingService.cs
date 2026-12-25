@@ -205,7 +205,7 @@ public sealed class SharingService
         }
         catch (Exception ex) when (ex is not InvalidOperationException)
         {
-            throw new InvalidOperationException("The file is not a valid BrickController2 export: " + ex.Message, ex);
+            throw new UiMessageException(UiText.Key("The file is not a valid BrickController2 export: {0}"), ex, ex.Message);
         }
     }
 }
