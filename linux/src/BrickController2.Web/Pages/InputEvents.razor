@@ -10,14 +10,14 @@
    browser gamepad and the on-screen pad feed this browser as a controller (reusing play-input.js). Nothing here writes
    to a device output. *@
 
-<PageHeader Title="Input" Subtitle="Every controller event of this host, live. Read-only: nothing is sent to a device." />
+<PageHeader Title="@C["Input"]" Subtitle="@L["Every controller event of this host, live. Read-only: nothing is sent to a device."]" />
 
 <div class="card">
     <div class="row">
-        <strong class="grow">This browser as a controller</strong>
-        <label class="row"><input type="checkbox" id="input-pad-toggle" checked="@_showPad" @onchange="OnPadToggle" /> On-screen pad</label>
+        <strong class="grow">@L["This browser as a controller"]</strong>
+        <label class="row"><input type="checkbox" id="input-pad-toggle" checked="@_showPad" @onchange="OnPadToggle" /> @L["On-screen pad"]</label>
     </div>
-    <div class="muted" id="gamepad-info">@(string.IsNullOrEmpty(_gamepadName) ? "No physical gamepad detected (standard mapping needed; press a button on it)." : "Gamepad: " + _gamepadName)</div>
+    <div class="muted" id="gamepad-info">@(string.IsNullOrEmpty(_gamepadName) ? L["No physical gamepad detected (standard mapping needed; press a button on it)."] : L["Gamepad: {0}", _gamepadName])</div>
     @if (_showPad)
     {
         <OnScreenPad />
@@ -51,33 +51,33 @@
     }
     @if (_controllers.Count == 0)
     {
-        <div class="card muted" id="input-none">No controller yet. Use the on-screen pad or press a button on a gamepad connected to this browser.</div>
+        <div class="card muted" id="input-none">@L["No controller yet. Use the on-screen pad or press a button on a gamepad connected to this browser."]</div>
     }
 </div>
 
 <div class="card">
     <div class="row input-tools">
-        <strong class="grow">Event log</strong>
-        <select id="input-filter-controller" @bind="_filterController" aria-label="Controller filter">
-            <option value="">All controllers</option>
+        <strong class="grow">@L["Event log"]</strong>
+        <select id="input-filter-controller" @bind="_filterController" aria-label="@L["Controller filter"]">
+            <option value="">@L["All controllers"]</option>
             @foreach (var controller in _controllers)
             {
                 <option value="@controller.Id">@controller.Id</option>
             }
         </select>
-        <select id="input-filter-type" @bind="_filterType" aria-label="Event type filter">
-            <option value="">Buttons and axes</option>
-            <option value="Button">Buttons</option>
-            <option value="Axis">Axes</option>
+        <select id="input-filter-type" @bind="_filterType" aria-label="@L["Event type filter"]">
+            <option value="">@L["Buttons and axes"]</option>
+            <option value="Button">@L["Buttons"]</option>
+            <option value="Axis">@L["Axes"]</option>
         </select>
-        <button id="input-pause" @onclick="TogglePause">@(_frozen is null ? "Pause" : "Resume")</button>
-        <button id="input-clear" @onclick="ClearLog">Clear</button>
-        <button id="input-export" @onclick="ExportAsync"><Icon Name="export" />Export</button>
+        <button id="input-pause" @onclick="TogglePause">@(_frozen is null ? L["Pause"] : L["Resume"])</button>
+        <button id="input-clear" @onclick="ClearLog">@L["Clear"]</button>
+        <button id="input-export" @onclick="ExportAsync"><Icon Name="export" />@L["Export"]</button>
     </div>
     @{
         var rows = VisibleLog();
     }
-    <div class="muted">@rows.Count events@(_frozen is null ? "" : " (paused)")@(rows.Count > ShownRows ? $", newest {ShownRows} shown" : "")</div>
+    <div class="muted">@L["{0} events", rows.Count]@(_frozen is null ? "" : " " + L["(paused)"])@(rows.Count > ShownRows ? ", " + L["newest {0} shown", ShownRows] : "")</div>
     <div class="input-log" id="input-log">
         @foreach (var entry in rows.TakeLast(ShownRows).Reverse())
         {

@@ -25,7 +25,10 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-        <data name="({0} add, {1} remove)" xml:space="preserve">
+          <data name="(paused)" xml:space="preserve">
+    <value>(pausiert)</value>
+  </data>
+  <data name="({0} add, {1} remove)" xml:space="preserve">
     <value>({0} hinzufügen, {1} entfernen)</value>
   </data>
   <data name="-- choose --" xml:space="preserve">
@@ -46,8 +49,17 @@
   <data name="A creation named &quot;{0}&quot; already exists." xml:space="preserve">
     <value>Eine Kreation namens „{0}“ gibt es schon.</value>
   </data>
+  <data name="A device used by the creation does not exist (any more)." xml:space="preserve">
+    <value>Ein von der Kreation verwendetes Gerät gibt es nicht (mehr).</value>
+  </data>
+  <data name="A macro used by the creation is not available on its device." xml:space="preserve">
+    <value>Ein von der Kreation verwendetes Makro ist auf seinem Gerät nicht verfügbar.</value>
+  </data>
   <data name="A manual connection closes after 60 s without interaction or when this page is closed." xml:space="preserve">
     <value>Eine manuelle Verbindung wird nach 60 s ohne Bedienung oder beim Schließen dieser Seite getrennt.</value>
+  </data>
+  <data name="A play session is already starting or stopping." xml:space="preserve">
+    <value>Eine Spielsitzung startet oder endet gerade.</value>
   </data>
   <data name="A play session is running; stop it before connecting manually." xml:space="preserve">
     <value>Es läuft eine Spielsitzung; beende sie, bevor du manuell verbindest.</value>
@@ -66,6 +78,9 @@
   </data>
   <data name="A sequence named &quot;{0}&quot; already exists." xml:space="preserve">
     <value>Eine Sequenz namens „{0}“ gibt es schon.</value>
+  </data>
+  <data name="A sequence used by the creation is missing." xml:space="preserve">
+    <value>Eine von der Kreation verwendete Sequenz fehlt.</value>
   </data>
   <data name="A sequence with this name already exists." xml:space="preserve">
     <value>Eine Sequenz mit diesem Namen gibt es schon.</value>
@@ -121,6 +136,12 @@
   <data name="All" xml:space="preserve">
     <value>Alle</value>
   </data>
+  <data name="All controllers" xml:space="preserve">
+    <value>Alle Controller</value>
+  </data>
+  <data name="Another session is already playing; stop it first." xml:space="preserve">
+    <value>Es läuft bereits eine andere Sitzung; beende sie zuerst.</value>
+  </data>
   <data name="Any controller" xml:space="preserve">
     <value>Beliebiger Controller</value>
   </data>
@@ -129,6 +150,9 @@
   </data>
   <data name="Apply" xml:space="preserve">
     <value>Übernehmen</value>
+  </data>
+  <data name="Axes" xml:space="preserve">
+    <value>Achsen</value>
   </data>
   <data name="Back" xml:space="preserve">
     <value>Zurück</value>
@@ -144,6 +168,12 @@
   </data>
   <data name="Bluetooth is off or no adapter was found." xml:space="preserve">
     <value>Bluetooth ist aus oder es wurde kein Adapter gefunden.</value>
+  </data>
+  <data name="Buttons" xml:space="preserve">
+    <value>Tasten</value>
+  </data>
+  <data name="Buttons and axes" xml:space="preserve">
+    <value>Tasten und Achsen</value>
   </data>
   <data name="Change the search text or the filter." xml:space="preserve">
     <value>Ändere den Suchtext oder den Filter.</value>
@@ -178,6 +208,9 @@
   <data name="Choose an input" xml:space="preserve">
     <value>Eingabe auswählen</value>
   </data>
+  <data name="Clear" xml:space="preserve">
+    <value>Leeren</value>
+  </data>
   <data name="Collapse all" xml:space="preserve">
     <value>Alle einklappen</value>
   </data>
@@ -190,11 +223,17 @@
   <data name="Connected" xml:space="preserve">
     <value>Verbunden</value>
   </data>
+  <data name="Connecting devices ..." xml:space="preserve">
+    <value>Geräte werden verbunden ...</value>
+  </data>
   <data name="Content" xml:space="preserve">
     <value>Inhalt</value>
   </data>
   <data name="Controller" xml:space="preserve">
     <value>Controller</value>
+  </data>
+  <data name="Controller filter" xml:space="preserve">
+    <value>Controller-Filter</value>
   </data>
   <data name="Controller profiles of this creation" xml:space="preserve">
     <value>Controller-Profile dieser Kreation</value>
@@ -207,6 +246,9 @@
   </data>
   <data name="Could not connect ({0}). Is the device switched on and in range?" xml:space="preserve">
     <value>Verbindung nicht möglich ({0}). Ist das Gerät eingeschaltet und in Reichweite?</value>
+  </data>
+  <data name="Could not connect to {0}." xml:space="preserve">
+    <value>Verbindung mit {0} nicht möglich.</value>
   </data>
   <data name="Create one" xml:space="preserve">
     <value>Lege eine an</value>
@@ -271,6 +313,9 @@
   <data name="Down" xml:space="preserve">
     <value>Nach unten</value>
   </data>
+  <data name="Drive your creation with the on-screen pad or a gamepad connected to this browser." xml:space="preserve">
+    <value>Steuere deine Kreation mit dem Bildschirm-Pad oder einem an diesen Browser angeschlossenen Gamepad.</value>
+  </data>
   <data name="Duration" xml:space="preserve">
     <value>Dauer</value>
   </data>
@@ -282,6 +327,15 @@
   </data>
   <data name="Edit sequence" xml:space="preserve">
     <value>Sequenz bearbeiten</value>
+  </data>
+  <data name="Event log" xml:space="preserve">
+    <value>Ereignisprotokoll</value>
+  </data>
+  <data name="Event type filter" xml:space="preserve">
+    <value>Ereignistyp-Filter</value>
+  </data>
+  <data name="Every controller event of this host, live. Read-only: nothing is sent to a device." xml:space="preserve">
+    <value>Jedes Controller-Ereignis dieses Hosts, live. Nur Anzeige: Es wird nichts an ein Gerät gesendet.</value>
   </data>
   <data name="Expand all" xml:space="preserve">
     <value>Alle ausklappen</value>
@@ -301,11 +355,20 @@
   <data name="Firmware" xml:space="preserve">
     <value>Firmware</value>
   </data>
+  <data name="Full screen" xml:space="preserve">
+    <value>Vollbild</value>
+  </data>
+  <data name="Gamepad: {0}" xml:space="preserve">
+    <value>Gamepad: {0}</value>
+  </data>
   <data name="Help for {0}" xml:space="preserve">
     <value>Hilfe für {0}</value>
   </data>
   <data name="Host" xml:space="preserve">
     <value>Host</value>
+  </data>
+  <data name="Idle" xml:space="preserve">
+    <value>Bereit</value>
   </data>
   <data name="If the name is already used, a number is appended." xml:space="preserve">
     <value>Ist der Name schon vergeben, wird eine Zahl angehängt.</value>
@@ -415,6 +478,9 @@
   <data name="No actions yet. Add an action to an input." xml:space="preserve">
     <value>Noch keine Aktionen. Füge einer Eingabe eine Aktion hinzu.</value>
   </data>
+  <data name="No controller yet. Use the on-screen pad or press a button on a gamepad connected to this browser." xml:space="preserve">
+    <value>Noch kein Controller. Nutze das Bildschirm-Pad oder drücke eine Taste an einem an diesen Browser angeschlossenen Gamepad.</value>
+  </data>
   <data name="No creations yet" xml:space="preserve">
     <value>Noch keine Kreationen</value>
   </data>
@@ -435,6 +501,9 @@
   </data>
   <data name="No manual devices available" xml:space="preserve">
     <value>Keine manuellen Geräte verfügbar</value>
+  </data>
+  <data name="No physical gamepad detected (standard mapping needed; press a button on it)." xml:space="preserve">
+    <value>Kein physisches Gamepad erkannt (Standard-Belegung nötig; drücke eine Taste daran).</value>
   </data>
   <data name="No profiles yet" xml:space="preserve">
     <value>Noch keine Profile</value>
@@ -457,6 +526,9 @@
   <data name="Not found" xml:space="preserve">
     <value>Nicht gefunden</value>
   </data>
+  <data name="On-screen pad" xml:space="preserve">
+    <value>Bildschirm-Pad</value>
+  </data>
   <data name="Open" xml:space="preserve">
     <value>Öffnen</value>
   </data>
@@ -474,6 +546,9 @@
   </data>
   <data name="Outputs" xml:space="preserve">
     <value>Ausgänge</value>
+  </data>
+  <data name="Pause" xml:space="preserve">
+    <value>Pause</value>
   </data>
   <data name="Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button." xml:space="preserve">
     <value>Drücke jetzt eine Taste oder bewege einen Stick an deinem Controller. Der Browser braucht den Fokus; ein Gamepad muss durch einen Tastendruck geweckt werden.</value>
@@ -501,6 +576,12 @@
   </data>
   <data name="Response curve" xml:space="preserve">
     <value>Kennlinie</value>
+  </data>
+  <data name="Resume" xml:space="preserve">
+    <value>Fortsetzen</value>
+  </data>
+  <data name="STOP" xml:space="preserve">
+    <value>STOPP</value>
   </data>
   <data name="Save" xml:space="preserve">
     <value>Speichern</value>
@@ -547,6 +628,12 @@
   <data name="Small icons" xml:space="preserve">
     <value>Kleine Symbole</value>
   </data>
+  <data name="Start" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="Starting failed: {0}" xml:space="preserve">
+    <value>Start fehlgeschlagen: {0}</value>
+  </data>
   <data name="State" xml:space="preserve">
     <value>Zustand</value>
   </data>
@@ -568,6 +655,9 @@
   <data name="Stop scan" xml:space="preserve">
     <value>Suche beenden</value>
   </data>
+  <data name="Stopping" xml:space="preserve">
+    <value>Wird beendet</value>
+  </data>
   <data name="Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually." xml:space="preserve">
     <value>Schalte das Gerät ein (Kopplungs- bzw. Advertising-Modus) und suche, oder füge Geräte, die sich nicht finden lassen, manuell hinzu.</value>
   </data>
@@ -580,8 +670,14 @@
   <data name="Target" xml:space="preserve">
     <value>Ziel</value>
   </data>
+  <data name="The browser went away; play stopped for safety." xml:space="preserve">
+    <value>Der Browser ist weg; das Spiel wurde sicherheitshalber gestoppt.</value>
+  </data>
   <data name="The channel does not exist on this device." xml:space="preserve">
     <value>Der Kanal existiert an diesem Gerät nicht.</value>
+  </data>
+  <data name="The creation has no controller actions yet." xml:space="preserve">
+    <value>Die Kreation hat noch keine Controller-Aktionen.</value>
   </data>
   <data name="The dead zone must be smaller than the active zone." xml:space="preserve">
     <value>Die tote Zone muss kleiner sein als die aktive Zone.</value>
@@ -592,6 +688,9 @@
   <data name="The device, sequence or macro of this action no longer exists" xml:space="preserve">
     <value>Das Gerät, die Sequenz oder das Makro dieser Aktion gibt es nicht mehr</value>
   </data>
+  <data name="The devices of the creation are connected, then the on-screen pad and any gamepad connected to this browser control them. Leaving this page or closing the browser stops everything." xml:space="preserve">
+    <value>Die Geräte der Kreation werden verbunden, dann steuern das Bildschirm-Pad und jedes an diesen Browser angeschlossene Gamepad sie. Beim Verlassen dieser Seite oder Schließen des Browsers wird alles gestoppt.</value>
+  </data>
   <data name="The file could not be read: {0}" xml:space="preserve">
     <value>Die Datei konnte nicht gelesen werden: {0}</value>
   </data>
@@ -600,6 +699,9 @@
   </data>
   <data name="The file is too large to import." xml:space="preserve">
     <value>Die Datei ist zu groß zum Importieren.</value>
+  </data>
+  <data name="The host is shutting down." xml:space="preserve">
+    <value>Der Host wird heruntergefahren.</value>
   </data>
   <data name="The language was changed." xml:space="preserve">
     <value>Die Sprache wurde geändert.</value>
@@ -630,6 +732,9 @@
   </data>
   <data name="These values are only used for the test here. Set them in the controller action of a creation to keep them." xml:space="preserve">
     <value>Diese Werte gelten nur für den Test hier. Stelle sie in der Controller-Aktion einer Kreation ein, um sie zu behalten.</value>
+  </data>
+  <data name="This browser as a controller" xml:space="preserve">
+    <value>Dieser Browser als Controller</value>
   </data>
   <data name="This channel has no servo or stepper setup" xml:space="preserve">
     <value>Dieser Kanal hat keine Servo- oder Schrittmotor-Einrichtung</value>
@@ -754,6 +859,9 @@
   <data name="needs attention" xml:space="preserve">
     <value>braucht Aufmerksamkeit</value>
   </data>
+  <data name="newest {0} shown" xml:space="preserve">
+    <value>neueste {0} angezeigt</value>
+  </data>
   <data name="none" xml:space="preserve">
     <value>keine</value>
   </data>
@@ -781,6 +889,9 @@
   <data name="simulation" xml:space="preserve">
     <value>Simulation</value>
   </data>
+  <data name="started by another browser" xml:space="preserve">
+    <value>von einem anderen Browser gestartet</value>
+  </data>
   <data name="stops by itself after {0} s" xml:space="preserve">
     <value>endet von selbst nach {0} s</value>
   </data>
@@ -798,6 +909,12 @@
   </data>
   <data name="{0} device(s), {1} connected" xml:space="preserve">
     <value>{0} Gerät(e), {1} verbunden</value>
+  </data>
+  <data name="{0} disconnected; play stopped." xml:space="preserve">
+    <value>{0} getrennt; das Spiel wurde gestoppt.</value>
+  </data>
+  <data name="{0} events" xml:space="preserve">
+    <value>{0} Ereignisse</value>
   </data>
   <data name="{0} output(s)" xml:space="preserve">
     <value>{0} Ausgang/Ausgänge</value>
