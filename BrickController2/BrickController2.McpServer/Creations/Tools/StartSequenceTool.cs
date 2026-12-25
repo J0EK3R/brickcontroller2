@@ -64,6 +64,8 @@ public sealed class StartSequenceTool : ControlToolBase
     public override async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         Gate.RequireControl();
+        // Read before anything is checked: a stop that begins or ends after this point refuses the start.
+        var generation = _leases.StopGeneration;
         var args = ControlArgs.From(arguments, Properties);
         var key = args.GetIdOrName("sequence") ?? throw new McpArgumentException("Argument 'sequence' is required.");
         var device = FindDevice(args.GetRequiredString("deviceId"));
@@ -102,7 +104,7 @@ public sealed class StartSequenceTool : ControlToolBase
 
         try
         {
-            var run = _gateway.Runner.Start(snapshot, device, channel, entry.Plan.IsServo(channel), invert, maxMs);
+            var run = _gateway.Runner.Start(snapshot, device, channel, entry.Plan.IsServo(channel), invert, maxMs, generation);
             return new JsonObject { ["run"] = run.ToJson(), ["runs"] = SequenceRuns.Active(_gateway.Runner) };
         }
         catch (McpToolException ex)

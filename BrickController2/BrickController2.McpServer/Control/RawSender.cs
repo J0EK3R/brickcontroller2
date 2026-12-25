@@ -53,6 +53,12 @@ public sealed class RawSender
     public event Action<Device>? StopFailed;
 
     /// <summary>
+    /// Zeroes a device when the raw stop telegram could not be written (set by the control session: it goes through the lease
+    /// manager, so it takes the device lock and keeps tracker and leases true). Without it the channels are written directly.
+    /// </summary>
+    public Action<Device>? ZeroFallback { get; set; }
+
+    /// <summary>
     /// Takes the per-device raw lock. A raw drive (check, hold, write) and a raw stop never run at the same time, so a stop
     /// that sees the hold is always written after the drive it belongs to.
     /// </summary>
@@ -235,9 +241,23 @@ public sealed class RawSender
         return outcome;
     }
 
-    // Fallback: zero every channel through the device itself, each in its own try/catch.
+    // Fallback: zero every channel, each in its own try/catch. Runs on a pool thread without any lock held, so taking the device
+    // lock (held only for one synchronous SetOutput) cannot deadlock or wait unboundedly.
     private void ZeroChannels(Device device)
     {
+        if (ZeroFallback is { } fallback)
+        {
+            try
+            {
+                fallback(device);
+                return;
+            }
+            catch (Exception ex)
+            {
+                _audit.Error($"zero fallback failed dev={device.Id}: {ex.Message}");
+            }
+        }
+
         for (var channel = 0; channel < device.NumberOfChannels; channel++)
         {
             try
