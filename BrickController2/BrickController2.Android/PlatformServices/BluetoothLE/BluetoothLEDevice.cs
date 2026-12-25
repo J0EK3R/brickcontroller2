@@ -16,9 +16,25 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
     {
         private static readonly UUID? ClientCharacteristicConfigurationUUID = UUID.FromString("00002902-0000-1000-8000-00805f9b34fb");
 
+        /// <summary>
+        /// Longest wait for OnCharacteristicWrite after a write without response.
+        /// </summary>
+        private static readonly TimeSpan WriteNoResponseCallbackTimeout = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>
+        /// Longest wait for OnCharacteristicWrite after a write with response (the peer has to answer first).
+        /// </summary>
+        private static readonly TimeSpan WriteCallbackTimeout = TimeSpan.FromSeconds(5);
+
         private readonly Context _context;
         private readonly BluetoothAdapter _bluetoothAdapter;
         private readonly object _lock = new object();
+
+        /// <summary>
+        /// Admits one characteristic write at a time (with or without response), from the start of the native write
+        /// until OnCharacteristicWrite, a timeout or a disconnect ends it.
+        /// </summary>
+        private readonly SemaphoreSlim _writeGate = new SemaphoreSlim(1, 1);
 
         private BluetoothDevice? _bluetoothDevice = null;
         private BluetoothGatt? _bluetoothGatt = null;
@@ -110,6 +126,9 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 
             _onDeviceDisconnected = null;
             _onCharacteristicChanged = null;
+
+            // a write that waits for its callback fails now, the callback will never arrive
+            _writeCompletionSource?.TrySetResult(false);
 
             if (_bluetoothGatt != null)
             {
@@ -245,77 +264,126 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             }
         }
 
-        public async Task<bool> WriteAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+        public Task<bool> WriteAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+            => WriteSerializedAsync(characteristic, data, GattWriteType.Default, WriteCallbackTimeout, token);
+
+        /// <summary>
+        /// Writes without response. Android refuses a new WriteCharacteristic while the previous one is not yet
+        /// reported by OnCharacteristicWrite, also for writes without response, so the call waits for that callback.
+        /// </summary>
+        public Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+            => WriteSerializedAsync(characteristic, data, GattWriteType.NoResponse, WriteNoResponseCallbackTimeout, token);
+
+        /// <summary>
+        /// Starts one native write and waits for its OnCharacteristicWrite callback.
+        /// The gate is held until the callback, the timeout or a disconnect, so a second write is never started
+        /// while the first one is outstanding and a callback always belongs to the write that is waiting for it.
+        /// Returns false if the write was not started, failed, was not confirmed in time or the connection was lost.
+        /// A cancelled token only prevents the start; once started the wait is bounded by the timeout.
+        /// </summary>
+        private async Task<bool> WriteSerializedAsync(IGattCharacteristic characteristic, byte[] data, GattWriteType writeType, TimeSpan callbackTimeout, CancellationToken token)
         {
-            using (token.Register(() =>
+            if (token.IsCancellationRequested)
             {
-                lock (_lock)
-                {
-                    _writeCompletionSource?.TrySetResult(false);
-                }
-            }))
+                return false;
+            }
+
+            try
             {
-                lock (_lock)
+                await _writeGate.WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (System.OperationCanceledException)
+            {
+                return false;
+            }
+
+            try
+            {
+                // checked again: the caller may have waited for the gate while the token was cancelled
+                if (token.IsCancellationRequested)
                 {
-                    if (_bluetoothGatt == null || State != BluetoothLEDeviceState.Connected)
-                    {
-                        return false;
-                    }
-
-                    var nativeCharacteristic = ((GattCharacteristic)characteristic).BluetoothGattCharacteristic;
-                    nativeCharacteristic.WriteType = GattWriteType.Default;
-
-#pragma warning disable CA1422 // Validate platform compatibility
-                    if (!(nativeCharacteristic?.SetValue(data) ?? false))
-                    {
-                        return false;
-                    }
-#pragma warning restore CA1422 // Validate platform compatibility
-
-                    _writeCompletionSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-#pragma warning disable CA1422 // Validate platform compatibility
-                    if (!(_bluetoothGatt?.WriteCharacteristic(nativeCharacteristic) ?? false))
-                    {
-                        _writeCompletionSource = null;
-                        return false;
-                    }
-#pragma warning restore CA1422 // Validate platform compatibility
+                    return false;
                 }
 
-                var result = await _writeCompletionSource.Task.ConfigureAwait(false);
-
-                lock (_lock)
+                var pending = StartWrite(characteristic, data, writeType);
+                if (pending == null)
                 {
-                    _writeCompletionSource = null;
-                    return result;
+                    return false;
                 }
+
+                return await WaitForWriteCallbackAsync(pending, callbackTimeout).ConfigureAwait(false);
+            }
+            finally
+            {
+                _writeGate.Release();
             }
         }
 
-        public Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+        /// <summary>
+        /// Starts the native write and returns the source that OnCharacteristicWrite completes,
+        /// or null if the write was not accepted by Android.
+        /// </summary>
+        private TaskCompletionSource<bool>? StartWrite(IGattCharacteristic characteristic, byte[] data, GattWriteType writeType)
         {
             lock (_lock)
             {
                 if (_bluetoothGatt == null || State != BluetoothLEDeviceState.Connected)
                 {
-                    return Task.FromResult(false);
+                    return null;
                 }
 
                 var nativeCharacteristic = ((GattCharacteristic)characteristic).BluetoothGattCharacteristic;
-                nativeCharacteristic.WriteType = GattWriteType.NoResponse;
+                nativeCharacteristic.WriteType = writeType;
 
 #pragma warning disable CA1422 // Validate platform compatibility
                 if (!(nativeCharacteristic?.SetValue(data) ?? false))
                 {
-                    return Task.FromResult(false);
+                    return null;
                 }
 #pragma warning restore CA1422 // Validate platform compatibility
 
+                // armed before the call: the callback may arrive before WriteCharacteristic returns
+                var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _writeCompletionSource = pending;
+
 #pragma warning disable CA1422 // Validate platform compatibility
-                var result = _bluetoothGatt?.WriteCharacteristic(nativeCharacteristic) ?? false;
+                if (!(_bluetoothGatt?.WriteCharacteristic(nativeCharacteristic) ?? false))
+                {
+                    _writeCompletionSource = null;
+                    return null;
+                }
 #pragma warning restore CA1422 // Validate platform compatibility
-                return Task.FromResult(result);
+
+                return pending;
+            }
+        }
+
+        /// <summary>
+        /// Waits (bounded) for the callback of the started write and clears the pending source afterwards.
+        /// A timeout returns false: the result is unknown, the callers then do not mark the values as sent
+        /// and write them again with the next output cycle (repeating an output command is harmless).
+        /// Limitation: the callback carries no write id, so a callback that arrives after the timeout may complete
+        /// the next write early. It is ignored if no write is pending.
+        /// </summary>
+        private async Task<bool> WaitForWriteCallbackAsync(TaskCompletionSource<bool> pending, TimeSpan callbackTimeout)
+        {
+            try
+            {
+                return await pending.Task.WaitAsync(callbackTimeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+            finally
+            {
+                lock (_lock)
+                {
+                    if (ReferenceEquals(_writeCompletionSource, pending))
+                    {
+                        _writeCompletionSource = null;
+                    }
+                }
             }
         }
 
@@ -372,8 +440,6 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                                 break;
 
                             case BluetoothLEDeviceState.Connected:
-                                _writeCompletionSource?.TrySetResult(false);
-
                                 // Copy the _onDeviceDisconnected callback to call it
                                 // in case of an unexpected disconnection
                                 var onDeviceDisconnected = _onDeviceDisconnected;
