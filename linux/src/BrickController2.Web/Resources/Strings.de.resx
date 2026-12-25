@@ -910,6 +910,12 @@
   <data name="Up" xml:space="preserve">
     <value>Nach oben</value>
   </data>
+  <data name="Commit" xml:space="preserve">
+    <value>Commit</value>
+  </data>
+  <data name="Commit {0}" xml:space="preserve">
+    <value>Commit {0}</value>
+  </data>
   <data name="Uptime" xml:space="preserve">
     <value>Laufzeit</value>
   </data>

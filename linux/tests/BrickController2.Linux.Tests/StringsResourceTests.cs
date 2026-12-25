@@ -26,7 +26,7 @@ public partial class StringsResourceTests
     private static readonly HashSet<string> SameInBothLanguages =
     [
         "Details", "Host", "Status", "Name", "Filter", "Firmware", "Servo", "Start", "Pause", "Adapter", "Advertiser",
-        "Gamepad: {0}", "Simulation", "settings.json", "deutsch", "advertising", "Status:", "Open", "Details",
+        "Gamepad: {0}", "Simulation", "settings.json", "deutsch", "advertising", "Status:", "Open", "Details", "Commit", "Commit {0}",
     ];
 
     private static readonly ResourceManager Manager = new("BrickController2.Web.Resources.Strings", typeof(Strings).Assembly);

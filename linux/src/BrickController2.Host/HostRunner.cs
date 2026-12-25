@@ -33,9 +33,14 @@ public static class HostRunner
     private static readonly string HostAssemblyName = typeof(HostRunner).Assembly.GetName().Name!;
 
     /// <summary>
-    /// Application version taken from the assembly.
+    /// Version and git revision taken from the assembly.
     /// </summary>
-    public static string Version => typeof(HostRunner).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+    public static VersionInfo VersionDetails { get; } = VersionInfo.Parse(typeof(HostRunner).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    /// <summary>
+    /// Application version text, for example "2026.3 (51)"; the single source is the root Directory.Build.props.
+    /// </summary>
+    public static string Version => VersionDetails.Display;
 
     /// <summary>
     /// Runs the host or one of the CLI verbs.
@@ -104,7 +109,7 @@ public static class HostRunner
         await app.Services.GetRequiredService<ICreationManager>().LoadCreationsAndSequencesAsync();
 
         RaiseThreadPoolMinimum();
-        app.Logger.LogInformation("BrickController2 {Version} listening on {Url} (data: {Data}, simulate: {Sim})", Version, url, dataDir, cli.Simulate);
+        app.Logger.LogInformation("BrickController2 {Version} (commit {Revision}) listening on {Url} (data: {Data}, simulate: {Sim})", Version, VersionDetails.Revision.Length > 0 ? VersionDetails.Revision : "unknown", url, dataDir, cli.Simulate);
         await app.RunAsync(cancel);
         return 0;
     }
@@ -198,7 +203,7 @@ public static class HostRunner
         };
         var info = new HostInfo(Version, DateTimeOffset.UtcNow, dataDir, cli.Simulate, options.Adapter,
             options.Advertiser.ToString().ToLowerInvariant(), url,
-            options.AdvertisingShaper ? $"on, {options.AdvertisingSets} hardware set(s), dwell {options.AdvertisingDwellMs} ms" : "off");
+            options.AdvertisingShaper ? $"on, {options.AdvertisingSets} hardware set(s), dwell {options.AdvertisingDwellMs} ms" : "off", VersionDetails.Revision);
         logBuffer = new LogBuffer();
         // the login is off unless settings.json or --require-token ask for it; --no-auth wins over both
         var auth = new WebAuth(tokens.GetOrCreate(), !cli.NoAuth && (cli.RequireToken || settings.Web.RequireToken),

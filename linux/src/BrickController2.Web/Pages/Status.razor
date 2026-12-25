@@ -14,6 +14,10 @@
         <h2>@L["Host"]</h2>
         <dl class="kv">
             <dt>@C["Version"]</dt><dd id="st-version">@Info.Version</dd>
+            @if (Info.Revision.Length > 0)
+            {
+                <dt>@L["Commit"]</dt><dd id="st-commit">@Info.Revision</dd>
+            }
             <dt>@L["Uptime"]</dt><dd>@Uptime</dd>
             <dt>@L["Listening on"]</dt><dd>@Info.Url</dd>
             <dt>@L["Data folder"]</dt><dd>@Info.DataDirectory</dd>
