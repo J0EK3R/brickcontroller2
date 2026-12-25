@@ -4,6 +4,7 @@ using Autofac;
 using BrickController2.Linux.Ext.Mcp;
 using BrickController2.Linux.Ext.Mqtt;
 using BrickController2.Linux.Ext.Secrets;
+using BrickController2.Linux.Ext.UsbStick;
 using BrickController2.Linux.Extensions;
 using BrickController2.McpServer.Control;
 using BrickController2.McpServer.DI;
@@ -80,6 +81,14 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterType<LinuxUiNavigator>().As<IUiNavigator>().SingleInstance();
             builder.RegisterType<LinuxUiDispatcher>().As<IUiDispatcher>().SingleInstance();
             builder.RegisterType<LinuxMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
+
+            // the MCP tools of the optional USB advertiser stick (usb_stick_*)
+            builder.RegisterType<UsbStickToolSet>().AsSelf().SingleInstance();
+            for (var index = 0; index < UsbStickToolSet.ToolCount; index++)
+            {
+                var position = index;
+                builder.Register(c => c.Resolve<UsbStickToolSet>().All[position]).As<BrickController2.McpServer.Protocol.IMcpTool>().SingleInstance();
+            }
         }
     }
 }
