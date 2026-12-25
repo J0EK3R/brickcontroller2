@@ -198,10 +198,11 @@ public static class HostRunner
         // optional extensions (MCP, MQTT, ...) next to the executable; their modules are registered after the web services
         IReadOnlyList<ILinuxHostExtension> extensions = cli.NoExtensions ? [] : ExtensionLoader.Load(AppContext.BaseDirectory);
         var clipboard = new ClipboardRelay();
-        var extensionContext = new LinuxExtensionContext(dataDir, cli.Simulate, clipboard);
+        var qr = new QrRelay();
+        var extensionContext = new LinuxExtensionContext(dataDir, cli.Simulate, clipboard, qr);
         builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
         builder.Host.ConfigureContainer<ContainerBuilder>(cb =>
-            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer, auth, language), new ExtensionsModule(extensions, extensionContext, clipboard)]));
+            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer, auth, language), new ExtensionsModule(extensions, extensionContext, clipboard, qr)]));
 
         builder.Services.AddRazorComponents().AddInteractiveServerComponents()
             // imports and pasted exports are bigger than the 32 KB default of a circuit message

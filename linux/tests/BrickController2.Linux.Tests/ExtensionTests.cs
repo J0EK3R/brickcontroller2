@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using Module = Autofac.Module;
@@ -128,6 +129,41 @@ public class ExtensionTests
 
         ran.Should().BeTrue();
         copied.Should().Equal("token");
+    }
+
+    [Fact]
+    public async Task Context_ShowQrGoesThroughTheRelay_AndFailsClearlyWithoutBrowser()
+    {
+        var qr = new QrRelay();
+        var context = new LinuxExtensionContext("/data", true, new ClipboardRelay(), qr);
+        var request = new QrDialogRequest("T", "W", "C", "<svg/>", "Close");
+        var shown = new List<QrDialogRequest>();
+
+        var withoutHandler = () => context.ShowQr(request, CancellationToken.None);
+        await withoutHandler.Should().ThrowAsync<InvalidOperationException>().WithMessage("*browser*");
+
+        Func<QrDialogRequest, CancellationToken, Task> handler = (r, _) => { shown.Add(r); return Task.CompletedTask; };
+        qr.SetHandler(handler);
+        await context.ShowQr(request, CancellationToken.None);
+        shown.Should().Equal(request);
+
+        qr.ClearHandler((_, _) => Task.CompletedTask); // a handler of an older session must not remove the current one
+        await context.ShowQr(request, CancellationToken.None);
+        qr.ClearHandler(handler);
+        (await withoutHandler.Should().ThrowAsync<InvalidOperationException>()).Which.Should().NotBeNull();
+        shown.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Module_RegistersTheQrRelayOfTheHost()
+    {
+        var clipboard = new ClipboardRelay();
+        var qr = new QrRelay();
+        var builder = new ContainerBuilder();
+        builder.RegisterModule(new ExtensionsModule([], new LinuxExtensionContext("/data", true, clipboard, qr), clipboard, qr));
+        using var container = builder.Build();
+
+        container.Resolve<QrRelay>().Should().BeSameAs(qr);
     }
 
     /// <summary>
