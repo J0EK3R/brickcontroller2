@@ -54,6 +54,8 @@ public sealed class LinuxPlatformModule : Module
         builder.RegisterType<NullInfraredService>().As<IInfraredService>().SingleInstance();
         builder.RegisterType<HostMainThreadService>().As<IMainThreadService>().SingleInstance();
         builder.RegisterType<HostBackgroundService>().As<IBackgroundService>().SingleInstance();
+        // pages of the browser sessions report the creations and sequences they have open (read by the MCP usage probe)
+        builder.RegisterType<OpenPageRegistry>().AsSelf().SingleInstance();
         builder.RegisterType<HostLocalizationService>().As<ILocalizationService>().SingleInstance();
         builder.RegisterType<HostTranslationService>().As<ITranslationService>().SingleInstance();
 
