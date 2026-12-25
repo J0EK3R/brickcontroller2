@@ -6,10 +6,10 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 
-<PageHeader Title="Sequences" Subtitle="Timed value series that a button or axis can play.">
+<PageHeader Title="@C["Sequences"]" Subtitle="@L["Timed value series that a button or axis can play."]">
     <Actions>
-        <a class="btn" href="share" id="import-sequence"><Icon Name="import" />Import</a>
-        <button class="primary" id="add-sequence" @onclick="AddAsync"><Icon Name="plus" />New sequence</button>
+        <a class="btn" href="share" id="import-sequence"><Icon Name="import" />@L["Import"]</a>
+        <button class="primary" id="add-sequence" @onclick="AddAsync"><Icon Name="plus" />@L["New sequence"]</button>
     </Actions>
 </PageHeader>
 
@@ -18,7 +18,7 @@
 }
 @if (sequences.Count == 0)
 {
-    <EmptyState Icon="sequence" Title="No sequences yet" Text="A sequence is a list of steps (value and duration) that can be looped and interpolated." />
+    <EmptyState Icon="sequence" Title="@L["No sequences yet"]" Text="@L["A sequence is a list of steps (value and duration) that can be looped and interpolated."]" />
 }
 
 @if (sequences.Count > 0)
@@ -33,14 +33,14 @@
     <Badges Context="sequence">
         <span class="badge">@StepsText(sequence)</span>
         <span class="badge">@SecondsText(sequence)</span>
-        @if (sequence.Loop) { <span class="badge info">loop</span> }
-        @if (sequence.Interpolate) { <span class="badge info">interpolate</span> }
+        @if (sequence.Loop) { <span class="badge info">@L["loop"]</span> }
+        @if (sequence.Interpolate) { <span class="badge info">@L["interpolate"]</span> }
     </Badges>
     <Actions Context="sequence">
-        <a class="btn primary lv-hide-compact" href="sequences/@sequence.Id"><Icon Name="edit" />Edit</a>
-        <button title="Copy" @onclick="() => CopyAsync(sequence)"><Icon Name="copy" />Copy</button>
-        <button title="Export" @onclick="() => ExportAsync(sequence)"><Icon Name="export" />Export</button>
-        <button class="danger" title="Delete" @onclick="() => DeleteAsync(sequence)"><Icon Name="delete" />Delete</button>
+        <a class="btn primary lv-hide-compact" href="sequences/@sequence.Id"><Icon Name="edit" />@L["Edit"]</a>
+        <button title="@C["Copy"]" @onclick="() => CopyAsync(sequence)"><Icon Name="copy" />@C["Copy"]</button>
+        <button title="@L["Export"]" @onclick="() => ExportAsync(sequence)"><Icon Name="export" />@L["Export"]</button>
+        <button class="danger" title="@L["Delete"]" @onclick="() => DeleteAsync(sequence)"><Icon Name="delete" />@L["Delete"]</button>
     </Actions>
 </ListView>
 
@@ -48,21 +48,21 @@
     private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
 
     // columns of the Details view
-    private static readonly IReadOnlyList<ListColumn<Sequence>> _columns =
+    private IReadOnlyList<ListColumn<Sequence>> _columns =>
     [
-        new("Steps", s => s.ControlPoints.Count.ToString(), s => s.ControlPoints.Count),
-        new("Duration", s => SecondsText(s), s => s.TotalDurationMs),
-        new("Loop", s => s.Loop ? "yes" : "no", s => s.Loop),
-        new("Interpolate", s => s.Interpolate ? "yes" : "no", s => s.Interpolate),
+        new(L["Steps"], s => s.ControlPoints.Count.ToString(), s => s.ControlPoints.Count),
+        new(L["Duration"], s => SecondsText(s), s => s.TotalDurationMs),
+        new(C["Loop"], s => s.Loop ? C["Yes"] : C["No"], s => s.Loop),
+        new(C["Interpolate"], s => s.Interpolate ? C["Yes"] : C["No"], s => s.Interpolate),
     ];
 
-    private static string StepsText(Sequence s) => $"{s.ControlPoints.Count} step{(s.ControlPoints.Count == 1 ? "" : "s")}";
+    private string StepsText(Sequence s) => s.ControlPoints.Count == 1 ? L["1 step"] : L["{0} steps", s.ControlPoints.Count];
 
     private static string SecondsText(Sequence s) => (s.TotalDurationMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s";
 
     private async Task<string?> AskNameAsync(string title, string initial)
     {
-        var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
+        var result = await Dialogs.ShowInputDialogAsync(initial, title, C["Ok"], C["Cancel"], KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
         if (!result.IsOk)
         {
             return null;
@@ -71,7 +71,7 @@
         var name = result.Result.Trim();
         if (!await CreationManager.IsSequenceNameAvailableAsync(name))
         {
-            Toasts.ShowError($"A sequence named \"{name}\" already exists.");
+            Toasts.ShowError(L["A sequence named \"{0}\" already exists.", name]);
             return null;
         }
 
@@ -80,7 +80,7 @@
 
     private async Task AddAsync()
     {
-        if (await AskNameAsync("Name of the new sequence", string.Empty) is { } name)
+        if (await AskNameAsync(L["Name of the new sequence"], string.Empty) is { } name)
         {
             var sequence = await CreationManager.AddSequenceAsync(name);
             Nav.NavigateTo($"sequences/{sequence.Id}");
@@ -89,10 +89,10 @@
 
     private async Task CopyAsync(Sequence sequence)
     {
-        if (await AskNameAsync("Name of the copy", sequence.Name + " copy") is { } name)
+        if (await AskNameAsync(L["Name of the copy"], sequence.Name + " " + L["copy"]) is { } name)
         {
             await Sharing.CopyAsync(sequence, name);
-            Toasts.Show("Copied.");
+            Toasts.Show(L["Copied."]);
         }
     }
 
@@ -101,7 +101,7 @@
 
     private async Task DeleteAsync(Sequence sequence)
     {
-        if (await Dialogs.ShowQuestionDialogAsync("Delete sequence", $"Delete \"{sequence.Name}\"? Actions that use it stop working.", "Delete", "Cancel", default))
+        if (await Dialogs.ShowQuestionDialogAsync(L["Delete sequence"], L["Delete \"{0}\"? Actions that use it stop working.", sequence.Name], L["Delete"], C["Cancel"], default))
         {
             await CreationManager.DeleteSequenceAsync(sequence);
         }
