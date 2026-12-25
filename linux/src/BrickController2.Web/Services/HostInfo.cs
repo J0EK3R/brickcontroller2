@@ -13,6 +13,7 @@ namespace BrickController2.Web.Services;
 /// <param name="Adapter">Configured Bluetooth adapter name.</param>
 /// <param name="Advertiser">Configured advertising backend.</param>
 /// <param name="Url">URL(s) the host listens on.</param>
+/// <param name="Revision">Short git commit the host was built from; empty when unknown.</param>
 public sealed record HostInfo(
     string Version,
     DateTimeOffset StartedAt,
@@ -20,4 +21,5 @@ public sealed record HostInfo(
     bool Simulate,
     string Adapter,
     string Advertiser,
-    string Url);
+    string Url,
+    string Revision = "");
