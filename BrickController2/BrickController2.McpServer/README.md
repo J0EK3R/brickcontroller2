@@ -7,9 +7,22 @@ Plain `net10.0` assembly, registered by the single Autofac module `DI/McpServerM
 1. Settings page, group **MCP**: switch **MCP server** on (the status line of **MCP port** shows the URL or the error).
 2. Row **MCP token** -> *Copy claude command*, paste it into a shell on the PC that runs Claude Code:
    `claude mcp add --transport http bc2 http://<ip>:8765/mcp --header "Authorization: Bearer <token>"`
+   Or row **MCP token** -> *Show QR code*: scan it from another phone or PC (see below).
 3. Windows asks once for a firewall exception (private networks). On Android/iOS the server only answers while the app is in the foreground.
 
 Plain HTTP with a bearer token: use it on a trusted home network only. *Regenerate token* disconnects all clients.
+
+## QR code of the access
+*Show QR code* (only while the server runs, only on an explicit press) draws the complete access as a black-on-white QR code (also in dark mode).
+Its text is the usual Claude MCP configuration (compact JSON, server name `bc2`, same as in the copied command):
+`{"mcpServers":{"bc2":{"type":"http","url":"http://<ip>:<port>/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
+* The address is chosen when the button is pressed: interfaces with a default gateway first, then private ranges (192.168/16, 10/8, 172.16/12), then Wi-Fi/Ethernet;
+  loopback, link-local (169.254/16) and docker/VPN/virtual interfaces are never used. The chosen URL (no token) is shown below the code, other addresses are listed too.
+  The status line and the copied command use the same choice. Without a usable address a message appears instead of a code.
+* The code contains the token: whoever scans it has full access. It closes when the settings page is left, when the server is switched off or
+  restarted (port change), when the token is regenerated (also from another session of the Linux web UI), and after 120 s. It is never logged, stored or offered by an MCP tool
+  (the page has no view model, so `get_ui_state` shows nothing of it). Screenshots and screen sharing can still capture it (no secure-screen flag on Android).
+* The QR matrix comes from the ZXing encoder that the app already contains; each host draws it itself through `IMcpQrPresenter` (MAUI modal page by default, the Linux web host shows an SVG dialog).
 
 ## Tools (stage 1)
 `app_info`, `list_devices`, `get_device`, `get_trace`, `clear_trace`, `get_ble_traffic`, `get_outputs`, `stop_all`.
