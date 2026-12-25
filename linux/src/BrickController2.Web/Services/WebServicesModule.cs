@@ -15,6 +15,7 @@ public sealed class WebServicesModule : Module
     private readonly HostInfo _hostInfo;
     private readonly LogBuffer _logBuffer;
     private readonly IWebAccess _access;
+    private readonly IUiLanguageSetting _language;
 
     /// <summary>
     /// Creates the module.
@@ -22,8 +23,10 @@ public sealed class WebServicesModule : Module
     /// <param name="hostInfo">Facts about the host.</param>
     /// <param name="logBuffer">Log buffer shared with the logger provider.</param>
     /// <param name="access">Login state of the web UI.</param>
-    public WebServicesModule(HostInfo hostInfo, LogBuffer logBuffer, IWebAccess access)
+    /// <param name="language">Configured UI language; the default setting (browser language) when omitted.</param>
+    public WebServicesModule(HostInfo hostInfo, LogBuffer logBuffer, IWebAccess access, IUiLanguageSetting? language = null)
     {
+        _language = language ?? new UiLanguageSetting();
         _access = access;
         _hostInfo = hostInfo;
         _logBuffer = logBuffer;
@@ -34,6 +37,7 @@ public sealed class WebServicesModule : Module
     {
         builder.RegisterInstance(_hostInfo);
         builder.RegisterInstance(_access);
+        builder.RegisterInstance(_language);
         builder.RegisterInstance(_logBuffer);
         builder.RegisterInstance(new PlayOptions());
         builder.Register(_ => new CircuitRegistry()).AsSelf().As<ICircuitRegistry>().SingleInstance();

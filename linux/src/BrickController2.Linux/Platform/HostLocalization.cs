@@ -7,14 +7,20 @@ using BrickController2.UI.Services.Translation;
 namespace BrickController2.Linux.Platform;
 
 /// <summary>
-/// The culture the core translates with. A web host serves several browsers; the pages that care about the language of
-/// the browser translate with their own culture, this service is the default for texts produced on the server (settings
-/// rows of blocks, dialog texts). It starts with English and can be changed at run time.
+/// The culture the core translates with. A web host serves several browsers, so the culture is the one of the running
+/// request or Blazor circuit (<see cref="CultureInfo.CurrentUICulture"/>, set by the request localization). Code without
+/// a request (MCP, MQTT, background jobs) gets the process default, which the host sets to the explicit UI language
+/// choice (English when the language follows the browser).
 /// </summary>
 public sealed class HostLocalizationService : ILocalizationService
 {
     /// <inheritdoc />
-    public CultureInfo CurrentCultureInfo { get; set; } = CultureInfo.GetCultureInfo("en");
+    public CultureInfo CurrentCultureInfo
+    {
+        get => CultureInfo.CurrentUICulture;
+        // the process default: threads that have no culture of their own (background work) follow it
+        set => CultureInfo.DefaultThreadCurrentUICulture = value;
+    }
 
     /// <inheritdoc />
     public CultureInfo DefaultCultureInfo => CultureInfo.GetCultureInfo("en");

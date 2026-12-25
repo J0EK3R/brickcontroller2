@@ -19,8 +19,8 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- Suppress the native-library RID warnings of the MAUI packages that flow in through the core project. -->
     <NoWarn>$(NoWarn);NETSDK1206;NU1701;CA1416</NoWarn>
-    <!-- Satellite resources of the core project are not needed on the host. -->
-    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Only English (neutral) and German satellites are kept: the web UI and the core translations exist in these two. -->
+    <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
   </PropertyGroup>
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <IsPackable>false</IsPackable>
