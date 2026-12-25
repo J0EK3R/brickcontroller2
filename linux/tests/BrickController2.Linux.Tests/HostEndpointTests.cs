@@ -24,8 +24,13 @@ public sealed class RunningHost : IAsyncDisposable
     private readonly TempDir _dir = new();
     private readonly string? _oldXdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
 
-    private RunningHost(int port, bool requireToken)
+    private RunningHost(int port, bool requireToken, string? settingsJson)
     {
+        if (settingsJson is not null)
+        {
+            File.WriteAllText(System.IO.Path.Combine(_dir.Path, "settings.json"), settingsJson);
+        }
+
         Port = port;
         Client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
@@ -54,14 +59,15 @@ public sealed class RunningHost : IAsyncDisposable
     /// Starts a host and waits until /healthz answers.
     /// </summary>
     /// <param name="requireToken">True (default) starts with the login on, false with the default (off).</param>
-    public static async Task<RunningHost> StartAsync(bool requireToken = true)
+    /// <param name="settingsJson">Optional content of settings.json written before the start.</param>
+    public static async Task<RunningHost> StartAsync(bool requireToken = true, string? settingsJson = null)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
 
-        var host = new RunningHost(port, requireToken);
+        var host = new RunningHost(port, requireToken, settingsJson);
         var up = await Wait.UntilAsync(() => host._run.IsCompleted || host.IsHealthy(), 20000);
         if (host._run.IsCompleted)
         {
@@ -294,6 +300,80 @@ public class HostEndpointTests
 
         anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await host.GetAsync("/devices")).StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
+
+    /// <summary>
+    /// True when the response carries either anti-embedding header.
+    /// </summary>
+    private static bool HasEmbeddingHeaders(HttpResponseMessage r) =>
+        r.Headers.Contains("X-Frame-Options")
+        || (r.Headers.TryGetValues("Content-Security-Policy", out var csp) && csp.Any(v => v.Contains("frame-ancestors", StringComparison.Ordinal)));
+
+    [Fact]
+    public async Task EmbeddingIsAllowedByDefaultAndNoResponseCarriesFrameHeaders()
+    {
+        await using var host = await RunningHost.StartAsync(requireToken: false);
+
+        foreach (var path in new[] { "/", "/devices", "/settings/web-access", "/healthz", "/_framework/blazor.web.js", "/login" })
+        {
+            HasEmbeddingHeaders(await host.GetAsync(path)).Should().BeFalse($"{path} must be embeddable while the option is off");
+        }
+    }
+
+    [Fact]
+    public async Task SettingsFileBlockEmbeddingSetsTheHeadersOnPagesAndLoginPage()
+    {
+        await using var host = await RunningHost.StartAsync(settingsJson: """{ "web": { "blockEmbedding": true } }""");
+
+        var login = await host.GetAsync("/login");
+        login.StatusCode.Should().Be(HttpStatusCode.OK);
+        login.Headers.GetValues("X-Frame-Options").Should().Equal("SAMEORIGIN");
+        login.Headers.GetValues("Content-Security-Policy").Should().Equal("frame-ancestors 'self'");
+
+        var cookie = await host.LoginAsync();
+        foreach (var path in new[] { "/", "/devices", "/_framework/blazor.web.js", "/healthz" })
+        {
+            var page = await host.GetAsync(path, cookie);
+            page.Headers.GetValues("X-Frame-Options").Should().Equal(new[] { "SAMEORIGIN" }, path);
+            page.Headers.GetValues("Content-Security-Policy").Should().Equal(new[] { "frame-ancestors 'self'" }, path);
+        }
+    }
+
+    [Fact]
+    public async Task EmbeddingSwitchWorksAtRunTimeAndPersists()
+    {
+        await using var host = await RunningHost.StartAsync(requireToken: false);
+
+        var on = await Post(host, "/settings/embedding", null, withOrigin: true, "block=true");
+
+        on.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        HasEmbeddingHeaders(await host.GetAsync("/devices")).Should().BeTrue();
+        File.ReadAllText(Path.Combine(host.DataDir, "settings.json")).Should().Contain("\"BlockEmbedding\": true");
+
+        var off = await Post(host, "/settings/embedding", null, withOrigin: true, "block=false");
+
+        off.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        HasEmbeddingHeaders(await host.GetAsync("/devices")).Should().BeFalse();
+        File.ReadAllText(Path.Combine(host.DataDir, "settings.json")).Should().Contain("\"BlockEmbedding\": false");
+    }
+
+    [Fact]
+    public async Task EmbeddingSwitchRefusesForeignOrMissingOriginAndNeedsASession()
+    {
+        await using var host = await RunningHost.StartAsync();
+        var cookie = await host.LoginAsync();
+
+        (await Post(host, "/settings/embedding", cookie, withOrigin: false, "block=true")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var foreign = new HttpRequestMessage(HttpMethod.Post, "/settings/embedding")
+        {
+            Content = new StringContent("block=true", System.Text.Encoding.UTF8, "application/x-www-form-urlencoded"),
+        };
+        foreign.Headers.Add("Cookie", cookie);
+        foreign.Headers.Add("Origin", "http://evil.example");
+        (await host.Client.SendAsync(foreign)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await Post(host, "/settings/embedding", null, withOrigin: true, "block=true")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        HasEmbeddingHeaders(await host.GetAsync("/devices", cookie)).Should().BeFalse("the refused posts changed nothing");
     }
 
     [Fact]
