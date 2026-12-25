@@ -178,7 +178,7 @@ public sealed class ControlOutputsToolDecorator : ToolDecoratorBase
 
     private void Enrich(JsonObject node, Device device)
     {
-        var entry = _registry.Get(device.Address);
+        var entry = _registry.Get(device.Id);
         var live = device.DeviceState != DeviceState.Disconnected;
         var wrapper = live ? entry?.Wrapper : null;
 
