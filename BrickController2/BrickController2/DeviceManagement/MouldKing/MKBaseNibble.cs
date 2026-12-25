@@ -1,4 +1,5 @@
 ﻿using System;
+using BrickController2.DeviceManagement.IO;
 using BrickController2.PlatformServices.BluetoothLE;
 
 namespace BrickController2.DeviceManagement.MouldKing;
@@ -35,9 +36,12 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     protected readonly byte[] _telegram_Base;
 
     /// <summary>
-    /// array to hold the incoming output values for all channels.
+    /// group to hold the incoming output values (nibbles) for all channels.
+    /// There is one slot per channel; devices sharing one telegram (MK4.0) share one group
+    /// and the slot of a channel is its specific channel number.
+    /// The base telegram is built from a snapshot of this group in <see cref="TryGetTelegram"/>.
     /// </summary>
-    protected readonly float[] _storedValues;
+    protected readonly OutputValuesGroup<byte> _outputValues;
 
     /// <summary>
     /// instance number of specific device type
@@ -45,16 +49,16 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     protected readonly int _instanceNo;
 
     protected MKBaseNibble(string name, string address, IDeviceRepository deviceRepository, IBluetoothLEService bleService, IMKPlatformService mkPlatformService, IMouldKingDeviceManager mkDeviceManager, int instanceNo, ReadOnlySpan<byte> telegram_Connect, ReadOnlySpan<byte> telegram_Base)
-        : this(name, address, deviceRepository, bleService, mkPlatformService, mkDeviceManager, instanceNo, telegram_Connect, telegram_Base.ToArray())
+        : this(name, address, deviceRepository, bleService, mkPlatformService, mkDeviceManager, instanceNo, telegram_Connect, telegram_Base.ToArray(), null)
     {
     }
 
     protected MKBaseNibble(string name, string address, IDeviceRepository deviceRepository, IBluetoothLEService bleService, IMKPlatformService mkPlatformService, IMouldKingDeviceManager mkDeviceManager, int instanceNo, ReadOnlySpan<byte> telegram_Connect, SharedTelegram sharedTelegram_Base)
-        : this(name, address, deviceRepository, bleService, mkPlatformService, mkDeviceManager, instanceNo, telegram_Connect, sharedTelegram_Base.Payload)
+        : this(name, address, deviceRepository, bleService, mkPlatformService, mkDeviceManager, instanceNo, telegram_Connect, sharedTelegram_Base.Payload, sharedTelegram_Base.Values)
     {
     }
 
-    private MKBaseNibble(string name, string address, IDeviceRepository deviceRepository, IBluetoothLEService bleService, IMKPlatformService mkPlatformService, IMouldKingDeviceManager mkDeviceManager, int instanceNo, ReadOnlySpan<byte> telegram_Connect, byte[] telegram_Base)
+    private MKBaseNibble(string name, string address, IDeviceRepository deviceRepository, IBluetoothLEService bleService, IMKPlatformService mkPlatformService, IMouldKingDeviceManager mkDeviceManager, int instanceNo, ReadOnlySpan<byte> telegram_Connect, byte[] telegram_Base, OutputValuesGroup<byte>? sharedOutputValues)
         : base(name, address, deviceRepository, bleService)
     {
         _telegram_Connect = telegram_Connect.ToArray();
@@ -71,9 +75,9 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
         _telegram_Base[1] = appId[0];
         _telegram_Base[2] = appId[1];
 
-        _storedValues = new float[NumberOfChannels]; // initialize output values for all channels
+        _outputValues = sharedOutputValues ?? new OutputValuesGroup<byte>(NumberOfChannels); // one slot per channel
 
-        // initialize all channels in _telegram_Base and _storedValues to zero value
+        // initialize all channels in _outputValues to zero value
         InitDevice();
     }
 
@@ -94,9 +98,6 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     {
         CheckChannel(channelNo);
         value = CutOutputValue(value);
-
-        // store the incoming value in the stored values array
-        _storedValues[channelNo] = value;
 
         lock (_outputLock)
         {
@@ -134,67 +135,43 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     protected abstract (byte value, bool flag) ProcessChannelValue(int channelNo, float value);
 
     /// <summary>
-    /// Updates a specific nibble of a byte in the telegram buffer and returns whether the value was changed.
-    /// </summary>
-    /// <remarks>This method modifies the telegram buffer by updating either the lower or upper nibble of the
-    /// specified byte. The operation is thread-safe and ensures exclusive access to the buffer during the
-    /// update.</remarks>
-    /// <param name="byteOffset">The zero-based index of the byte in the telegram buffer to modify.</param>
-    /// <param name="isLowerNibble">A value indicating whether the lower nibble of the byte should be updated.  <see langword="true"/> to update the
-    /// lower nibble; <see langword="false"/> to update the upper nibble.</param>
-    /// <param name="setValue_nibble">The new nibble value to set, represented as a byte (0-15).</param>
-    /// <returns><see langword="true"/> if the byte in the telegram buffer was modified;  otherwise, <see langword="false"/> if
-    /// the value remained unchanged.</returns>
-    protected bool SetChannelValue(int byteOffset, bool isLowerNibble, byte setValue_nibble)
-    {
-        lock (_outputLock)
-        {
-            byte originValue_byte = _telegram_Base[byteOffset];
-
-            byte setValue_byte;
-            if (isLowerNibble)
-            {
-                setValue_byte = (byte)((originValue_byte & 0xF0) + setValue_nibble);
-            }
-            else
-            {
-                setValue_byte = (byte)((originValue_byte & 0x0F) + (setValue_nibble << 4));
-            }
-            _telegram_Base[byteOffset] = setValue_byte;
-            return _telegram_Base[byteOffset] != originValue_byte;
-        }
-    }
-
-    /// <summary>
     /// Sets the output value for the specified channel.
     /// </summary>
-    /// <remarks>This method handles both virtual and real channels. For virtual channels, the value is
-    /// processed and the modification status is returned. For real channels, the method calculates the appropriate
-    /// byte offset and channel-specific parameters, processes the value, and updates  the channel state
-    /// accordingly.</remarks>
+    /// <remarks>The value is processed, the channel state is updated (real channels only) and the resulting
+    /// nibble is stored in the output values group. The caller must hold <c>_outputLock</c>.</remarks>
     /// <param name="channelNo">The channel number for which the output value is to be set. Must be a valid channel identifier.</param>
     /// <param name="value">The output value to set for the specified channel. The value is processed before being applied.</param>
     /// <returns><see langword="true"/> if the channel's output value was modified; otherwise, <see langword="false"/>.</returns>
-    protected bool SetChannelOutput(int channelNo, float value)
+    protected internal bool SetChannelOutput(int channelNo, float value)
     {
-        if (IsVirtualChannel(channelNo))
-        {
-            // virtual channel
-            (byte _, bool isModified) = ProcessChannelValue(channelNo, value);
-            return isModified;
-        }
-        else
-        {
-            // real channel
-            (int byteOffset, bool isLowerNibble) = GetTargetPosition(channelNo);
-            int specificChannelNo = GetSpecificChannelNumber(channelNo);
+        (byte setValue_nibble, bool zeroSet) = ProcessChannelValue(channelNo, value);
 
-            (byte setValue_nibble, bool zeroSet) = ProcessChannelValue(channelNo, value);
-
-            _bluetoothAdvertisingDeviceHandler.SetChannelState(specificChannelNo, zeroSet); // set global channel state
-            return SetChannelValue(byteOffset, isLowerNibble, setValue_nibble);
+        if (!IsVirtualChannel(channelNo))
+        {
+            _bluetoothAdvertisingDeviceHandler.SetChannelState(GetSpecificChannelNumber(channelNo), zeroSet); // set global channel state
         }
+
+        return StoreValue(channelNo, setValue_nibble);
     }
+
+    /// <summary>
+    /// Stores the processed nibble of a channel in the output values group.
+    /// </summary>
+    /// <remarks>Can be overridden by devices whose telegram nibble depends on more than one slot.</remarks>
+    /// <param name="channelNo">The channel number within the current instance.</param>
+    /// <param name="setValue_nibble">The processed value of the channel.</param>
+    /// <returns><see langword="true"/> if the telegram changes because of the new value; otherwise, <see langword="false"/>.</returns>
+    protected virtual bool StoreValue(int channelNo, byte setValue_nibble)
+        => _outputValues.SetOutput(GetSpecificChannelNumber(channelNo), setValue_nibble);
+
+    /// <summary>
+    /// Returns the nibble that is sent for a slot of the output values group.
+    /// </summary>
+    /// <remarks>By default this is the stored value itself.</remarks>
+    /// <param name="slot">The slot (specific channel number) in the group.</param>
+    /// <param name="values">Snapshot of all slots.</param>
+    /// <returns>The nibble (0-15) to write into the telegram.</returns>
+    protected virtual byte GetTelegramNibble(int slot, ReadOnlySpan<byte> values) => values[slot];
 
     /// <summary>
     /// This method sets the device to initial state before advertising starts
@@ -212,8 +189,8 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     /// <summary>
     /// Attempts to retrieve the RF payload for the specified telegram type.
     /// </summary>
-    /// <remarks>This method delegates the retrieval of the RF payload to the underlying platform
-    /// service.</remarks>
+    /// <remarks>The base telegram is built from one snapshot of the output values group and then handed to the
+    /// underlying platform service.</remarks>
     /// <param name="getConnectTelegram">A boolean value indicating the type of telegram to retrieve.  <see langword="true"/> to retrieve the connect
     /// telegram; <see langword="false"/> to retrieve the base telegram.</param>
     /// <param name="payload">When this method returns, contains the RF payload as a byte array if the operation succeeds; otherwise, <see
@@ -225,24 +202,57 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
         {
             return _mkPlatformService.TryGetRfPayload(_telegram_Connect, out payload);
         }
-        else
+
+        // the lock is shared by all instances using the same base telegram and protects the snapshot, which must not be kept
+        lock (_telegram_Base)
         {
+            _outputValues.TryGetValues(out ReadOnlySpan<byte> values); // the result is irrelevant, the telegram is always sent
+
+            for (int slot = 0; slot < values.Length; slot++)
+            {
+                WriteNibble(slot, values);
+            }
+
             return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
         }
     }
-    
+
     /// <summary>
-    /// Calculates the target position of a channel within the current instance.
+    /// Writes the nibble of a slot into its position in the base telegram. Virtual channels have no position.
+    /// </summary>
+    /// <param name="slot">The slot (specific channel number) in the group.</param>
+    /// <param name="values">Snapshot of all slots.</param>
+    private void WriteNibble(int slot, ReadOnlySpan<byte> values)
+    {
+        int channelNo = slot % NumberOfChannels;
+        if (IsVirtualChannel(channelNo))
+        {
+            return;
+        }
+
+        (int byteOffset, bool isLowerNibble) = GetTargetPosition(slot / NumberOfChannels, channelNo);
+        byte nibble = (byte)(GetTelegramNibble(slot, values) & 0x0F);
+        byte originValue_byte = _telegram_Base[byteOffset];
+
+        // replace only the nibble of this channel, the other nibble belongs to another channel
+        _telegram_Base[byteOffset] = isLowerNibble
+            ? (byte)((originValue_byte & 0xF0) | nibble)
+            : (byte)((originValue_byte & 0x0F) | (nibble << 4));
+    }
+
+    /// <summary>
+    /// Calculates the target position of a channel of an instance within the base telegram.
     /// </summary>
     /// <remarks>The calculation takes into account the instance number and assumes that each instance
     /// contains a fixed number of bytes for channels. Channels are packed two per byte, with the lower nibble
     /// representing one channel and the upper nibble representing the other.</remarks>
+    /// <param name="instanceNo">The zero based instance number of the device type.</param>
     /// <param name="channelNo">The channel number for which the position is calculated. Must be a non-negative integer.</param>
     /// <returns>A tuple containing the byte offset and a boolean indicating whether the target position is in the lower nibble.
     /// <list type="bullet"> <item><description><c>byteOffset</c>: The byte offset within the data structure where the
     /// channel is located.</description></item> <item><description><c>isLowerNibble</c>: <see langword="true"/> if the
     /// channel is in the lower nibble of the byte; otherwise, <see langword="false"/>.</description></item> </list></returns>
-    protected virtual (int byteOffset, bool isLowerNibble) GetTargetPosition(int channelNo)
+    protected virtual (int byteOffset, bool isLowerNibble) GetTargetPosition(int instanceNo, int channelNo)
     {
         // i.e. MK4.0 has 3 instances, each with 2 bytes for channels
         // instance 0: 3..4
@@ -250,7 +260,7 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
         // instance 2: 7..8
 
         return (
-            CHANNEL_START_OFFSET + _instanceNo * MAX_CHANNEL_BYTES_PER_INSTANCE + (channelNo >> 1), // div 2 -> 2 channels per byte
+            CHANNEL_START_OFFSET + instanceNo * MAX_CHANNEL_BYTES_PER_INSTANCE + (channelNo >> 1), // div 2 -> 2 channels per byte
             (channelNo & 0x01) == 0x01
         ); 
     }
@@ -270,7 +280,7 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     }
 
     /// <summary>
-    /// Resets the value and the output state of all channels to zero.
+    /// Resets the value and the output state of all channels of this instance to zero.
     /// </summary>
     private void ResetAllChannelsToZero()
     {
@@ -278,7 +288,6 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
 
         for (int channelNo = 0; channelNo < NumberOfChannels; channelNo++)
         {
-            _storedValues[channelNo] = zeroValue;
             SetChannelOutput(channelNo, zeroValue);
         }
     }

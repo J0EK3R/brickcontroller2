@@ -142,6 +142,26 @@ public class OutputValuesGroup<TValue> where TValue : struct, IEquatable<TValue>
         }
     }
 
+    /// <summary>
+    /// Copy the current (not yet necessarily committed) output values.
+    /// This is a pure read: it does not consume a send attempt and does not touch the working copy used by <see cref="TryGetValues(out ReadOnlySpan{TValue})"/>.
+    /// </summary>
+    /// <param name="destination">Span receiving the values, must have at least as many elements as there are channels</param>
+    /// <exception cref="ArgumentException">The destination is too short</exception>
+    public void CopyValues(Span<TValue> destination)
+    {
+        if (destination.Length < _outputValues.Length)
+        {
+            throw new ArgumentException("Destination is too short", nameof(destination));
+        }
+
+        // copy under lock so a concurrent SetOutput/Reset cannot produce a torn snapshot
+        lock (_outputLock)
+        {
+            _outputValues.CopyTo(destination);
+        }
+    }
+
     private bool TryGetValues(out ReadOnlySpan<TValue> values, out bool hasCommitted)
     {
         bool sendAttemptsLeft;
