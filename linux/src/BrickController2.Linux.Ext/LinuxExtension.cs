@@ -6,6 +6,7 @@ using BrickController2.Linux.Ext.Mqtt;
 using BrickController2.Linux.Ext.Secrets;
 using BrickController2.Linux.Ext.UsbStick;
 using BrickController2.Linux.Extensions;
+using BrickController2.McpServer.Access;
 using BrickController2.McpServer.Control;
 using BrickController2.McpServer.DI;
 using BrickController2.McpServer.Hosting;
@@ -81,6 +82,8 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterType<LinuxUiNavigator>().As<IUiNavigator>().SingleInstance();
             builder.RegisterType<LinuxUiDispatcher>().As<IUiDispatcher>().SingleInstance();
             builder.RegisterType<LinuxMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
+            // the QR code of the MCP access is a dialog of the web UI (the module registered a MAUI page presenter before)
+            builder.Register(_ => new LinuxQrPresenter(context.ShowQr)).As<IMcpQrPresenter>().SingleInstance();
 
             // the MCP tools of the optional USB advertiser stick (usb_stick_*)
             builder.RegisterType<UsbStickToolSet>().AsSelf().SingleInstance();
