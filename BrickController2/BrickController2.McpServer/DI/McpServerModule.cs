@@ -3,6 +3,7 @@ using System;
 using System.Threading.Tasks;
 using Autofac;
 using BrickController2.Extensions;
+using BrickController2.McpServer.Access;
 using BrickController2.McpServer.Ble;
 using BrickController2.McpServer.Diagnostics;
 using BrickController2.McpServer.Hosting;
@@ -126,6 +127,8 @@ public sealed class McpServerModule : Module
         builder.RegisterSettingsItem<McpTokenSettingsItem>()
             .WithParameter(dispatch)
             .WithParameter(TypedParameter.From(_copyText));
+        // Default presenter = MAUI modal page; hosts without MAUI pages (Linux web host) register their own afterwards.
+        builder.RegisterType<MauiQrPresenter>().As<IMcpQrPresenter>().WithParameter(dispatch).SingleInstance();
         builder.RegisterSettingsItem<McpBufferSettingsItem>().WithParameter(dispatch);
     }
 }

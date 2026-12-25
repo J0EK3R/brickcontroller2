@@ -1,6 +1,8 @@
 // Settings row "MCP token": copy the token / the claude command, or regenerate the token.
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using BrickController2.McpServer.Access;
 using BrickController2.McpServer.Hosting;
 using BrickController2.McpServer.Localization;
 using System.Collections.Generic;
@@ -11,8 +13,8 @@ using BrickController2.UI.Services.Translation;
 namespace BrickController2.McpServer.Settings;
 
 /// <summary>
-/// Pressing the row opens a selection: copy the token, copy the complete <c>claude mcp add</c> command, or regenerate
-/// the token (which disconnects all clients).
+/// Pressing the row opens a selection: copy the token, copy the complete <c>claude mcp add</c> command, show the
+/// complete access as a QR code, or regenerate the token (which disconnects all clients).
 /// </summary>
 public sealed class McpTokenSettingsItem : McpSettingsItemBase
 {
@@ -27,6 +29,11 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     public const string CopyCommand = "Copy claude command";
 
     /// <summary>
+    /// Selection entry: show the complete MCP access (URL and token) as a QR code.
+    /// </summary>
+    public const string ShowQr = "Show QR code";
+
+    /// <summary>
     /// Selection entry: create a new token.
     /// </summary>
     public const string Regenerate = "Regenerate token";
@@ -34,6 +41,7 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     private readonly IDialogService _dialogService;
     private readonly ITranslationService _translationService;
     private readonly Func<string, Task> _copyToClipboard;
+    private readonly IMcpQrPresenter _qrPresenter;
     private string _prefix = "-"; // cached: reading the token may block on SecureStorage, never do that in a getter
 
     /// <summary>
@@ -45,19 +53,27 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     /// <param name="texts">Translator of the module texts.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
     /// <param name="copyToClipboard">Puts text on the clipboard.</param>
+    /// <param name="qrPresenter">Shows the QR code of the access.</param>
     public McpTokenSettingsItem(
         IMcpServerService server,
         IDialogService dialogService,
         ITranslationService translationService,
         McpTexts texts,
         Action<Action> dispatch,
-        Func<string, Task> copyToClipboard)
+        Func<string, Task> copyToClipboard,
+        IMcpQrPresenter qrPresenter)
         : base(server, texts, dispatch)
     {
         _dialogService = dialogService;
         _translationService = translationService;
         _copyToClipboard = copyToClipboard;
+        _qrPresenter = qrPresenter;
     }
+
+    /// <summary>
+    /// How long a QR code stays on the screen before it closes by itself.
+    /// </summary>
+    internal TimeSpan QrTimeout { get; set; } = TimeSpan.FromSeconds(120);
 
     /// <inheritdoc />
     public override string TitleKey => Texts.Get("MCP token");
@@ -100,7 +116,7 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     protected internal override async Task OnPressedAsync()
     {
         // The picker shows translated entries; map the selected text back to the (English) constants.
-        var entries = new[] { CopyToken, CopyCommand, Regenerate }.ToDictionary(Texts.Get);
+        var entries = new[] { CopyToken, CopyCommand, ShowQr, Regenerate }.ToDictionary(Texts.Get);
         var result = await _dialogService.ShowSelectionDialogAsync(
             entries.Keys.ToArray(),
             TitleKey,
@@ -120,10 +136,59 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
             case CopyCommand:
                 await _copyToClipboard(Server.BuildClaudeCommand());
                 break;
+            case ShowQr:
+                await ShowQrAsync();
+                break;
             case Regenerate:
                 Server.RegenerateToken();
                 await RefreshPrefixAsync();
                 break;
         }
+    }
+
+    /// <summary>
+    /// Shows the QR code of the access, or explains why there is none. The code closes when the page disappears, the
+    /// server status changes (off, port change, new token) or after <see cref="QrTimeout"/>. Nothing here logs or stores the payload.
+    /// </summary>
+    private async Task ShowQrAsync()
+    {
+        // Reading the token and the network interfaces may block: keep it off the UI thread.
+        var access = await Task.Run(Server.GetAccess);
+        if (access.State != McpAccessState.Ok)
+        {
+            var key = access.State == McpAccessState.ServerOff ? "QrServerOff" : "QrNoAddress";
+            await _dialogService.ShowMessageBoxAsync(TitleKey, Texts.Get(key), _translationService.Translate("Ok"), DisappearingToken);
+            return;
+        }
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(DisappearingToken);
+        cts.CancelAfter(QrTimeout);
+        void OnChanged(object? sender, EventArgs e) => cts.Cancel();
+        Server.StatusChanged += OnChanged;
+        try
+        {
+            var content = new McpQrContent(
+                TitleKey,
+                Texts.Get("QrWarning"),
+                BuildCaption(access),
+                QrMatrix.Encode(access.Payload!),
+                Texts.Get("Close"));
+            await _qrPresenter.ShowAsync(content, cts.Token);
+        }
+        finally
+        {
+            Server.StatusChanged -= OnChanged;
+        }
+    }
+
+    /// <summary>
+    /// The readable address below the code (never the token), plus the other addresses if there are any.
+    /// </summary>
+    private string BuildCaption(McpAccess access)
+    {
+        var caption = Texts.Format("QrCaption", access.Url!);
+        return access.OtherUrls.Count == 0
+            ? caption
+            : caption + "\n" + Texts.Format("QrOthers", string.Join(", ", access.OtherUrls));
     }
 }
