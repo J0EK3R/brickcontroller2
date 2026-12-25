@@ -11,19 +11,27 @@ using BrickController2.PlatformServices.BluetoothLE;
 namespace BrickController2.McpServer.Control.Ble;
 
 /// <summary>
-/// Finds the raw profile of the device behind a BLE address.
+/// A device behind a BLE address together with its raw profile.
+/// </summary>
+/// <param name="DeviceId">Device id (device type and address).</param>
+/// <param name="Profile">Raw profile of the device type, or null.</param>
+public sealed record AddressDevice(string DeviceId, IRawProfile? Profile);
+
+/// <summary>
+/// Finds the devices (and their raw profiles) behind a BLE address. Several devices can share one address (virtual
+/// advertising devices), so the answer is a list.
 /// </summary>
 public interface IRawProfileLookup
 {
     /// <summary>
-    /// Returns the profile for the device with this address, or null.
+    /// Returns the devices with this address (empty when there is none).
     /// </summary>
     /// <param name="address">Device address.</param>
-    IRawProfile? ForAddress(string address);
+    IReadOnlyList<AddressDevice> ForAddress(string address);
 }
 
 /// <summary>
-/// Looks the device up in the device manager and selects the profile by <c>DeviceType.ToString()</c>, so the code
+/// Looks the devices up in the device manager and selects the profile by <c>DeviceType.ToString()</c>, so the code
 /// compiles in channels where the device type does not exist.
 /// </summary>
 public sealed class DeviceManagerRawProfileLookup : IRawProfileLookup
@@ -40,16 +48,18 @@ public sealed class DeviceManagerRawProfileLookup : IRawProfileLookup
     }
 
     /// <inheritdoc />
-    public IRawProfile? ForAddress(string address)
+    public IReadOnlyList<AddressDevice> ForAddress(string address)
     {
         try
         {
-            var device = BrickController2.McpServer.Tools.ToolJson.Snapshot(_deviceManager.Value.Devices).FirstOrDefault(d => string.Equals(d.Address, address, StringComparison.OrdinalIgnoreCase));
-            return device is null ? null : RawProfiles.Find(device.DeviceType.ToString());
+            return BrickController2.McpServer.Tools.ToolJson.Snapshot(_deviceManager.Value.Devices)
+                .Where(d => string.Equals(d.Address, address, StringComparison.OrdinalIgnoreCase))
+                .Select(d => new AddressDevice(d.Id, RawProfiles.Find(d.DeviceType.ToString())))
+                .ToList();
         }
         catch
         {
-            return null;
+            return [];
         }
     }
 }
@@ -98,7 +108,7 @@ public sealed class GatedBluetoothLEService : IBluetoothLEService
     public async Task<IBluetoothLEDevice?> GetKnownDeviceAsync(string address)
     {
         // Read the marker before the first await (it flows anyway, this keeps the intent obvious).
-        var owner = ConnectionOrigin.IsMcp(address) ? ConnectionOwner.Mcp : ConnectionOwner.App;
+        var mcpDeviceId = ConnectionOrigin.McpDeviceId(address);
         var device = await _inner.GetKnownDeviceAsync(address);
         if (device is null)
         {
@@ -107,14 +117,34 @@ public sealed class GatedBluetoothLEService : IBluetoothLEService
 
         try
         {
-            var wrapper = new GatedBluetoothLEDevice(device, address, owner, _profiles.ForAddress(address), _time, w => _registry.RemoveWrapper(address, w));
-            _registry.Register(address, owner, wrapper);
+            var candidates = _profiles.ForAddress(address);
+            var owner = mcpDeviceId is null ? ConnectionOwner.App : ConnectionOwner.Mcp;
+            var match = mcpDeviceId is null
+                ? (candidates.Count == 1 ? candidates[0] : null) // app connect: only an unambiguous address is registered
+                : new AddressDevice(mcpDeviceId, candidates.FirstOrDefault(c => string.Equals(c.DeviceId, mcpDeviceId, StringComparison.OrdinalIgnoreCase))?.Profile);
+
+            var deviceId = match?.DeviceId;
+            var wrapper = new GatedBluetoothLEDevice(device, address, owner, match?.Profile, _time, w => RemoveWrapper(deviceId, w));
+            if (deviceId is not null)
+            {
+                _registry.Register(deviceId, address, owner, wrapper);
+            }
+
             return wrapper;
         }
         catch
         {
             // Never break the connect: without the wrapper the device simply is not raw-capable.
             return device;
+        }
+    }
+
+    // Called when the wrapped connection ended; an unregistered (ambiguous) connection has nothing to remove.
+    private void RemoveWrapper(string? deviceId, GatedBluetoothLEDevice wrapper)
+    {
+        if (deviceId is not null)
+        {
+            _registry.RemoveWrapper(deviceId, wrapper);
         }
     }
 

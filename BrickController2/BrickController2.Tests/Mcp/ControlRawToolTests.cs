@@ -349,7 +349,7 @@ public class ControlRawToolTests : IDisposable
         var (device, ble) = await ReadyAsync();
         var hang = new TaskCompletionSource<bool>();
         ble.OnWrite = (_, _) => hang.Task;
-        var wrapper = _h.Registry.Get("AA")!.Wrapper!;
+        var wrapper = _h.Registry.Get(TestIds.Of("AA"))!.Wrapper!;
         var blocked = wrapper.WriteNoResponseAsync(ble.WriteCharacteristic, Encoding.ASCII.GetBytes("T00EW"), default);
         var before = device.OutputSnapshot().Length;
         var failed = 0;
@@ -380,7 +380,7 @@ public class ControlRawToolTests : IDisposable
             return hang.Task;
         }
 
-        var wrapper = _h.Registry.Get("AA")!.Wrapper!;
+        var wrapper = _h.Registry.Get(TestIds.Of("AA"))!.Wrapper!;
         var blocked = wrapper.WriteNoResponseAsync(ble.WriteCharacteristic, Encoding.ASCII.GetBytes("T00EW"), default);
         var stop = _h.Raw.SendStopAsync(device, "test");
         for (var i = 0; i < 6; i++)
@@ -461,7 +461,7 @@ public class ControlRawToolTests : IDisposable
         }
 
         await WaitFor(() => ble.Snapshot().Length >= 2);
-        var wrapper = _h.Registry.Get("AA")!.Wrapper!;
+        var wrapper = _h.Registry.Get(TestIds.Of("AA"))!.Wrapper!;
         await wrapper.WriteRawAsync([Encoding.ASCII.GetBytes(Drive)], TimeSpan.FromSeconds(1), default); // the late drive
         driveLock!.Dispose();
         await _h.Pump(stop, 20);
@@ -565,7 +565,7 @@ public class ControlRawToolTests : IDisposable
     public async Task GetOutputs_LastTelegramIsTheCompleteDriveMessageNeverTheAckOrTheHeartbeat()
     {
         var (device, ble) = await ReadyAsync();
-        var wrapper = _h.Registry.Get("AA")!.Wrapper!;
+        var wrapper = _h.Registry.Get(TestIds.Of("AA"))!.Wrapper!;
         var empty = new ControlOutputsToolDecorator(new GetOutputsTool(_h.DeviceManager.Object, _h.Traffic, _h.Outputs), _h.DeviceManager.Object, _h.Registry, _h.Leases, _h.Clock);
         (await ControlHarness.Run(empty))["devices"]![0]!["lastTelegram"].Should().BeNull("no drive message yet");
 
