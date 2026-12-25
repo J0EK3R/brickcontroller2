@@ -26,33 +26,44 @@ public enum ConnectionOwner
 
 /// <summary>
 /// Marks the async flow of an MCP connect. <c>Device.ConnectAsync</c> asks the BLE service for the device exactly once;
-/// the BLE decorator reads the marker there and so knows who started the connect without any core change.
+/// the BLE decorator reads the marker there and so knows who started the connect, and for which device id (several
+/// devices may share one address), without any core change.
 /// <see cref="AsyncLocal{T}"/> flows through the awaits of the connect and does not leak into concurrent flows.
 /// </summary>
 public static class ConnectionOrigin
 {
-    private static readonly AsyncLocal<string?> McpAddress = new();
+    private sealed record Marker(string DeviceId, string Address);
+
+    private static readonly AsyncLocal<Marker?> Current = new();
 
     /// <summary>
-    /// Marks the current flow as an MCP connect of the address until the scope is disposed.
+    /// Marks the current flow as an MCP connect of the device until the scope is disposed.
     /// </summary>
+    /// <param name="device">The device that is connected.</param>
+    public static IDisposable BeginMcp(Device device) => BeginMcp(device.Id, device.Address);
+
+    /// <summary>
+    /// Marks the current flow as an MCP connect of a device id at an address until the scope is disposed.
+    /// </summary>
+    /// <param name="deviceId">Id of the device that is connected.</param>
     /// <param name="address">Address of the device that is connected.</param>
-    public static IDisposable BeginMcp(string address)
+    public static IDisposable BeginMcp(string deviceId, string address)
     {
-        var previous = McpAddress.Value;
-        McpAddress.Value = address;
+        var previous = Current.Value;
+        Current.Value = new Marker(deviceId, address);
         return new Scope(previous);
     }
 
     /// <summary>
-    /// Whether the current flow is an MCP connect of this address.
+    /// The id of the device when the current flow is an MCP connect of this address, otherwise null.
     /// </summary>
     /// <param name="address">Device address.</param>
-    public static bool IsMcp(string address) => string.Equals(McpAddress.Value, address, StringComparison.OrdinalIgnoreCase);
+    public static string? McpDeviceId(string address)
+        => Current.Value is { } marker && string.Equals(marker.Address, address, StringComparison.OrdinalIgnoreCase) ? marker.DeviceId : null;
 
-    private sealed class Scope(string? previous) : IDisposable
+    private sealed class Scope(Marker? previous) : IDisposable
     {
-        public void Dispose() => McpAddress.Value = previous;
+        public void Dispose() => Current.Value = previous;
     }
 }
 
@@ -64,15 +75,22 @@ public sealed class ConnectionEntry
     /// <summary>
     /// Creates the entry.
     /// </summary>
+    /// <param name="deviceId">Device id (device type and address); the key of the entry.</param>
     /// <param name="address">Device address.</param>
     /// <param name="owner">Who connected.</param>
     /// <param name="wrapper">The BLE wrapper of this connection (null for devices without BLE).</param>
-    public ConnectionEntry(string address, ConnectionOwner owner, GatedBluetoothLEDevice? wrapper)
+    public ConnectionEntry(string deviceId, string address, ConnectionOwner owner, GatedBluetoothLEDevice? wrapper)
     {
+        DeviceId = deviceId;
         Address = address;
         Owner = owner;
         Wrapper = wrapper;
     }
+
+    /// <summary>
+    /// Device id (device type and address). Several devices can share an address, the id is unique.
+    /// </summary>
+    public string DeviceId { get; }
 
     /// <summary>
     /// Device address.
@@ -106,8 +124,8 @@ public sealed class ConnectionEntry
 }
 
 /// <summary>
-/// Registry address to connection. Entries are created by the BLE decorator (one per connect), completed by the connect
-/// tool and removed when the connection ends. The device state is always checked on use, a stale entry is harmless.
+/// Registry device id to connection (one entry per device, never shared between devices of one address). Entries are
+/// created by the BLE decorator (one per connect), completed by the connect tool and removed when the connection ends. The device state is always checked on use, a stale entry is harmless.
 /// </summary>
 public sealed class ConnectionRegistry
 {
@@ -115,31 +133,32 @@ public sealed class ConnectionRegistry
     private readonly Dictionary<string, ConnectionEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Registers (replaces) the entry of an address; called for every connect.
+    /// Registers (replaces) the entry of a device; called for every connect.
     /// </summary>
+    /// <param name="deviceId">Device id.</param>
     /// <param name="address">Device address.</param>
     /// <param name="owner">Who connects.</param>
     /// <param name="wrapper">The BLE wrapper.</param>
-    public ConnectionEntry Register(string address, ConnectionOwner owner, GatedBluetoothLEDevice? wrapper)
+    public ConnectionEntry Register(string deviceId, string address, ConnectionOwner owner, GatedBluetoothLEDevice? wrapper)
     {
-        var entry = new ConnectionEntry(address, owner, wrapper);
+        var entry = new ConnectionEntry(deviceId, address, owner, wrapper);
         lock (_lock)
         {
-            _entries[address] = entry;
+            _entries[deviceId] = entry;
         }
 
         return entry;
     }
 
     /// <summary>
-    /// Finds the entry of an address.
+    /// Finds the entry of a device id.
     /// </summary>
-    /// <param name="address">Device address.</param>
-    public ConnectionEntry? Get(string address)
+    /// <param name="deviceId">Device id.</param>
+    public ConnectionEntry? Get(string deviceId)
     {
         lock (_lock)
         {
-            return _entries.GetValueOrDefault(address);
+            return _entries.GetValueOrDefault(deviceId);
         }
     }
 
@@ -152,10 +171,10 @@ public sealed class ConnectionRegistry
     {
         lock (_lock)
         {
-            if (!_entries.TryGetValue(device.Address, out var entry) || entry.Owner != ConnectionOwner.Mcp)
+            if (!_entries.TryGetValue(device.Id, out var entry) || entry.Owner != ConnectionOwner.Mcp)
             {
-                entry = new ConnectionEntry(device.Address, ConnectionOwner.Mcp, null);
-                _entries[device.Address] = entry;
+                entry = new ConnectionEntry(device.Id, device.Address, ConnectionOwner.Mcp, null);
+                _entries[device.Id] = entry;
             }
 
             entry.Device = device;
@@ -182,7 +201,7 @@ public sealed class ConnectionRegistry
     /// <param name="device">The device.</param>
     public ConnectionEntry? GetOwned(Device device)
     {
-        var entry = Get(device.Address);
+        var entry = Get(device.Id);
         return entry is { Owner: ConnectionOwner.Mcp, Device: not null } && device.DeviceState != DeviceState.Disconnected ? entry : null;
     }
 
@@ -194,9 +213,9 @@ public sealed class ConnectionRegistry
     {
         lock (_lock)
         {
-            if (_entries.TryGetValue(entry.Address, out var current) && ReferenceEquals(current, entry))
+            if (_entries.TryGetValue(entry.DeviceId, out var current) && ReferenceEquals(current, entry))
             {
-                _entries.Remove(entry.Address);
+                _entries.Remove(entry.DeviceId);
             }
         }
     }
@@ -204,16 +223,16 @@ public sealed class ConnectionRegistry
     /// <summary>
     /// Removes the entry of a BLE wrapper whose connection ended.
     /// </summary>
-    /// <param name="address">Device address.</param>
+    /// <param name="deviceId">Device id.</param>
     /// <param name="wrapper">The wrapper that ended.</param>
-    public void RemoveWrapper(string address, GatedBluetoothLEDevice wrapper)
+    public void RemoveWrapper(string deviceId, GatedBluetoothLEDevice wrapper)
     {
         lock (_lock)
         {
-            if (_entries.TryGetValue(address, out var current) && ReferenceEquals(current.Wrapper, wrapper) && current.Device is null)
+            if (_entries.TryGetValue(deviceId, out var current) && ReferenceEquals(current.Wrapper, wrapper) && current.Device is null)
             {
                 // MCP-adopted entries are removed by the session (it needs them to clean up the leases).
-                _entries.Remove(address);
+                _entries.Remove(deviceId);
             }
         }
     }
