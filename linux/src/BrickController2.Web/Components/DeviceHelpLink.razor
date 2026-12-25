@@ -4,7 +4,7 @@
 
 @if (Pages.TopicFor(Type) is { } topic)
 {
-    <a class="btn @Class" id="@Id" href="help/@topic" title="Help for @Names.Of(Type)" aria-label="Help for @Names.Of(Type)" data-help-topic="@topic"><Icon Name="help" />Help</a>
+    <a class="btn @Class" id="@Id" href="help/@topic" title="@L["Help for {0}", Names.Of(Type)]" aria-label="@L["Help for {0}", Names.Of(Type)]" data-help-topic="@topic"><Icon Name="help" />@C["Help"]</a>
 }
 
 @code {

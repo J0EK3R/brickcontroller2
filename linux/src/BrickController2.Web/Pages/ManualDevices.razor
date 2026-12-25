@@ -5,22 +5,22 @@
 @inject NavigationManager Nav
 @inject ToastService Toasts
 
-<PageHeader Title="Add devices manually" Subtitle="Tick the devices you want to have, untick the ones you want to remove." BackHref="devices">
+<PageHeader Title="@C["AddDevicesManually"]" Subtitle="@L["Tick the devices you want to have, untick the ones you want to remove."]" BackHref="devices">
     <Actions>
-        <button class="primary" id="manual-apply" disabled="@_plan.IsEmpty" @onclick="ApplyAsync"><Icon Name="check" />Apply@(_plan.IsEmpty ? "" : $" ({_plan.ToCreate.Count} add, {_plan.ToDelete.Count} remove)")</button>
+        <button class="primary" id="manual-apply" disabled="@_plan.IsEmpty" @onclick="ApplyAsync"><Icon Name="check" />@L["Apply"]@(_plan.IsEmpty ? "" : " " + L["({0} add, {1} remove)", _plan.ToCreate.Count, _plan.ToDelete.Count])</button>
     </Actions>
 </PageHeader>
 
 <div class="toolbar">
-    <input class="search" type="search" id="manual-search" placeholder="Search vendor, type or name" @bind="_search" @bind:event="oninput" />
-    <button @onclick="() => SetAll(true)">Expand all</button>
-    <button @onclick="() => SetAll(false)">Collapse all</button>
+    <input class="search" type="search" id="manual-search" placeholder="@L["Search vendor, type or name"]" @bind="_search" @bind:event="oninput" />
+    <button @onclick="() => SetAll(true)">@L["Expand all"]</button>
+    <button @onclick="() => SetAll(false)">@L["Collapse all"]</button>
     <ViewMenu StorageKey="manual" @bind-Mode="_mode" />
 </div>
 
 @if (_groups.Count == 0)
 {
-    <EmptyState Icon="device" Title="No manual devices available" Text="This host has no devices that can be added by hand." />
+    <EmptyState Icon="device" Title="@L["No manual devices available"]" Text="@L["This host has no devices that can be added by hand."]" />
 }
 
 <div class="stack" id="manual-list">
@@ -43,7 +43,7 @@
                     <Leading Context="entry">
                         <input type="checkbox" aria-label="@entry.Data.Name" checked="@_ticked.Contains(entry.Key)" @onchange="e => Tick(entry, (bool)(e.Value ?? false))" />
                     </Leading>
-                    <Badges Context="entry">@if (entry.Existing is not null) { <span class="badge ok">added</span> }</Badges>
+                    <Badges Context="entry">@if (entry.Existing is not null) { <span class="badge ok">@L["added"]</span> }</Badges>
                     <Actions Context="entry"><DeviceHelpLink Type="entry.Data.DeviceType" /></Actions>
                 </ListView>
             }
@@ -60,10 +60,10 @@
     private ListViewMode _mode = ListViewMode.Details; // closest to the old checklist; replaced by the remembered choice
 
     // columns of the Details view (the picture and the name come first)
-    private readonly IReadOnlyList<ListColumn<ManualEntry>> _columns =
+    private IReadOnlyList<ListColumn<ManualEntry>> _columns =>
     [
-        new("Address", e => e.Data.Address, e => e.Data.Address, Mono: true),
-        new("Status", e => e.Existing is null ? "available" : "added", e => e.Existing is not null),
+        new(L["Address"], e => e.Data.Address, e => e.Data.Address, Mono: true),
+        new(L["Status"], e => e.Existing is null ? L["available"] : L["added"], e => e.Existing is not null),
     ];
 
     /// <inheritdoc />
@@ -134,14 +134,14 @@
     {
         if (_plan.ToDelete.Count > 0)
         {
-            var text = "These devices will be deleted:\n" + string.Join("\n", _plan.ToDelete.Select(d => "- " + d.Name));
+            var text = L["These devices will be deleted:"] + "\n" + string.Join("\n", _plan.ToDelete.Select(d => "- " + d.Name));
             var users = Manual.CreationsUsing(_plan.ToDelete);
             if (users.Count > 0)
             {
-                text += $"\n\nCreations that use them: {string.Join(", ", users)}";
+                text += "\n\n" + L["Creations that use them: {0}", string.Join(", ", users)];
             }
 
-            if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, "Apply", T.Translate("Cancel"), default))
+            if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, L["Apply"], T.Translate("Cancel"), default))
             {
                 return;
             }
@@ -149,7 +149,7 @@
 
         var plan = _plan;
         await Dialogs.ShowProgressDialogAsync(false, (_, _) => Manual.ApplyAsync(plan), T.Translate("Applying"));
-        Toasts.Show($"Added {plan.ToCreate.Count}, removed {plan.ToDelete.Count} device(s)");
+        Toasts.Show(L["Added {0}, removed {1} device(s)", plan.ToCreate.Count, plan.ToDelete.Count]);
         Nav.NavigateTo("devices");
     }
 }
