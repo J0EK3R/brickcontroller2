@@ -81,8 +81,8 @@ public static class SettingsTopics
     private static readonly (string Id, string Title, SettingsTopicKind Kind, string[] Keywords)[] Fixed =
     [
         ("appearance", "Appearance", SettingsTopicKind.Appearance, ["theme", "dark", "light", "system", "colour", "language", "deutsch", "english", "german"]),
-        (WebAccessId, "Web access", SettingsTopicKind.WebAccess, ["access token", "login", "password", "regenerate", "security"]),
-        ("host", "Host", SettingsTopicKind.Host, ["data folder", "listen url", "bluetooth adapter", "advertising", "simulation", "settings.json"]),
+        (WebAccessId, "Web access", SettingsTopicKind.WebAccess, ["Access token", "login", "password", "regenerate", "security"]),
+        ("host", "Host", SettingsTopicKind.Host, ["Data folder", "Listen URL", "Bluetooth adapter", "advertising", "Simulation", "settings.json"]),
     ];
 
     /// <summary>
