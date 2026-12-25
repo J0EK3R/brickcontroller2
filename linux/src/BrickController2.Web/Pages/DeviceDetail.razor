@@ -37,7 +37,7 @@
             <StateBadge State="_device.DeviceState" />
             @if (_device.BatteryVoltage != "-")
             {
-                <span class="badge" title="@L["Battery"]"><Icon Name="battery" Class="tiny" />@_device.BatteryVoltage@_device.BatteryVoltageSign</span>
+                <span class="badge" title="@C["Battery"]"><Icon Name="battery" Class="tiny" />@_device.BatteryVoltage@_device.BatteryVoltageSign</span>
             }
             @if (_device.FirmwareVersion != "-")
             {
