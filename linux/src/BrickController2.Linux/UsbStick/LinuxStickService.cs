@@ -73,8 +73,8 @@ public sealed class LinuxStickService : IDisposable
     // After this many polls without a change an unanswered candidate is probed again (the chip may still be booting).
     private const int RetryTicks = 5;
 
-    // The longest a device creation waits for the probe of the stick (device creation is synchronous in BrickController2).
-    private static readonly TimeSpan CreateProbeTimeout = TimeSpan.FromSeconds(1);
+    // Default of the longest time a device creation waits for the probe of the stick (device creation is synchronous in BrickController2).
+    private static readonly TimeSpan DefaultCreateProbeTimeout = TimeSpan.FromSeconds(1);
 
     private readonly IStickLocator _locator;
     private readonly IPreferencesService _preferences;
@@ -84,6 +84,7 @@ public sealed class LinuxStickService : IDisposable
     private readonly TimeProvider _clock;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _pollInterval;
+    private readonly TimeSpan _createProbeTimeout;
     private readonly object _lock = new();
     private readonly List<LinuxStickAdvertiserDevice> _devices = new();
     private UsbStickConnection _connection;
@@ -104,13 +105,15 @@ public sealed class LinuxStickService : IDisposable
     /// <param name="clock">Clock of the connection (tests pass a fake clock).</param>
     /// <param name="delay">Waits between two polls (tests pass a fake that does not sleep).</param>
     /// <param name="pollInterval">Time between two polls; default one second.</param>
+    /// <param name="createProbeTimeout">Longest wait of a device creation for the probe of the stick; default one second (tests on a loaded machine pass more).</param>
     public LinuxStickService(
         IStickLocator locator,
         IPreferencesService preferences,
         ILoggerFactory loggers,
         TimeProvider? clock = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        TimeSpan? createProbeTimeout = null)
     {
         _locator = locator;
         _preferences = preferences;
@@ -120,6 +123,7 @@ public sealed class LinuxStickService : IDisposable
         _clock = clock ?? TimeProvider.System;
         _delay = delay ?? Task.Delay;
         _pollInterval = pollInterval ?? TimeSpan.FromSeconds(1);
+        _createProbeTimeout = createProbeTimeout ?? DefaultCreateProbeTimeout;
         _tuning = _tuningStore.Load();
         _connection = CreateConnection();
         TestAdvertiser = new StickTestAdvertiser(this);
@@ -573,7 +577,7 @@ public sealed class LinuxStickService : IDisposable
         try
         {
             var probe = Task.Run(() => connection.TryConnectAsync());
-            return probe.Wait(CreateProbeTimeout) && probe.Result;
+            return probe.Wait(_createProbeTimeout) && probe.Result;
         }
         catch (Exception ex)
         {
