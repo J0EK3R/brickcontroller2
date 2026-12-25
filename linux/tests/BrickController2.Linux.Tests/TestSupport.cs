@@ -1,8 +1,16 @@
 // TestSupport: shared helpers for the host tests (temp data folder, composed container with the simulated Bluetooth stack).
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
+using Autofac.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.Linux.Composition;
@@ -85,6 +93,13 @@ public sealed class Harness : IDisposable
             // fast watchdog and a short circuit grace so the dead-man tests run in a blink
             b.RegisterInstance(new PlayOptions { WatchdogInterval = TimeSpan.FromMilliseconds(30), ConnectTimeout = TimeSpan.FromSeconds(10) });
             b.Register(_ => new CircuitRegistry(TimeSpan.FromMilliseconds(250))).AsSelf().As<ICircuitRegistry>().SingleInstance();
+            // what components need from the web host when they are rendered in a test (see RenderAsync)
+            var web = new ServiceCollection();
+            web.AddLocalization();
+            web.AddSingleton<NavigationManager, TestNavigationManager>();
+            web.AddSingleton<Microsoft.JSInterop.IJSRuntime, NullJSRuntime>();
+            web.AddScoped<ToastService>();
+            b.Populate(web);
         });
     }
 
@@ -140,6 +155,32 @@ public sealed class Harness : IDisposable
         return (creation, profile);
     }
 
+    /// <summary>
+    /// Renders a component to static HTML (no interactivity) the way a circuit of the given UI culture would.
+    /// </summary>
+    /// <typeparam name="T">Component type.</typeparam>
+    /// <param name="language">Culture name, "en" or "de".</param>
+    /// <param name="parameters">Component parameters.</param>
+    public async Task<string> RenderAsync<T>(string language, IDictionary<string, object?>? parameters = null) where T : IComponent
+    {
+        var previous = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
+        await using var provider = new AutofacServiceProvider(Container);
+        await using var renderer = new HtmlRenderer(provider, NullLoggerFactory.Instance);
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+            return await renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var output = await renderer.RenderComponentAsync<T>(ParameterView.FromDictionary(parameters ?? new Dictionary<string, object?>()));
+                return System.Net.WebUtility.HtmlDecode(output.ToHtmlString()); // readable umlauts in assertions
+            });
+        }
+        finally
+        {
+            (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture) = previous;
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -173,4 +214,33 @@ public static class Wait
 
         return condition();
     }
+}
+
+/// <summary>
+/// Navigation manager of the static render tests: always at the root of a test server.
+/// </summary>
+public sealed class TestNavigationManager : NavigationManager
+{
+    /// <summary>
+    /// Creates the manager.
+    /// </summary>
+    public TestNavigationManager()
+    {
+        Initialize("http://localhost/", "http://localhost/");
+    }
+
+    /// <inheritdoc />
+    protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).ToString();
+}
+
+/// <summary>
+/// JavaScript runtime of the static render tests: every call returns the default value.
+/// </summary>
+public sealed class NullJSRuntime : Microsoft.JSInterop.IJSRuntime
+{
+    /// <inheritdoc />
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => default;
+
+    /// <inheritdoc />
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => default;
 }
