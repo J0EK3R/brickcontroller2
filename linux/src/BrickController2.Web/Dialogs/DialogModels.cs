@@ -294,3 +294,39 @@ public sealed class GameControllerEventDialogModel : DialogModel
     /// <inheritdoc />
     public override void Cancel() => _done.TrySetResult(new GameControllerEventDialogResult(false, InputDeviceEventType.Axis, string.Empty));
 }
+
+/// <summary>
+/// A QR code with a warning and a close button. Holds the drawn code (SVG), never the text the code encodes.
+/// </summary>
+public sealed class QrDialogModel : DialogModel
+{
+    private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// The warning above the code.
+    /// </summary>
+    public string Warning { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Readable address(es) below the code, one per line.
+    /// </summary>
+    public string Caption { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The code as SVG markup (shapes only, produced by the extension's renderer).
+    /// </summary>
+    public string Svg { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Text of the close button.
+    /// </summary>
+    public string CloseText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Completes when the dialog was closed.
+    /// </summary>
+    public Task Completion => _done.Task;
+
+    /// <inheritdoc />
+    public override void Cancel() => _done.TrySetResult();
+}

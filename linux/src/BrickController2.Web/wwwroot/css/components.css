@@ -59,6 +59,11 @@ input[type=checkbox].switch:checked::after { transform: translateX(18px); }
 .modal .choices { display: flex; flex-direction: column; gap: 6px; padding: 6px 18px 4px; overflow: auto; }
 .modal .choices button { justify-content: flex-start; white-space: normal; text-align: left; min-height: var(--touch); }
 .modal input[type=text], .modal input:not([type]), .modal input[type=password], .modal input[type=number] { width: 100%; }
+.modal .warn { font-weight: 600; color: var(--bad); }
+/* the code is always black on white (also in the dark theme): scanners need dark modules on a light background */
+.modal .qr { background: #fff; align-self: center; width: min(90vw, 70vh, 420px); aspect-ratio: 1; margin: 4px 18px; border: 1px solid var(--border); }
+.modal .qr svg { display: block; width: 100%; height: 100%; }
+.modal .qr-caption { text-align: center; white-space: pre-line; font-size: var(--fs-s); }
 .progress { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
 .progress > i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .progress.busy > i { width: 40%; animation: slide 1.1s linear infinite; }

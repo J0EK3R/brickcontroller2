@@ -1,0 +1,15 @@
+@* Body of the QR code dialog: header, warning, the drawn code, the readable address and the close button. *@
+<header>@Model.Title</header>
+<div class="body warn">@Model.Warning</div>
+@* the SVG is produced by our own renderer: only integers and fixed element names, no text of the user *@
+<div class="qr" role="img" aria-label="@Model.Title">@((MarkupString)Model.Svg)</div>
+<div class="body qr-caption">@Model.Caption</div>
+<footer><button class="primary" @onclick="Model.Cancel">@Model.CloseText</button></footer>
+
+@code {
+    /// <summary>
+    /// The dialog model (texts and the drawn code).
+    /// </summary>
+    [Parameter, EditorRequired]
+    public QrDialogModel Model { get; set; } = default!;
+}

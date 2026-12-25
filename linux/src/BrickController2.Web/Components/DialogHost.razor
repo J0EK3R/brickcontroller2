@@ -3,6 +3,7 @@
 @inject IDialogServerHost DialogHosting
 @inject IInputDeviceEventService InputEvents
 @inject IJSRuntime JS
+@inject QrRelay Qr
 @if (_server.Current is { } dialog)
 {
     <div class="backdrop" @onclick="dialog.Cancel" @onkeydown="e => OnKey(e, dialog)">
@@ -53,6 +54,9 @@
                         <footer><button @onclick="progress.Cancel">@progress.CancelText</button></footer>
                     }
                     break;
+                case QrDialogModel qr:
+                    <QrDialogBody Model="qr" />
+                    break;
                 case GameControllerEventDialogModel pad:
                     <header>@pad.Title</header>
                     <div class="body">@pad.Message</div>
@@ -65,6 +69,7 @@
 
 @code {
     private readonly WebDialogServer _server = new();
+    private Func<QrDialogRequest, CancellationToken, Task>? _qrHandler;
     private DialogModel? _shown;
 
     /// <inheritdoc />
@@ -74,6 +79,9 @@
         _server.Changed += OnChanged;
         // the most recently opened browser tab shows the dialogs
         DialogHosting.RegisterDialogServer(_server);
+        // host side code (the MCP token row) shows its QR code in the same tab
+        _qrHandler = _server.ShowQrAsync;
+        Qr.SetHandler(_qrHandler);
     }
 
     // Moves the keyboard focus into a freshly opened dialog.
@@ -125,6 +133,7 @@
     {
         _server.Changed -= OnChanged;
         DialogHosting.UnregisterDialogServer(_server);
+        Qr.ClearHandler(_qrHandler!);
         // a dialog that is still open must not block its caller after the tab is gone
         _server.Current?.Cancel();
     }
