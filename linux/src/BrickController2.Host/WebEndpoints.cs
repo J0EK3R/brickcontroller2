@@ -1,7 +1,9 @@
 // WebEndpoints: session guard, login/logout pages, token regeneration and /healthz in front of the Blazor endpoints.
 using System;
+using System.Globalization;
 using System.Net;
 using System.Threading.Tasks;
+using BrickController2.Web.Services;
 using Microsoft.AspNetCore.Http;
 
 namespace BrickController2.Host;
@@ -18,6 +20,8 @@ public sealed class WebEndpoints
     private readonly string _version;
     private readonly Action<bool> _persistRequired;
     private readonly Action<bool> _persistBlockEmbedding;
+    private readonly UiLanguageSetting _language;
+    private readonly Action<string> _persistLanguage;
 
     /// <summary>
     /// Creates the endpoint set.
@@ -27,8 +31,13 @@ public sealed class WebEndpoints
     /// <param name="version">Version text for /healthz.</param>
     /// <param name="persistRequired">Stores the "login required" choice in settings.json.</param>
     /// <param name="persistBlockEmbedding">Stores the "block embedding" choice in settings.json.</param>
-    public WebEndpoints(WebAuth auth, TokenStore tokens, string version, Action<bool> persistRequired, Action<bool> persistBlockEmbedding)
+    /// <param name="language">Live UI language setting, changed by <c>POST /settings/language</c>.</param>
+    /// <param name="persistLanguage">Stores the UI language choice in settings.json.</param>
+    public WebEndpoints(WebAuth auth, TokenStore tokens, string version, Action<bool> persistRequired, Action<bool> persistBlockEmbedding,
+        UiLanguageSetting language, Action<string> persistLanguage)
     {
+        _language = language;
+        _persistLanguage = persistLanguage;
         _persistBlockEmbedding = persistBlockEmbedding;
         _persistRequired = persistRequired;
         _auth = auth;
@@ -80,6 +89,12 @@ public sealed class WebEndpoints
         if (path == "/settings/embedding")
         {
             await SwitchEmbeddingAsync(ctx);
+            return;
+        }
+
+        if (path == "/settings/language")
+        {
+            await SwitchLanguageAsync(ctx);
             return;
         }
 
@@ -264,6 +279,41 @@ public sealed class WebEndpoints
         _persistBlockEmbedding(block);
         _auth.SetBlockEmbedding(block);
         ctx.Response.Redirect(block ? "/settings/web-access?embedding=on" : "/settings/web-access?embedding=off");
+    }
+
+    /// <summary>
+    /// POST /settings/language (form field language=system|en|de): stores the UI language. Persists first, then changes the
+    /// run-time state, so a failed write leaves the old language in place. The redirect is a new page load and thereby a
+    /// new Blazor circuit in the new language.
+    /// </summary>
+    private async Task SwitchLanguageAsync(HttpContext ctx)
+    {
+        if (!HttpMethods.IsPost(ctx.Request.Method))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
+        // a form post of our own page always carries its Origin
+        if (!ctx.Request.Headers.ContainsKey("Origin") || !OriginOk(ctx.Request))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var form = await ctx.Request.ReadFormAsync();
+        var choice = form["language"].ToString();
+        if (!UiLanguage.IsValid(choice))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        _persistLanguage(choice);
+        _language.Set(choice);
+        // work without a request (MCP, MQTT, background jobs) follows an explicit choice, else English
+        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(UiLanguage.ForServer(choice));
+        ctx.Response.Redirect("/settings/appearance?language=changed");
     }
 
     /// <summary>
