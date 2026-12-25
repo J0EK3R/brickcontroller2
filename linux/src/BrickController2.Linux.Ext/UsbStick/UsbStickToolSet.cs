@@ -1,0 +1,445 @@
+// UsbStickToolSet: the MCP tools usb_stick_* for the optional USB advertiser stick of the Linux host.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using BrickController2.Linux.UsbStick;
+using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Tools;
+using BrickController2.McpServer.Protocol;
+using BrickController2.McpServer.Tools;
+
+namespace BrickController2.Linux.Ext.UsbStick;
+
+/// <summary>
+/// Builds the stick tools on top of <see cref="LinuxStickService"/>, <see cref="StickFlasher"/> and <see cref="StickFirmwareFeatures"/>.
+/// Reading tools work always; everything that changes the stick or the setting needs "allow control", sending test telegrams needs
+/// "allow raw send" as well (arbitrary manufacturer data), and flashing additionally needs <c>confirm: true</c>.
+/// </summary>
+public sealed class UsbStickToolSet
+{
+    private static readonly string[] Modes = ["off", "auto", "only"];
+    private static readonly string[] Pdus = ["ind", "scan", "nonconn"];
+    private readonly LinuxStickService _stick;
+    private readonly StickFlasher _flasher;
+    private readonly StickFirmwareFeatures _firmware;
+    private readonly ControlGate _gate;
+
+    /// <summary>
+    /// Creates the set.
+    /// </summary>
+    /// <param name="stick">The stick service.</param>
+    /// <param name="flasher">The firmware flasher.</param>
+    /// <param name="firmware">Statistics and tuning of protocol 1.2.</param>
+    /// <param name="gate">Policy gate.</param>
+    public UsbStickToolSet(LinuxStickService stick, StickFlasher flasher, StickFirmwareFeatures firmware, ControlGate gate)
+    {
+        _stick = stick;
+        _flasher = flasher;
+        _firmware = firmware;
+        _gate = gate;
+    }
+
+    /// <summary>
+    /// Number of tools in <see cref="All"/>.
+    /// </summary>
+    public const int ToolCount = 11;
+
+    /// <summary>
+    /// All tools of the set, in the order of the documentation. Built once.
+    /// </summary>
+    public IReadOnlyList<UsbStickTool> All => _all ??=
+    [
+        Status, SetMode, GetParams, SetParams, Stats, TestAdvertise, Reset, Flash, FlashStatus, GetFirmwareTuning, SetFirmwareTuning,
+    ];
+
+    private IReadOnlyList<UsbStickTool>? _all;
+
+    /// <summary>usb_stick_status.</summary>
+    public UsbStickTool Status => new(
+        "usb_stick_status",
+        "State of the optional USB advertiser stick of this Linux host: mode (off, auto, only), state (not_found, connected, idle, lost, incompatible), port, firmware and protocol version, limits (sets, intervals), the sets in use and the serial devices that look like a stick. 'probe' opens the port and asks the stick (also with mode off).",
+        true,
+        ControlSchema.Object([], ("probe", ControlSchema.Boolean("Open the port and ask the stick before answering.", false))),
+        ["probe"],
+        async (args, ct) =>
+        {
+            if (args.GetBool("probe", false))
+            {
+                await _stick.EnsureConnectedAsync(forceProbe: true, ct).ConfigureAwait(false);
+            }
+
+            return Describe();
+        });
+
+    /// <summary>usb_stick_set_mode.</summary>
+    public UsbStickTool SetMode => new(
+        "usb_stick_set_mode",
+        "Sets the USB advertiser mode (needs 'allow control'): off = kernel advertiser only (default), auto = stick if present, kernel advertiser otherwise, only = stick or nothing. The setting is stored. Devices that already advertise keep their advertiser until they reconnect.",
+        false,
+        ControlSchema.Object(["mode"], ("mode", Schema.String("New mode.", Modes))),
+        ["mode"],
+        (args, _) =>
+        {
+            _gate.RequireControl();
+            _stick.Mode = LinuxUsbAdvertiserModes.TryParse(args.GetRequiredString("mode"), out var mode) ? mode : throw new McpArgumentException("Argument 'mode' must be off, auto or only.");
+            return Task.FromResult(Describe());
+        });
+
+    /// <summary>usb_stick_get_params.</summary>
+    public UsbStickTool GetParams => new(
+        "usb_stick_get_params",
+        "Parameters that apply to the sets the host starts on the stick: 'host' = overrides of interval (0.625 ms units, 32..16384) and TX power (dBm) that replace what the devices ask for (null = no override), 'limits' of the firmware, and, when the firmware speaks protocol 1.2, 'firmware' = its tuning values (chanMap, intervalSpread, updateMode).",
+        true,
+        ControlSchema.Object([]),
+        [],
+        async (_, _) =>
+        {
+            var answer = new JsonObject { ["host"] = DescribeTuning(_stick.Tuning), ["limits"] = DescribeCapabilities(_stick.GetStatus().Capabilities) };
+            answer["firmware"] = await ReadFirmwareTuningAsync().ConfigureAwait(false);
+            return answer;
+        });
+
+    /// <summary>usb_stick_set_params.</summary>
+    public UsbStickTool SetParams => new(
+        "usb_stick_set_params",
+        "Changes the host overrides of the sets on the stick (needs 'allow control'): intervalUnits (32..16384, 0.625 ms units) and txPowerDbm replace what the devices request; clear removes both overrides. restartSets (default true) stops and starts the running device sets so the values take effect; persist stores them over a restart of the host.",
+        false,
+        ControlSchema.Object(
+            [],
+            ("intervalUnits", ControlSchema.Integer("Advertising interval override in 0.625 ms units.", 32, 16384)),
+            ("txPowerDbm", ControlSchema.Integer("TX power override in dBm.", -127, 20)),
+            ("clear", ControlSchema.Boolean("Remove both overrides before applying the other arguments.", false)),
+            ("restartSets", ControlSchema.Boolean("Restart the running device sets afterwards.", true)),
+            ("persist", ControlSchema.Boolean("Keep the overrides over a restart of the host.", false))),
+        ["intervalUnits", "txPowerDbm", "clear", "restartSets", "persist"],
+        async (args, _) =>
+        {
+            _gate.RequireControl();
+            var current = args.GetBool("clear", false) ? new StickTuning() : _stick.Tuning;
+            var tuning = current with
+            {
+                IntervalUnits = args.Has("intervalUnits") ? (ushort)args.GetInt("intervalUnits", 0, 32, 16384) : current.IntervalUnits,
+                TxPowerDbm = args.Has("txPowerDbm") ? (sbyte)args.GetInt("txPowerDbm", 0, -127, 20) : current.TxPowerDbm,
+            };
+            if (_stick.SetTuning(tuning, args.GetBool("persist", false)) is { } problem)
+            {
+                throw new McpArgumentException(problem);
+            }
+
+            var restarted = args.GetBool("restartSets", true) ? await _stick.RestartDevicesAsync().ConfigureAwait(false) : 0;
+            return new JsonObject { ["host"] = DescribeTuning(_stick.Tuning), ["restartedSets"] = restarted };
+        });
+
+    /// <summary>usb_stick_stats.</summary>
+    public UsbStickTool Stats => new(
+        "usb_stick_stats",
+        "Latency and error figures of the stick: host side (SET_START / SET_UPDATE round trips min/avg/max/p95 in ms, failed requests, losses, reconnects; processing time of the stick for the telegrams of usb_stick_test_advertise), optionally 'sample' (asks the stick: running sets, parse errors, uptime) and, with protocol 1.2, 'firmware' (its own counters: frames, update processing time, BLE errors). 'reset' zeroes the host counters (and with firmware=true those of the firmware) after reading and needs 'allow control'.",
+        false,
+        ControlSchema.Object(
+            [],
+            ("sample", ControlSchema.Boolean("Ask the stick for its status now.", false)),
+            ("firmware", ControlSchema.Boolean("Include the counters of the firmware (protocol 1.2).", false)),
+            ("reset", ControlSchema.Boolean("Zero the counters after reading.", false))),
+        ["sample", "firmware", "reset"],
+        async (args, _) =>
+        {
+            var reset = args.GetBool("reset", false);
+            if (reset)
+            {
+                _gate.RequireControl();
+            }
+
+            var answer = new JsonObject { ["host"] = DescribeStatistics(_stick.Statistics.Snapshot(reset)) };
+            if (args.GetBool("sample", false))
+            {
+                var sample = await _stick.SampleAsync().ConfigureAwait(false);
+                answer["sample"] = sample is null ? null : new JsonObject { ["advertising"] = sample.Advertising, ["activeMask"] = sample.ActiveMask, ["parseErrors"] = sample.ParseErrors, ["uptimeMs"] = sample.UptimeMs };
+            }
+
+            if (args.GetBool("firmware", false))
+            {
+                answer["firmware"] = DescribeFirmwareStats(await _firmware.GetStatsAsync(reset).ConfigureAwait(false));
+            }
+
+            return answer;
+        });
+
+    /// <summary>usb_stick_test_advertise.</summary>
+    public UsbStickTool TestAdvertise => new(
+        "usb_stick_test_advertise",
+        "Advertises a test telegram through the stick without a device (needs 'allow control' and 'allow raw send'); for measuring latency and for sniffer comparisons. action=start (manufacturerId, dataHex, optional intervalUnits, txPowerDbm, pdu ind|scan|nonconn, flagsAd, durationMs) answers the set id, the TX power the stick applied and the round trip; action=update changes the data of a running set and answers the processing time of the stick in microseconds; action=stop / stop_all end them. Test sets stop by themselves after durationMs and when the stick is lost.",
+        false,
+        ControlSchema.Object(
+            ["action"],
+            ("action", Schema.String("What to do.", "start", "update", "stop", "stop_all")),
+            ("setId", ControlSchema.Integer("Set id (update, stop).", 0, 31)),
+            ("manufacturerId", ControlSchema.Integer("Manufacturer id (company identifier) of the telegram.", 0, 65535, 0xFFF0)),
+            ("dataHex", Schema.String("Manufacturer data as hex string (up to 24 bytes with flags, 27 without).")),
+            ("intervalUnits", ControlSchema.Integer("Advertising interval in 0.625 ms units.", 32, 16384, 32)),
+            ("txPowerDbm", ControlSchema.Integer("TX power in dBm.", -127, 20)),
+            ("pdu", Schema.String("Advertising PDU type.", Pdus)),
+            ("flagsAd", ControlSchema.Boolean("Add the AD flags field.", true)),
+            ("durationMs", ControlSchema.Integer("Stop the test set after this time.", 100, 3600000))),
+        ["action", "setId", "manufacturerId", "dataHex", "intervalUnits", "txPowerDbm", "pdu", "flagsAd", "durationMs"],
+        async (args, _) =>
+        {
+            _gate.RequireRaw();
+            var test = _stick.TestAdvertiser;
+            switch (args.GetRequiredString("action"))
+            {
+                case "start":
+                    var start = new StickTestStart(
+                        (ushort)args.GetInt("manufacturerId", 0xFFF0, 0, 65535),
+                        ParseHex(args.GetString("dataHex") ?? throw new McpArgumentException("Argument 'dataHex' is required for start.")),
+                        args.Has("intervalUnits") ? (ushort)args.GetInt("intervalUnits", 32, 32, 16384) : null,
+                        args.Has("txPowerDbm") ? (sbyte)args.GetInt("txPowerDbm", 0, -127, 20) : null,
+                        Array.IndexOf(Pdus, args.GetString("pdu") ?? "ind"),
+                        args.GetBool("flagsAd", true),
+                        args.Has("durationMs") ? args.GetInt("durationMs", 0, 100, 3600000) : null);
+                    return DescribeResult(await test.StartAsync(start).ConfigureAwait(false));
+                case "update":
+                    return DescribeResult(await test.UpdateAsync(
+                        SetIdOf(args),
+                        (ushort)args.GetInt("manufacturerId", 0xFFF0, 0, 65535),
+                        ParseHex(args.GetString("dataHex") ?? throw new McpArgumentException("Argument 'dataHex' is required for update."))).ConfigureAwait(false));
+                case "stop":
+                    await test.StopAsync(SetIdOf(args)).ConfigureAwait(false);
+                    return new JsonObject { ["stopped"] = 1 };
+                case "stop_all":
+                    return new JsonObject { ["stopped"] = await test.StopAllAsync().ConfigureAwait(false) };
+                default:
+                    throw new McpArgumentException("Argument 'action' must be start, update, stop or stop_all.");
+            }
+        });
+
+    /// <summary>usb_stick_reset.</summary>
+    public UsbStickTool Reset => new(
+        "usb_stick_reset",
+        "Starts a fresh session with the stick (needs 'allow control'): test sets stop, the port is closed and opened again, HELLO is sent (that also restores the firmware defaults of protocol 1.2 tuning). Refused while devices of the host advertise through the stick.",
+        false,
+        ControlSchema.Object([]),
+        [],
+        async (_, ct) =>
+        {
+            _gate.RequireControl();
+            try
+            {
+                await _stick.ReplaceConnectionAsync().ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new StickToolException("sets_in_use", ex.Message);
+            }
+
+            await _stick.EnsureConnectedAsync(forceProbe: true, ct).ConfigureAwait(false);
+            return Describe();
+        });
+
+    /// <summary>usb_stick_flash.</summary>
+    public UsbStickTool Flash => new(
+        "usb_stick_flash",
+        "Writes a merged firmware image (starts with the bootloader, flash offset 0x0) to the stick with esptool (needs 'allow control' and confirm=true). Give exactly one of path (file on the host), url (https) or contentBase64; sha256 verifies the image. The job runs in the background: poll usb_stick_flash_status. The old firmware stays on the stick until the write starts; the stick must not be used by devices of the host. Needs esptool (install-linux.sh --with-stick-tools).",
+        false,
+        ControlSchema.Object(
+            ["confirm"],
+            ("confirm", ControlSchema.Boolean("Must be true: flashing replaces the firmware of the stick.", false)),
+            ("path", Schema.String("Image file on the host.")),
+            ("url", Schema.String("https URL of the image.")),
+            ("contentBase64", Schema.String("The image itself, base64 (up to 8 MB).")),
+            ("sha256", Schema.String("Expected SHA-256 of the image as hex.")),
+            ("baud", ControlSchema.Integer("Flash baud rate.", 115200, 2000000, 460800))),
+        ["confirm", "path", "url", "contentBase64", "sha256", "baud"],
+        async (args, _) =>
+        {
+            _gate.RequireControl();
+            if (!args.GetBool("confirm", false))
+            {
+                throw new McpArgumentException("Flashing replaces the firmware of the stick: pass confirm=true.");
+            }
+
+            var content = args.GetString("contentBase64");
+            var request = new StickFlashRequest(
+                args.GetString("path"),
+                args.GetString("url"),
+                content is null ? null : Convert.FromBase64String(content),
+                args.GetString("sha256"),
+                args.GetInt("baud", 460800, 115200, 2000000));
+            return DescribeJob(await _flasher.StartAsync(request).ConfigureAwait(false));
+        });
+
+    /// <summary>usb_stick_flash_status.</summary>
+    public UsbStickTool FlashStatus => new(
+        "usb_stick_flash_status",
+        "State of a flash job (newest job without jobId): queued, running, done or failed, error text, firmware before and after, the last lines of the esptool output.",
+        true,
+        ControlSchema.Object([], ("jobId", Schema.String("Job id from usb_stick_flash."))),
+        ["jobId"],
+        (args, _) => Task.FromResult(_flasher.GetJob(args.GetString("jobId")) is { } job ? DescribeJob(job) : new JsonObject { ["job"] = null }));
+
+    /// <summary>usb_stick_get_firmware_tuning.</summary>
+    public UsbStickTool GetFirmwareTuning => new(
+        "usb_stick_get_firmware_tuning",
+        "Reads the tuning values of the stick firmware (protocol 1.2): chanMap (1..7, bit0 = channel 37, bit1 = 38, bit2 = 39), intervalSpread (0..1024, 0.625 ms units added to the interval of sets started afterwards), updateMode (0 = update in place, 1 = restart the set on every update). Answers not_supported with older firmware.",
+        true,
+        ControlSchema.Object([]),
+        [],
+        async (_, _) => await ReadFirmwareTuningAsync(throwIfUnsupported: true).ConfigureAwait(false) ?? new JsonObject());
+
+    /// <summary>usb_stick_set_firmware_tuning.</summary>
+    public UsbStickTool SetFirmwareTuning => new(
+        "usb_stick_set_firmware_tuning",
+        "Changes tuning values of the stick firmware (protocol 1.2, needs 'allow control'): chanMap, intervalSpread (apply to sets started afterwards: restart them with usb_stick_set_params restartSets), updateMode. The values are volatile: a new session (replug, keep-alive loss, usb_stick_reset) restores the firmware defaults. Answers the values the firmware applied.",
+        false,
+        ControlSchema.Object(
+            [],
+            ("chanMap", ControlSchema.Integer("Advertising channels, bit0 = 37, bit1 = 38, bit2 = 39.", 1, 7, 7)),
+            ("intervalSpread", ControlSchema.Integer("Added to the interval of sets started afterwards (0.625 ms units).", 0, 1024, 0)),
+            ("updateMode", ControlSchema.Integer("0 = update in place, 1 = restart the set on every update.", 0, 1, 0))),
+        ["chanMap", "intervalSpread", "updateMode"],
+        async (args, _) =>
+        {
+            _gate.RequireControl();
+            var applied = new JsonObject();
+            foreach (var (name, limits) in StickFirmwareCodec.Keys)
+            {
+                if (args.Has(name))
+                {
+                    applied[name] = await _firmware.SetTuningAsync(name, args.GetInt(name, limits.Default, limits.Min, limits.Max)).ConfigureAwait(false);
+                }
+            }
+
+            return applied;
+        });
+
+    // The status answer shared by status, set_mode and reset.
+    private JsonObject Describe()
+    {
+        var s = _stick.GetStatus();
+        var sets = new JsonArray();
+        foreach (var set in s.Sets)
+        {
+            sets.Add(new JsonObject
+            {
+                ["setId"] = (int)set.SetId, ["owner"] = set.Owner, ["intervalUnits"] = (int)set.IntervalUnits, ["txPowerDbm"] = (int)set.TxPowerDbm,
+                ["manufacturerId"] = (int)set.ManufacturerId, ["dataLength"] = set.DataLength, ["running"] = set.Running,
+            });
+        }
+
+        var candidates = new JsonArray();
+        foreach (var c in s.Candidates)
+        {
+            candidates.Add(new JsonObject { ["port"] = c.Port, ["byId"] = c.ById, ["vid"] = c.Vid, ["pid"] = c.Pid, ["serial"] = c.Serial });
+        }
+
+        return new JsonObject
+        {
+            ["mode"] = LinuxUsbAdvertiserModes.ToText(s.Mode),
+            ["state"] = s.State,
+            ["port"] = s.Port,
+            ["byId"] = s.ById,
+            ["firmware"] = s.Firmware,
+            ["protocol"] = s.Protocol,
+            ["deviceId"] = s.DeviceId,
+            ["firmwareTuning"] = _firmware.Supported,
+            ["limits"] = DescribeCapabilities(s.Capabilities),
+            ["devices"] = _stick.DeviceCount,
+            ["sets"] = sets,
+            ["candidates"] = candidates,
+        };
+    }
+
+    private static JsonObject? DescribeCapabilities(StickCapabilities? c) => c is null
+        ? null
+        : new JsonObject
+        {
+            ["maxSets"] = c.MaxSets, ["minIntervalUnits"] = c.MinIntervalUnits, ["maxIntervalUnits"] = c.MaxIntervalUnits, ["keepAliveMs"] = c.KeepAliveMs,
+            ["maxDataWithFlags"] = c.MaxDataWithFlags, ["maxDataNoFlags"] = c.MaxDataNoFlags,
+        };
+
+    private static JsonObject DescribeTuning(StickTuning t) => new() { ["intervalUnits"] = (int?)t.IntervalUnits, ["txPowerDbm"] = (int?)t.TxPowerDbm };
+
+    // Firmware tuning values; null when the firmware cannot tell (unless the caller wants the error).
+    private async Task<JsonObject?> ReadFirmwareTuningAsync(bool throwIfUnsupported = false)
+    {
+        try
+        {
+            var values = new JsonObject();
+            foreach (var name in StickFirmwareCodec.Keys.Keys)
+            {
+                values[name] = await _firmware.GetTuningAsync(name).ConfigureAwait(false);
+            }
+
+            return values;
+        }
+        catch (StickToolException) when (!throwIfUnsupported)
+        {
+            return null;
+        }
+    }
+
+    private static JsonObject DescribeSeries(StickSeries s) => new()
+    {
+        ["count"] = s.Count, ["min"] = Math.Round(s.Min, 3), ["avg"] = Math.Round(s.Avg, 3), ["max"] = Math.Round(s.Max, 3), ["p95"] = Math.Round(s.P95, 3),
+    };
+
+    private static JsonObject DescribeStatistics(StickStatisticsSnapshot s) => new()
+    {
+        ["since"] = s.Since.ToString("O", CultureInfo.InvariantCulture),
+        ["startCalls"] = s.StartCalls,
+        ["updateCalls"] = s.UpdateCalls,
+        ["failed"] = s.Failed,
+        ["reconnects"] = s.Reconnects,
+        ["losses"] = s.Losses,
+        ["roundTripMs"] = DescribeSeries(s.RoundTripMs),
+        ["processingUs"] = DescribeSeries(s.ProcessingUs),
+        ["lastParseErrors"] = s.LastParseErrors,
+        ["lastUptimeMs"] = s.LastUptimeMs,
+        ["lastActiveMask"] = s.LastActiveMask,
+    };
+
+    private static JsonObject DescribeFirmwareStats(StickFirmwareStats s) => new()
+    {
+        ["uptimeMs"] = s.UptimeMs, ["framesRx"] = s.FramesRx, ["parseErrors"] = s.ParseErrors, ["setStarts"] = s.SetStarts, ["setUpdates"] = s.SetUpdates,
+        ["bleErrors"] = s.BleErrors, ["updateUsLast"] = s.UpdateUsLast, ["updateUsMax"] = s.UpdateUsMax, ["updateUsTotal"] = s.UpdateUsTotal,
+        ["updateUsAvg"] = s.SetUpdates == 0 ? null : Math.Round((double)s.UpdateUsTotal / s.SetUpdates, 1), ["gattDrops"] = s.GattDrops,
+    };
+
+    private static JsonObject DescribeResult(StickTestResult r) => new()
+    {
+        ["setId"] = (int)r.SetId, ["appliedTxPowerDbm"] = r.AppliedTxPowerDbm, ["processingUs"] = r.ProcessingUs, ["ackRoundTripMs"] = Math.Round(r.AckRttMs, 3),
+    };
+
+    private static JsonObject DescribeJob(StickFlashJob job) => new()
+    {
+        ["jobId"] = job.JobId,
+        ["state"] = job.State.ToString().ToLowerInvariant(),
+        ["error"] = job.Error,
+        ["oldFirmware"] = job.OldFirmware,
+        ["newFirmware"] = job.NewFirmware,
+        ["started"] = job.Started.ToString("O", CultureInfo.InvariantCulture),
+        ["finished"] = job.Finished?.ToString("O", CultureInfo.InvariantCulture),
+        ["log"] = new JsonArray(job.LogTail(20).Select(l => (JsonNode?)JsonValue.Create(l)).ToArray()),
+    };
+
+    // The required set id of update and stop.
+    private static byte SetIdOf(ControlArgs args) =>
+        args.Has("setId") ? (byte)args.GetInt("setId", 0, 0, 31) : throw new McpArgumentException("Argument 'setId' is required for this action.");
+
+    // Hex string (spaces allowed) to bytes.
+    private static byte[] ParseHex(string text)
+    {
+        var compact = text.Replace(" ", string.Empty, StringComparison.Ordinal);
+        try
+        {
+            return Convert.FromHexString(compact);
+        }
+        catch (FormatException)
+        {
+            throw new McpArgumentException("Argument 'dataHex' must be a hex string with an even number of digits.");
+        }
+    }
+}
