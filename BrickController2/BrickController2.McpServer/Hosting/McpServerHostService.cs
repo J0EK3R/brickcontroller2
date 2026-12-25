@@ -5,7 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
+using System.Collections.Generic;
 using BrickController2.Helpers;
+using BrickController2.McpServer.Access;
 using BrickController2.McpServer.Ble;
 using BrickController2.McpServer.Diagnostics;
 using BrickController2.McpServer.Security;
@@ -107,6 +109,11 @@ public interface IMcpServerService
     /// The <c>claude mcp add</c> command that connects to this server.
     /// </summary>
     string BuildClaudeCommand();
+
+    /// <summary>
+    /// The complete access for another device (LAN address chosen now, token) for the QR code; no access while the server is not running.
+    /// </summary>
+    McpAccess GetAccess();
 }
 
 /// <summary>
@@ -127,6 +134,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     private readonly UnhandledExceptionObserver _exceptions;
     private readonly McpLogSink _logSink;
     private readonly DebugTraceListener _debugListener;
+    private readonly Func<IReadOnlyList<LanCandidate>> _addresses;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private McpServerStatus _status = new(McpServerState.Stopped, null, null);
@@ -135,6 +143,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     /// <summary>
     /// Creates the service.
     /// </summary>
+    /// <param name="addresses">Source of the addresses of this device (default: the network interfaces; tests pass a fake).</param>
     public McpServerHostService(
         IMcpSettings settings,
         IMcpTokenStore tokens,
@@ -146,8 +155,10 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         Lazy<DeviceEventsObserver> deviceEvents,
         UnhandledExceptionObserver exceptions,
         McpLogSink logSink,
-        DebugTraceListener debugListener)
+        DebugTraceListener debugListener,
+        Func<IReadOnlyList<LanCandidate>>? addresses = null)
     {
+        _addresses = addresses ?? NetworkAddressProvider.GetCandidates;
         _settings = settings;
         _tokens = tokens;
         _host = host;
@@ -214,12 +225,35 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     }
 
     /// <inheritdoc />
-    public string RegenerateToken() => _tokens.Regenerate();
+    public string RegenerateToken()
+    {
+        var token = _tokens.Regenerate();
+        // Not a status change, but everybody who shows the old token (open QR code, token prefix) must refresh.
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        return token;
+    }
+
+    /// <inheritdoc />
+    public McpAccess GetAccess()
+    {
+        if (!_settings.Enabled || Status.State != McpServerState.Running)
+        {
+            return McpAccess.Unavailable(McpAccessState.ServerOff);
+        }
+
+        var urls = NetworkAddressProvider.PickBest(_addresses()).Select(c => EndpointUrl(c.Address)).ToList();
+        if (urls.Count == 0)
+        {
+            return McpAccess.Unavailable(McpAccessState.NoAddress);
+        }
+
+        return McpAccess.Available(urls[0], urls.Skip(1).ToList(), McpAccessBuilder.BuildPayload(urls[0], _tokens.GetToken()));
+    }
 
     /// <inheritdoc />
     public string BuildClaudeCommand()
     {
-        var url = Status.Url ?? $"http://{FirstAddress()}:{_settings.Port}{McpHttpEndpoint.Path}";
+        var url = Status.Url ?? EndpointUrl(FirstAddress());
         return $"claude mcp add --transport http bc2 {url} --header \"Authorization: Bearer {_tokens.GetToken()}\"";
     }
 
@@ -276,7 +310,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         StartCapture();
         await _host.StartAsync(_settings.Port, _endpoint.Value.HandleAsync);
 
-        var url = $"http://{FirstAddress()}:{_settings.Port}{McpHttpEndpoint.Path}";
+        var url = EndpointUrl(FirstAddress());
         _trace.Add(LogLevel.Information, "mcp", $"server listening on port {_settings.Port}");
         SetStatus(new McpServerStatus(McpServerState.Running, url, null));
     }
@@ -323,7 +357,9 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         _ble.Clear();
     }
 
-    private static string FirstAddress() => NetworkAddressProvider.GetLanAddresses().FirstOrDefault() ?? "localhost";
+    private string FirstAddress() => NetworkAddressProvider.PickBest(_addresses()).FirstOrDefault()?.Address ?? "localhost";
+
+    private string EndpointUrl(string address) => $"http://{address}:{_settings.Port}{McpHttpEndpoint.Path}";
 
     private void SetStatus(McpServerStatus status)
     {

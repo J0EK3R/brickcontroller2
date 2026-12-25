@@ -18,4 +18,11 @@
   <data name="MCP allow raw send ⚠" xml:space="preserve"><value>MCP Rohdaten senden erlauben ⚠</value></data>
   <data name="ConfirmControl" xml:space="preserve"><value>Erlaubt dem MCP-Client, Geräte zu verbinden und Motoren zu steuern. Jeder mit dem Token kann deine Modelle bewegen. Motoren stoppen spätestens nach 10 s ohne neuen Befehl.</value></data>
   <data name="ConfirmRaw" xml:space="preserve"><value>Sendet freie Telegramme an ein verbundenes Gerät. Falsche Daten können ein Modul oder dessen Firmware beschädigen. Firmware-Update-Befehle sind gesperrt. Benötigt den Steuerungs-Schalter und wird mit diesem zusammen ausgeschaltet.</value></data>
+  <data name="Show QR code" xml:space="preserve"><value>QR-Code anzeigen</value></data>
+  <data name="QrWarning" xml:space="preserve"><value>Enthält den Token: Wer ihn scannt, hat vollen Zugriff. Keine Screenshots weitergeben.</value></data>
+  <data name="QrCaption" xml:space="preserve"><value>Adresse: {0}</value></data>
+  <data name="QrOthers" xml:space="preserve"><value>Weitere Adressen: {0}</value></data>
+  <data name="QrServerOff" xml:space="preserve"><value>Der MCP-Server läuft nicht. Schalte ihn zuerst ein.</value></data>
+  <data name="QrNoAddress" xml:space="preserve"><value>Dieses Gerät hat keine Netzwerkadresse, die andere Geräte erreichen. Verbinde es zuerst mit einem Netzwerk.</value></data>
+  <data name="Close" xml:space="preserve"><value>Schließen</value></data>
 </root>
