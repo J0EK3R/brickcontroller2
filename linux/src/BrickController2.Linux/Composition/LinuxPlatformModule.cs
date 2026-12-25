@@ -10,6 +10,7 @@ using BrickController2.Droid.PlatformServices.DeviceManagement.MouldKing;
 using BrickController2.Droid.PlatformServices.DeviceManagement.PowerBox;
 using BrickController2.Linux.Platform;
 using BrickController2.Linux.Simulation;
+using BrickController2.Linux.UsbStick;
 using BrickController2.PlatformServices.BluetoothLE;
 using BrickController2.PlatformServices.Localization;
 using BrickController2.PlatformServices.Infrared;
@@ -66,6 +67,9 @@ public sealed class LinuxPlatformModule : Module
         builder.RegisterType<CaDAPlatformService>().As<ICaDAPlatformService>().SingleInstance();
         builder.RegisterType<JieStarPlatformService>().As<IJieStarPlatformService>().SingleInstance();
         builder.RegisterType<PowerBoxPlatformService>().As<IPowerBoxPlatformService>().SingleInstance();
+
+        // the USB advertiser stick (mode Off by default: nothing is opened until it is switched on)
+        builder.RegisterModule(new UsbStickModule());
 
         if (_options.Simulate)
         {

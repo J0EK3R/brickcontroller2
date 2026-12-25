@@ -16,4 +16,14 @@
     <ProjectReference Include="..\..\src\BrickController2.Linux\BrickController2.Linux.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--
+      The simulator of the stick firmware (FakeStickDevice, FakeStickTransport, FakeStickLocator) and the fake clock of the shared stick tests are
+      linked in, not copied, so the Linux tests talk to the very same fake the tests of the Windows block use.
+    -->
+    <Compile Include="..\..\..\BrickController2\BrickController2.Tests\PlatformServices\BluetoothLE\UsbStick\FakeStick.cs" LinkBase="LinkedUsbStick" />
+    <Compile Include="..\..\..\BrickController2\BrickController2.Tests\PlatformServices\BluetoothLE\UsbStick\FakeStickGatt.cs" LinkBase="LinkedUsbStick" />
+    <Compile Include="..\..\..\BrickController2\BrickController2.Tests\PlatformServices\BluetoothLE\UsbStick\ManualTimeProvider.cs" LinkBase="LinkedUsbStick" />
+  </ItemGroup>
+
 </Project>
