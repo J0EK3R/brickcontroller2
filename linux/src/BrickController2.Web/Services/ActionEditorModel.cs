@@ -349,37 +349,37 @@ public sealed class ActionEditorModel
     {
         if (Device is null)
         {
-            return "Choose a device first.";
+            return UiText.Key("Choose a device first.");
         }
 
         if (Draft.MaxOutputPercent is < 0 or > 100)
         {
-            return "Maximum output must be between 0 and 100 %.";
+            return UiText.Key("Maximum output must be between 0 and 100 %.");
         }
 
         if (Draft.AxisActiveZonePercent is < 10 or > 100 || Draft.AxisDeadZonePercent is < 0 or > 100)
         {
-            return "Active zone must be 10-100 % and dead zone 0-100 %.";
+            return UiText.Key("Active zone must be 10-100 % and dead zone 0-100 %.");
         }
 
         if (Draft.AxisDeadZonePercent >= Draft.AxisActiveZonePercent && IsAxis)
         {
-            return "The dead zone must be smaller than the active zone.";
+            return UiText.Key("The dead zone must be smaller than the active zone.");
         }
 
         if (IsChannelScope && (Draft.Channel < 0 || Draft.Channel >= Device.NumberOfChannels))
         {
-            return "The channel does not exist on this device.";
+            return UiText.Key("The channel does not exist on this device.");
         }
 
         if (ShowSequence && !SequenceNames.Contains(Draft.SequenceName))
         {
-            return "Choose an existing sequence.";
+            return UiText.Key("Choose an existing sequence.");
         }
 
         if (ShowMacro && (SelectedMacro is null || (SelectedMacro.Choices.Count > 0 && SelectedChoiceIndex < 0)))
         {
-            return "Choose a macro" + (SelectedMacro?.Choices.Count > 0 ? " and its option." : ".");
+            return SelectedMacro?.Choices.Count > 0 ? UiText.Key("Choose a macro and its option.") : UiText.Key("Choose a macro.");
         }
 
         return null;

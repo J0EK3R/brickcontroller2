@@ -9,15 +9,15 @@
 
 @if (_creation is null)
 {
-    <PageHeader Title="Creation not found" BackHref="creations" />
+    <PageHeader Title="@L["Creation not found"]" BackHref="creations" />
     return;
 }
 
-<PageHeader Title="@_creation.Name" Subtitle="Controller profiles of this creation" BackHref="creations">
+<PageHeader Title="@_creation.Name" Subtitle="@L["Controller profiles of this creation"]" BackHref="creations">
     <Actions>
-        <button @onclick="ImportProfile" id="import-profile"><Icon Name="import" />Import profile</button>
-        <button title="Export creation" @onclick="ExportAsync"><Icon Name="export" />Export</button>
-        <button class="primary" id="add-profile" @onclick="AddAsync"><Icon Name="plus" />New profile</button>
+        <button @onclick="ImportProfile" id="import-profile"><Icon Name="import" />@L["Import profile"]</button>
+        <button title="@L["Export the creation"]" @onclick="ExportAsync"><Icon Name="export" />@L["Export"]</button>
+        <button class="primary" id="add-profile" @onclick="AddAsync"><Icon Name="plus" />@L["New profile"]</button>
     </Actions>
 </PageHeader>
 
@@ -26,7 +26,7 @@
 }
 @if (profiles.Count == 0)
 {
-    <EmptyState Icon="sliders" Title="No profiles yet" Text="A profile maps the inputs of a controller to device channels." />
+    <EmptyState Icon="sliders" Title="@L["No profiles yet"]" Text="@L["A profile maps the inputs of a controller to device channels."]" />
 }
 
 @if (profiles.Count > 0)
@@ -42,12 +42,12 @@
         <span class="badge">@ActionsText(profile)</span>
     </Badges>
     <Actions Context="profile">
-        <a class="btn primary" title="Play" href="play?creation=@_creation!.Id&profile=@profile.Id"><Icon Name="play" />Play</a>
-        <a class="btn lv-hide-compact" href="profiles/@profile.Id"><Icon Name="edit" />Edit</a>
-        <button title="Rename" @onclick="() => RenameAsync(profile)"><Icon Name="edit" />Rename</button>
-        <button title="Copy" @onclick="() => CopyAsync(profile)"><Icon Name="copy" />Copy</button>
-        <button title="Export" @onclick="() => ExportAsync(profile)"><Icon Name="export" />Export</button>
-        <button class="danger" title="Delete" @onclick="() => DeleteAsync(profile)"><Icon Name="delete" />Delete</button>
+        <a class="btn primary" title="@C["Play"]" href="play?creation=@_creation!.Id&profile=@profile.Id"><Icon Name="play" />@C["Play"]</a>
+        <a class="btn lv-hide-compact" href="profiles/@profile.Id"><Icon Name="edit" />@L["Edit"]</a>
+        <button title="@C["Rename"]" @onclick="() => RenameAsync(profile)"><Icon Name="edit" />@C["Rename"]</button>
+        <button title="@C["Copy"]" @onclick="() => CopyAsync(profile)"><Icon Name="copy" />@C["Copy"]</button>
+        <button title="@L["Export"]" @onclick="() => ExportAsync(profile)"><Icon Name="export" />@L["Export"]</button>
+        <button class="danger" title="@L["Delete"]" @onclick="() => DeleteAsync(profile)"><Icon Name="delete" />@L["Delete"]</button>
     </Actions>
 </ListView>
 
@@ -60,7 +60,7 @@
 
     private static int ActionCount(ControllerProfile p) => p.ControllerEvents.Sum(e => e.ControllerActions.Count);
 
-    private static string ActionsText(ControllerProfile p) => $"{ActionCount(p)} action{(ActionCount(p) == 1 ? "" : "s")}";
+    private string ActionsText(ControllerProfile p) => ActionCount(p) == 1 ? L["1 action"] : L["{0} actions", ActionCount(p)];
 
     /// <summary>
     /// Names of the devices the actions of a profile use ("No devices used" when none).
@@ -69,14 +69,14 @@
     {
         var devices = p.ControllerEvents.SelectMany(e => e.ControllerActions).Select(a => a.DeviceId).Distinct()
             .Select(i => DeviceManager.GetDeviceById(i)).OfType<Device>().ToList();
-        return devices.Count == 0 ? "No devices used" : string.Join(", ", devices.Select(d => d.Name));
+        return devices.Count == 0 ? L["No devices used"] : string.Join(", ", devices.Select(d => d.Name));
     }
 
     /// <inheritdoc />
     protected override void OnInitialized() => _columns =
     [
-        new("Actions", p => ActionCount(p).ToString(), p => ActionCount(p)),
-        new("Devices", p => DevicesText(p), p => DevicesText(p)),
+        new(L["Actions"], p => ActionCount(p).ToString(), p => ActionCount(p)),
+        new(C["Devices"], p => DevicesText(p), p => DevicesText(p)),
     ];
 
     /// <inheritdoc />
@@ -84,7 +84,7 @@
 
     private async Task<string?> AskNameAsync(string title, string initial)
     {
-        var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
+        var result = await Dialogs.ShowInputDialogAsync(initial, title, C["Ok"], C["Cancel"], KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
         if (!result.IsOk || _creation is null)
         {
             return null;
@@ -93,7 +93,7 @@
         var name = result.Result.Trim();
         if (!await CreationManager.IsControllerProfileNameAvailableAsync(_creation, name))
         {
-            Toasts.ShowError($"A profile named \"{name}\" already exists.");
+            Toasts.ShowError(L["A profile named \"{0}\" already exists.", name]);
             return null;
         }
 
@@ -102,7 +102,7 @@
 
     private async Task AddAsync()
     {
-        if (_creation is not null && await AskNameAsync("Name of the new profile", string.Empty) is { } name)
+        if (_creation is not null && await AskNameAsync(L["Name of the new profile"], string.Empty) is { } name)
         {
             var profile = await CreationManager.AddControllerProfileAsync(_creation, name);
             Nav.NavigateTo($"profiles/{profile.Id}");
@@ -111,7 +111,7 @@
 
     private async Task RenameAsync(ControllerProfile profile)
     {
-        if (await AskNameAsync("New name", profile.Name) is { } name)
+        if (await AskNameAsync(L["New name"], profile.Name) is { } name)
         {
             await CreationManager.RenameControllerProfileAsync(profile, name);
         }
@@ -119,10 +119,10 @@
 
     private async Task CopyAsync(ControllerProfile profile)
     {
-        if (_creation is not null && await AskNameAsync("Name of the copy", profile.Name + " copy") is { } name)
+        if (_creation is not null && await AskNameAsync(L["Name of the copy"], profile.Name + " " + L["copy"]) is { } name)
         {
             await Sharing.CopyAsync(_creation, profile, name);
-            Toasts.Show("Copied.");
+            Toasts.Show(L["Copied."]);
         }
     }
 
@@ -136,7 +136,7 @@
 
     private async Task DeleteAsync(ControllerProfile profile)
     {
-        if (await Dialogs.ShowQuestionDialogAsync("Delete profile", $"Delete the profile \"{profile.Name}\"?", "Delete", "Cancel", default))
+        if (await Dialogs.ShowQuestionDialogAsync(L["Delete profile"], L["Delete the profile \"{0}\"?", profile.Name], L["Delete"], C["Cancel"], default))
         {
             await CreationManager.DeleteControllerProfileAsync(profile);
         }
