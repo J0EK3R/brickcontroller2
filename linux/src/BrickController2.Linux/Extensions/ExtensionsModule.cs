@@ -6,13 +6,14 @@ using Autofac;
 namespace BrickController2.Linux.Extensions;
 
 /// <summary>
-/// Registers <see cref="ExtensionRegistry"/>, <see cref="ClipboardRelay"/> and then the modules of every extension
+/// Registers <see cref="ExtensionRegistry"/>, <see cref="ClipboardRelay"/>, <see cref="QrRelay"/> and then the modules of every extension
 /// (in extension order, then in the order the extension returned them).
 /// </summary>
 public sealed class ExtensionsModule : Module
 {
     private readonly IReadOnlyList<ILinuxHostExtension> _extensions;
     private readonly ClipboardRelay _clipboard;
+    private readonly QrRelay _qr;
     private readonly LinuxExtensionContext _context;
 
     /// <summary>
@@ -21,8 +22,10 @@ public sealed class ExtensionsModule : Module
     /// <param name="extensions">The loaded extensions.</param>
     /// <param name="context">The context handed to the extensions.</param>
     /// <param name="clipboard">The relay the context copies through.</param>
-    public ExtensionsModule(IReadOnlyList<ILinuxHostExtension> extensions, LinuxExtensionContext context, ClipboardRelay clipboard)
+    /// <param name="qr">The relay the context shows QR codes through (optional; a fresh one is registered without it).</param>
+    public ExtensionsModule(IReadOnlyList<ILinuxHostExtension> extensions, LinuxExtensionContext context, ClipboardRelay clipboard, QrRelay? qr = null)
     {
+        _qr = qr ?? new QrRelay();
         _extensions = extensions;
         _context = context;
         _clipboard = clipboard;
@@ -32,6 +35,7 @@ public sealed class ExtensionsModule : Module
     protected override void Load(ContainerBuilder builder)
     {
         builder.RegisterInstance(_clipboard);
+        builder.RegisterInstance(_qr);
         builder.Register(c => new ExtensionRegistry(_extensions, c.Resolve<ILifetimeScope>())).AsSelf().SingleInstance();
 
         // modules are registered here so the order is: platform, core, web services (earlier extras), then extensions

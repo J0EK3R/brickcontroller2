@@ -100,6 +100,7 @@ public sealed class Harness : IDisposable
             web.AddSingleton<Microsoft.JSInterop.IJSRuntime, NullJSRuntime>();
             web.AddScoped<ToastService>();
             web.AddSingleton<BrickController2.Linux.Extensions.ClipboardRelay>();
+            web.AddSingleton<BrickController2.Linux.Extensions.QrRelay>();
             b.Populate(web);
         });
     }
