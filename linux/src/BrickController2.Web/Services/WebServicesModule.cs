@@ -53,6 +53,8 @@ public sealed class WebServicesModule : Module
         builder.RegisterType<SharingManager<Sequence>>().As<ISharingManager<Sequence>>().SingleInstance();
         builder.RegisterType<SharingService>().AsSelf().SingleInstance();
         builder.RegisterType<HelpPages>().AsSelf().SingleInstance();
+        // per circuit / request: the culture is read when a text is looked up
+        builder.RegisterType<CoreText>().AsSelf().InstancePerLifetimeScope();
 
         // the core dialog service forwards to the dialog server that the layout of the newest browser tab registers
         builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();
