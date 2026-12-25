@@ -1,0 +1,26 @@
+// UsbStickModule: Autofac registrations of the USB advertiser stick support of the Linux host.
+using Autofac;
+using BrickController2.Linux.Composition;
+using BrickController2.PlatformServices.BluetoothLE.UsbStick;
+using BrickController2.UI.Services.Preferences;
+using Microsoft.Extensions.Logging;
+
+namespace BrickController2.Linux.UsbStick;
+
+/// <summary>
+/// Registers the stick service, its locator, the selector the Bluetooth service asks and the flasher. Registering costs nothing: no port is
+/// opened and no task runs until the setting <c>UsbAdvertiser</c> is not Off (or an MCP tool asks for the stick).
+/// </summary>
+public sealed class UsbStickModule : Module
+{
+    /// <inheritdoc />
+    protected override void Load(ContainerBuilder builder)
+    {
+        builder.Register(_ => new LinuxStickLocator()).As<IStickLocator>().AsSelf().SingleInstance();
+        // explicit factory: the optional constructor parameters (clock, delay) must stay at their defaults
+        builder.Register(c => new LinuxStickService(c.Resolve<IStickLocator>(), c.Resolve<IPreferencesService>(), c.Resolve<ILoggerFactory>())).AsSelf().SingleInstance();
+        builder.RegisterType<StickAdvertiserSelector>().As<IStickAdvertiserSelector>().SingleInstance();
+        builder.Register(c => new StickFlasher(c.Resolve<LinuxStickService>(), c.Resolve<IStickLocator>(), c.Resolve<LinuxHostOptions>().DataDirectory, c.Resolve<ILoggerFactory>()))
+            .AsSelf().SingleInstance();
+    }
+}

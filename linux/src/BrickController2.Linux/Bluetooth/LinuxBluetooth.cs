@@ -4,6 +4,7 @@ using System.Linq;
 using Autofac;
 using BrickController2.Linux.BlueZ;
 using BrickController2.Linux.Composition;
+using BrickController2.Linux.UsbStick;
 using BrickController2.PlatformServices.BluetoothLE;
 using Microsoft.Extensions.Logging;
 
@@ -34,7 +35,8 @@ public static class LinuxBluetooth
                     () => OpenManagementTransport(options.Adapter),
                     async () => await client.HasAdvertisingManagerAsync() ? new BlueZAdvertisingTransport(client) : null,
                     logger),
-                logger);
+                logger,
+                c.ResolveOptional<IStickAdvertiserSelector>());
         }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: the lifecycle service needs the real service
     }
 
