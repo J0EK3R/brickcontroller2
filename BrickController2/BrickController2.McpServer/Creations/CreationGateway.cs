@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Sequences;
 
 namespace BrickController2.McpServer.Creations;
 
@@ -16,12 +17,14 @@ namespace BrickController2.McpServer.Creations;
 public sealed class GatewayScope
 {
     private readonly UiOpenItems? _open;
+    private readonly Func<Sequence, bool> _isRunning;
 
-    internal GatewayScope(ICreationManager manager, IDeviceManager devices, UiOpenItems? open)
+    internal GatewayScope(ICreationManager manager, IDeviceManager devices, UiOpenItems? open, Func<Sequence, bool> isRunning)
     {
         Manager = manager;
         Devices = devices;
         _open = open;
+        _isRunning = isRunning;
     }
 
     /// <summary>
@@ -83,6 +86,11 @@ public sealed class GatewayScope
                 throw ControlErrors.Make(ControlErrors.ItemInUse, $"Creation '{creation.Name}' uses sequence '{sequence.Name}' and is open in an editor; a rename would rewrite it. Close it first (navigate back or home).");
             }
         }
+
+        if (_isRunning(sequence))
+        {
+            throw ControlErrors.Make(ControlErrors.SequenceRunning, $"A test run of sequence '{sequence.Name}' is active; stop_sequence first.");
+        }
     }
 
     private UiOpenItems RequireOpen()
@@ -103,6 +111,7 @@ public sealed class CreationGateway
     private readonly Lazy<ICreationManager> _creations;
     private readonly IDeviceManager _devices;
     private readonly ControlSession _session;
+    private readonly SequenceRunner _runner;
     private readonly TimeProvider _time;
     private readonly ControlAudit _audit;
     private readonly SemaphoreSlim _serial = new(1, 1);
@@ -111,11 +120,12 @@ public sealed class CreationGateway
     /// <summary>
     /// Creates the gateway.
     /// </summary>
-    public CreationGateway(Lazy<ICreationManager> creations, IDeviceManager devices, ControlSession session, TimeProvider time, ControlAudit audit)
+    public CreationGateway(Lazy<ICreationManager> creations, IDeviceManager devices, ControlSession session, SequenceRunner runner, TimeProvider time, ControlAudit audit)
     {
         _creations = creations;
         _devices = devices;
         _session = session;
+        _runner = runner;
         _time = time;
         _audit = audit;
         _writeRate = new TokenBucket(time, 10, 10);
@@ -130,6 +140,11 @@ public sealed class CreationGateway
     /// The device manager (for tools that describe devices).
     /// </summary>
     public IDeviceManager Devices => _devices;
+
+    /// <summary>
+    /// The sequence test runner.
+    /// </summary>
+    public SequenceRunner Runner => _runner;
 
     /// <summary>
     /// The current time (for the export time stamp).
@@ -166,7 +181,7 @@ public sealed class CreationGateway
                     async () =>
                     {
                         var open = await ReadOpenItemsAsync(needOpenItems, token);
-                        result = await work(new GatewayScope(_creations.Value, _devices, open));
+                        result = await work(new GatewayScope(_creations.Value, _devices, open, _runner.IsRunningFor));
                     },
                     DispatchTimeout,
                     token);
