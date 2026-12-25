@@ -22,9 +22,10 @@ public sealed record LanCandidate(string Address, NetworkInterfaceType Type, str
 /// </summary>
 public static class NetworkAddressProvider
 {
-    // Virtual / tunnel interfaces: their addresses are normally not reachable from a phone on the home network.
+    // Virtual, tunnel and mobile data interfaces (Android: rmnet*, ccmni*, pdp*; often reported with an unknown type): their addresses
+    // are normally not reachable from a phone on the home network.
     private static readonly string[] VirtualInterfacePrefixes =
-        ["docker", "veth", "virbr", "br-", "vmnet", "vethernet", "tun", "tap", "tailscale", "zt", "utun"];
+        ["docker", "veth", "virbr", "br-", "vmnet", "vethernet", "tun", "tap", "tailscale", "zt", "utun", "rmnet", "ccmni", "pdp", "wwan"];
 
     /// <summary>
     /// Returns the ranked IPv4 addresses of all active, non-loopback network interfaces (best first).
@@ -59,8 +60,9 @@ public static class NetworkAddressProvider
     }
 
     /// <summary>
-    /// Drops addresses nobody else can use (loopback, link-local 169.254/16, virtual and tunnel interfaces, duplicates)
-    /// and orders the rest: default gateway first, then private ranges, then Wi-Fi/Ethernet, then the original order.
+    /// Drops addresses nobody else can use (loopback, link-local 169.254/16, virtual, tunnel and mobile data interfaces, duplicates)
+    /// and orders the rest: Wi-Fi/Ethernet first (Android often reports no gateway for Wi-Fi), then default gateway, then private
+    /// ranges, then the original order.
     /// </summary>
     /// <param name="candidates">The addresses of this device.</param>
     /// <returns>The usable addresses, best first; empty if there is none.</returns>
@@ -69,9 +71,9 @@ public static class NetworkAddressProvider
             .Where(IsUsable)
             .DistinctBy(c => c.Address)
             .Select((c, index) => (Candidate: c, Index: index))
-            .OrderByDescending(x => x.Candidate.HasGateway)
+            .OrderByDescending(x => x.Candidate.Type is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet)
+            .ThenByDescending(x => x.Candidate.HasGateway)
             .ThenByDescending(x => IsPrivate(x.Candidate.Address))
-            .ThenByDescending(x => x.Candidate.Type is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet)
             .ThenBy(x => x.Index)
             .Select(x => x.Candidate)
             .ToList();
@@ -90,7 +92,7 @@ public static class NetworkAddressProvider
         }
 
         return !VirtualInterfacePrefixes.Any(p => candidate.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase))
-            && candidate.Type is not (NetworkInterfaceType.Tunnel or NetworkInterfaceType.Loopback);
+            && candidate.Type is not (NetworkInterfaceType.Tunnel or NetworkInterfaceType.Loopback or NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2);
     }
 
     private static bool IsPrivate(string text)
