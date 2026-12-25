@@ -112,6 +112,9 @@ namespace BrickController2.BusinessLogic
                 return;
             }
 
+            // outputs of this event, so each device gets them as one batch
+            var outputBatch = new OutputBatch();
+
             foreach (var gameControllerEvent in e.InputDeviceEvents)
             {
                 foreach (var controllerEvent in ActiveProfile.ControllerEvents)
@@ -149,7 +152,7 @@ namespace BrickController2.BusinessLogic
                                 }
 
                                 var outputValue = ProcessButtonEvent(isPressed, controllerAction, device);
-                                device.SetOutput(channel, outputValue);
+                                outputBatch.Add(device, channel, outputValue);
                             }
                             else if (gameControllerEvent.Key.EventType == InputDeviceEventType.Axis)
                             {
@@ -170,13 +173,15 @@ namespace BrickController2.BusinessLogic
                                 {
                                     StoreAxisOutputValue(axisValue, controllerAction.DeviceId, controllerAction.Channel, controllerEvent.EventType, controllerEvent.EventCode);
                                     var outputValue = CombineAxisOutputValues(controllerAction.DeviceId, controllerAction.Channel);
-                                    device.SetOutput(channel, outputValue);
+                                    outputBatch.Add(device, channel, outputValue);
                                 }
                             }
                         }
                     }
                 }
             }
+
+            outputBatch.Apply();
         }
         
         private static bool ShouldProcessButtonEvent(bool isPressed, ControllerAction controllerAction)

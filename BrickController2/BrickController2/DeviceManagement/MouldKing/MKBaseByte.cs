@@ -92,6 +92,36 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
     }
 
     /// <summary>
+    /// Sets several output values at once. All channels are applied under one lock, so the output loop
+    /// cannot read a half-updated telegram, and the output loop is notified only once.
+    /// </summary>
+    /// <param name="outputs">The channel outputs to set.</param>
+    public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+    {
+        // validate first, so an illegal channel does not leave a partly applied batch behind
+        foreach (var output in outputs)
+        {
+            CheckChannel(output.Channel);
+        }
+
+        lock (_outputLock)
+        {
+            bool valueChanged = false;
+            foreach (var output in outputs)
+            {
+                float value = CutOutputValue(output.Value);
+                _storedValues[output.Channel] = value;
+                valueChanged |= SetChannelOutput(output.Channel, value);
+            }
+
+            if (valueChanged)
+            {
+                _bluetoothAdvertisingDeviceHandler.NotifyDataChanged();
+            }
+        }
+    }
+
+    /// <summary>
     /// offset to position of first channel in base telegram
     /// </summary>
     protected abstract int BaseTelegram_ChannelStartOffset { get; }
@@ -240,7 +270,11 @@ internal abstract class MKBaseByte : BluetoothAdvertisingDevice
         }
         else
         {
-            return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
+            // read under the output lock, so a batch in SetOutputs is never seen half applied
+            lock (_outputLock)
+            {
+                return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
+            }
         }
     }
 
