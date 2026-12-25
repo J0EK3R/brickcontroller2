@@ -16,10 +16,10 @@ Plain HTTP with a bearer token: use it on a trusted home network only. *Regenera
 *Show QR code* (only while the server runs, only on an explicit press) draws the complete access as a black-on-white QR code (also in dark mode).
 Its text is the usual Claude MCP configuration (compact JSON, server name `bc2`, same as in the copied command):
 `{"mcpServers":{"bc2":{"type":"http","url":"http://<ip>:<port>/mcp","headers":{"Authorization":"Bearer <token>"}}}}`
-* The address is chosen when the button is pressed: interfaces with a default gateway first, then private ranges (192.168/16, 10/8, 172.16/12), then Wi-Fi/Ethernet;
-  loopback, link-local (169.254/16) and docker/VPN/virtual interfaces are never used. The chosen URL (no token) is shown below the code, other addresses are listed too.
+* The address is chosen when the button is pressed: Wi-Fi/Ethernet first, then interfaces with a default gateway (unknown on Android, where the query is not supported), then private ranges (192.168/16, 10/8, 172.16/12);
+  loopback, link-local (169.254/16), docker/VPN/virtual and mobile data interfaces are never used. If no interface qualifies, the local address of the default route is tried (private ranges only). Every address read writes one `addresses:` line to the trace. The chosen URL (no token) is shown below the code, other addresses are listed too.
   The status line and the copied command use the same choice. Without a usable address a message appears instead of a code.
-* The code contains the token: whoever scans it has full access. It closes when the settings page is left, when the server is switched off or
+* The code contains the token: whoever scans it has full access. It closes when the settings page is left (web dialog only: the Android/Windows code is a page of its own that covers the settings), when the server is switched off or
   restarted (port change), when the token is regenerated (also from another session of the Linux web UI), and after 120 s. It is never logged, stored or offered by an MCP tool
   (the page has no view model, so `get_ui_state` shows nothing of it). Screenshots and screen sharing can still capture it (no secure-screen flag on Android).
 * The QR matrix comes from the ZXing encoder that the app already contains; each host draws it itself through `IMcpQrPresenter` (MAUI modal page by default, the Linux web host shows an SVG dialog).
