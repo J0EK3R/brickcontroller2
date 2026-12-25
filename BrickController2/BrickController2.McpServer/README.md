@@ -121,6 +121,10 @@ Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
   is listed in `orphanedDevices` with an `orphanedHint`; disconnecting does not help, only an app restart stops such a loop (the cause is in the core page view models).
   Answer: `action alreadyHome closedPages[] openedPage? devicesStillBusy[] orphanedDevices[] (home / back) orphanedHint? pages[] devicesInUse elapsedMs`. Arguments are validated and ids resolved before the UI is touched. Pages that would connect a device MCP owns are refused
   (`device_owned_by_mcp`, use `disconnect_device` first). Codes: `control_disabled ui_unavailable navigation_failed navigation_busy unknown_page unknown_device unknown_creation unknown_profile ambiguous device_owned_by_mcp`.
+* `advertising_shaper {maxSets?, dwellMs?, repeatBudgetMs?, minUpdateIntervalMs?, resetCounters?, restartSet?, restartAllSets?, advertisingIntervalMs?, advertisingType?}`
+  (serverVersion 1.10.0 joins the shaper tools 1.7.0 / 1.8.0 and the creation / ownership tools 1.9.x): diagnostics of the advertising shaper that shares the advertising sets between devices (Android, Linux; other platforms answer
+  `supported:false`). Without arguments it only reads (streams, sets, counters, timings, runtime load of the process); every argument changes a value at runtime (not persisted)
+  and needs *allow control*. The Linux host adds the tools `usb_stick_*` for the optional USB advertiser stick (`linux/docs/usb-stick.md`).
 * Changed stage 1 tools: `get_device` adds `kind`, `raw`, `options` (enum) and `min`/`max` (percent) to every setting (`value` stays the display form); `app_info` shows the real switches and `mcp.control`; `stop_all` also cancels all leases and holds; `get_outputs.lastTelegram` is the last **complete drive message** the device wrote
   (never the acknowledge byte or the heartbeat; `null` until the first one), the old value is `lastWrite`; new `owner`, `leases`, `rawHold`.
 
