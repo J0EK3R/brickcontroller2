@@ -25,8 +25,8 @@ public sealed class ListSequencesTool : CreationToolBase
 
     /// <inheritdoc />
     public override string Description =>
-        "Lists the stored sequences (read-only, no 'allow control' needed): id, name, loop, interpolate, points, totalDurationMs and usedBy[] (creation, profile). "
-        + "get_sequence adds the control points.";
+        "Lists the stored sequences (read-only, no 'allow control' needed): id, name, loop, interpolate, points, totalDurationMs, usedBy[] (creation, profile) and running (a start_sequence test run is active). "
+        + "runs[] are the active test runs, lastRuns[] the finished ones (newest first, endReason says why they ended). get_sequence adds the control points.";
 
     /// <inheritdoc />
     public override bool IsReadOnly => true;
@@ -42,8 +42,19 @@ public sealed class ListSequencesTool : CreationToolBase
         scope =>
         {
             var creations = scope.Manager.Creations.ToList();
-            var items = scope.Manager.Sequences.Select(s => (JsonNode)SequenceJson.Describe(s, creations, withPoints: false)).ToArray();
-            return Task.FromResult(new JsonObject { ["sequences"] = new JsonArray(items) });
+            var runner = Gateway.Runner;
+            var items = scope.Manager.Sequences.Select(s =>
+            {
+                var json = SequenceJson.Describe(s, creations, withPoints: false);
+                json["running"] = runner.IsRunningFor(s);
+                return (JsonNode)json;
+            }).ToArray();
+            return Task.FromResult(new JsonObject
+            {
+                ["sequences"] = new JsonArray(items),
+                ["runs"] = new JsonArray(runner.ActiveRuns().Select(r => (JsonNode)r.ToJson()).ToArray()),
+                ["lastRuns"] = new JsonArray(runner.FinishedRuns().Select(r => (JsonNode)r.ToJson()).ToArray()),
+            });
         },
         needOpenItems: false,
         token);

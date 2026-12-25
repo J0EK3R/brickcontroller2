@@ -41,7 +41,7 @@ Nothing in the core project is changed and the block has no compile-time referen
 `DeviceType.ToString()` at runtime (`MKH4` today, so raw works only in channels that contain that device).
 
 ### Switches (settings page, group MCP, both off by default, both ask for confirmation when switched on)
-* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`, `scan_devices`, `add_manual_devices`, `rename_device`, `delete_device`. While off every call answers `control_disabled`.
+* **MCP allow control** (persisted): `connect_device`, `disconnect_device`, `set_output`, `set_device_settings`, `calibrate_output`, `navigate`, `scan_devices`, `add_manual_devices`, `rename_device`, `delete_device` and the changing tools of *Creations and sequences* (all but the read-only ones). While off every call answers `control_disabled`.
 * **MCP allow raw send** (persisted, off by default, switching *allow control* off clears it; it may be switched on while control is off and then stays on, but is only effective together with *allow control*): `send_raw`, answers `raw_disabled` otherwise. The row title carries a warning sign (⚠).
 
 Anyone with the token can move your models while *allow control* is on: enable it only on a trusted network and regenerate the token afterwards.
@@ -137,3 +137,72 @@ This is **not an emergency stop** in the safety sense: a lost BLE write, a broke
     Connected through `connect_device`: change stall protection, `get_ble_traffic` shows the matching `F` message. With an active `set_output` lease: `device_busy`; hub connected by the app: `device_in_use`.
 11. Calibration (MKH4 + XL motor with coloured pins): `connect_device` with `channels:[{channel:N,type:"servo",servoBaseAngle:0}]`, move the pins off-centre (`set_output`, then `set_output 0`), `calibrate_output {deviceId, channel:N}` gives `success:true`.
     `disconnect_device`, `connect_device` again with the same servo config: the pins stay exactly where they were at the calibration (new centre). With an active lease: `device_busy`; motor channel: `unsupported`; control switch off: `control_disabled`.
+
+## Creations and sequences (`Creations/`, serverVersion 1.8.0)
+16 tools manage the stored creations and sequences and test-play a sequence. Registered by `McpControlModule`; code in `Creations/` (tools in `Creations/Tools/`) and `Control/Sequences/`.
+Read tools (`list_creations`, `export_creations`, `validate_creation`, `list_sequences`, `get_sequence`, `export_sequences`) are read-only and work without *allow control*; every other tool needs it, is audited
+(`mcp-control` trace: tool, target, outcome) and shares one rate limit of 10 changes per second. Starting and stopping a creation is not a tool of its own: `navigate` with `open player` / `back` / `home` does it.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `list_creations` | - | `creations[]`: `id name profiles[{id name events actions}] devices[{id exists name?}] sequences[{name exists}] inUse{editor player}` |
+| `export_creations` | `creations[]?` (ids as text or names, default all), `includeSequences` (true) | `bundle counts missingSequences sizeBytes` |
+| `import_creations` | `bundle` (object) or `json` (text), `dryRun`, `onConflict` rename\|replace\|skip, `sequenceConflict`, `deviceMap{old:new}`, `only[]` | `dryRun source written[]/plan[]{kind name finalName action id} warnings[]` |
+| `rename_creation` | `creation` (id or name), `newName` | `id oldName name changed` |
+| `delete_creation` | `creation` | `deleted{id name} backup sequencesKept missingSequences` |
+| `validate_creation` | `creation` or `bundle`/`json` (+ `deviceMap`) | `ok checked problems[{severity code profile event device channel text}]` |
+| `list_sequences` | - | `sequences[{id name loop interpolate points totalDurationMs usedBy[] running}] runs[] lastRuns[]` |
+| `get_sequence` | `sequence` (id or name) | the sequence with `controlPoints[{value durationMs}]` and `usedBy[]` |
+| `export_sequences` / `import_sequences` | like the creation tools (`sequences[]` / `only[]`) | like the creation tools |
+| `create_sequence` | `name`, `loop`, `interpolate`, `controlPoints[]` (>= 1) | the new sequence |
+| `update_sequence` | `sequence`, any of `name loop interpolate controlPoints[]` (replaced as a whole) | `sequence changed[] referencesUpdated[{creation profile actions}]` |
+| `duplicate_sequence` | `sequence`, `newName?` (default `<name> copy`, made unique) | the new sequence |
+| `delete_sequence` | `sequence`, `force` | `deleted{id name} usedBy[] backup` |
+| `start_sequence` | `sequence`, `deviceId`, `channel`, `invert`, `maxMs` | `run{id sequence deviceId channel invert kind startedAt endsAt maxMs} runs[]` |
+| `stop_sequence` | `runId?` or `deviceId` (+ `channel`); none = all | `stopped[{run reason}] runs[]` |
+
+### Bundle format v1 (`bc2-bundle`)
+```
+{ "format": "bc2-bundle", "version": 1, "exportedAt": "<ISO-8601 UTC>",
+  "creations": [ { "name", "profiles": [ { "name", "events": [ { "controllerId", "eventType": "Button|Axis", "eventCode",
+      "actions": [ { "deviceId", "channel", "output": "NormalMotor|ServoMotor|StepperMotor", "invert",
+         "button", "axis", "characteristic", "maxOutputPercent", "activeZonePercent", "deadZonePercent",
+         "maxServoAngle", "servoBaseAngle", "stepperAngle", "sequence", "macroId", "macroChoice" } ] } ] } ] } ],
+  "sequences": [ { "name", "loop", "interpolate", "controlPoints": [ { "value", "durationMs" } ] } ] }
+```
+* Own DTOs, never the live app model. Enums are written by **name** (the app's JSON uses numbers). No ids and no device data: device ids are plain references, `deviceMap` rewrites them on import.
+  Sequence values are rounded to 6 digits. `macroChoice` is a JSON scalar (string, boolean, number, null). Missing optional fields get the model defaults (`activeZonePercent` 100).
+* Unknown properties are ignored with a warning; `version` greater than 1: `unsupported_version`; wrong `format`: `invalid_bundle`.
+* Input is detected in this order: `format == "bc2-bundle"`; the app share wrapper `{"ct":"bc2c"|"bc2s","p":{...}}` (the compact gzip string is `unsupported_format`); the app's single creation JSON (has `ControllerProfiles`);
+  the app's single sequence JSON (has `ControlPoints`). The app forms are read with Newtonsoft under strict settings (no type names, depth 16) and converted to the bundle shape.
+* Limits: text 2 MiB, depth 16, 50 creations, 200 sequences, 20 profiles per creation, 200 events per profile, 64 actions per event, 500 points per sequence, point value -1..1, point duration 1..60000 ms,
+  total duration 600000 ms, names 1..100 characters (trimmed, no control characters), other strings 200 (macro choice 500).
+* Structural errors are refused before anything is written: names, limits, enum names, duplicate creation / sequence / profile names (case-insensitive) and two actions of one event on the same device and channel
+  (the app's rename cascade would delete one of them). Unknown devices, sequences, macros and channels beyond the device are only **warnings** on import (a backup of another setup must stay importable) and entries of `validate_creation`.
+
+### Import and replace semantics
+* Order: sequences first (creations reference them by name), then creations, one item at a time. The first failing write ends the import: `partial_write` lists `Written` and `Not written`
+  (`store_failed` when nothing was written). Run it again with `onConflict: skip`: items with identical content are recognised (`identical`, `reused`) and never rewritten, so a restore is idempotent.
+* Names are compared case-insensitively. `rename` writes `name 1`, `name 2` ... (up to 999). A sequence with the same name but other content is imported under a new name and the imported actions are rewritten to it;
+  `skip` keeps the stored sequence (warning); `replace` updates it in place (one row, id and name stay, references stay valid).
+* Creation `replace`: the new copy is inserted under a temporary name `"<name> [import xxxxxxxx]"`, verified (profiles, events, actions), then the old creation is deleted and the copy renamed. A failure leaves at least one
+  complete copy (`partial_write` names the temporary name); the creation gets a **new id**, so clients must list again. Deleting a creation never deletes sequences.
+* `dryRun` returns the plan with the final names and writes nothing. `delete_creation` and `delete_sequence` return a backup bundle taken before the delete.
+
+### UI thread and in-use check
+All tools run on the UI thread (the collections are bound to the UI), one at a time (a dispatch timeout means nothing was started: `ui_unavailable`). A change is refused with `item_in_use` while the creation is open in the creation editor
+(or one of its profile pages) or the player, or the sequence is open in the sequence editor or played by a creation in the player (a rename also refuses when a creation that uses it is in an editor). `navigate back` / `home` frees it.
+If the open pages cannot be read the change is refused (`ui_unavailable`, fail closed); a host without pages counts as "nothing open".
+
+### Test run of a sequence
+`start_sequence` is built on the output leases, not on the app's `SequencePlayer` (which writes straight to the device without lease, time limit or ownership check). Every 50 ms the run renews an output lease of 250 ms; the time comes from the clock.
+Preconditions as `set_output`: *allow control* on, device connected and owned by MCP (`connect_device`), not calibrating, sequence with at least one point and a duration. `maxMs` 100..60000 is a hard limit, also for looping
+sequences (default: the total duration, looping sequences 10000). At most 8 runs, one per channel; `channel_busy` while a lease or run exists on the channel (`set_output 0` first). On a servo channel (`connect_device` with `type:"servo"`) the value -1..1 is the position and the end is the centre.
+A run ends with value 0 when the sequence or `maxMs` is over (`completed` / `max_duration`), on `stop_sequence` / `stop_all` (`stopped`), `disconnect_device` or a page taking the device over (`disconnected`), a lost link (`link_lost`),
+*allow control* switched off or the server stopping (`control_off`), another writer on the channel (`set_output`, `interrupted`) and a failing write (`error`: the zero is tried once, otherwise the lease expiry retries and finally disconnects the device).
+If the whole app dies the lease runs out within 250 ms and the channel returns to 0. A running sequence cannot be changed or deleted (`sequence_running`). Running sequences are visible in `start_sequence`, `stop_sequence`, `list_sequences` (`running`, `runs`, `lastRuns` with `endReason`)
+and, as ordinary leases, in `get_outputs`.
+
+### Error codes (`<code>: <text>`)
+`invalid_bundle` (malformed JSON or schema, the text names the JSON path), `unsupported_version`, `unsupported_format`, `bundle_too_large`, `limit_exceeded`, `invalid_name`, `name_taken`, `unknown_creation`, `unknown_sequence`, `ambiguous`,
+`item_in_use`, `sequence_referenced`, `sequence_running`, `store_failed` (nothing was written), `partial_write`, `ui_unavailable`, `rate_limited`, `control_disabled`; test run: `channel_busy`, `too_many_runs`, `unknown_run`, `not_connected`, `not_owned`, `device_busy`, `unknown_device`, `set_failed`.
