@@ -251,6 +251,10 @@ public static class HostRunner
         {
             settings.Web.BlockEmbedding = block;
             settings.Save(settingsPath);
+        }, language, choice =>
+        {
+            settings.Web.Language = choice;
+            settings.Save(settingsPath);
         });
 
         // first: the login page and the endpoints of the guard render in the language of the request as well
