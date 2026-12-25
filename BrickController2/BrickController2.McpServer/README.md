@@ -129,7 +129,7 @@ MCP only drives connections it created itself. Connections of the app (device pa
 `connect_device` is refused (`device_in_use`) while a page or a creation uses the device or the app has it connected. If the user opens a page for an MCP-owned device,
 MCP stops it, releases it and disconnects, so the page connects with its own configuration (one extra connecting dialog); the next MCP call answers `not_owned`/`not_connected`.
 Ownership is kept per device id (device type + address), not per address: several virtual devices (e.g. MK6, SCM8, MK4) can share one address
-and are connected, stopped, released and taken over independently of each other (serverVersion 1.9.2).
+and are connected, stopped, released and taken over independently of each other (serverVersion 1.9.1).
 Page detection reads the public view-model members of the page stack on the UI thread (best effort, checked every 500 ms).
 
 ### Safety
