@@ -63,6 +63,8 @@ public sealed class StubAccess : IWebAccess
     public string Token => "test-token";
 
     public bool TokenFromEnvironment => false;
+
+    public bool BlockEmbedding => false;
 }
 
 /// <summary>

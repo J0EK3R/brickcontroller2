@@ -185,6 +185,7 @@ public class HostSettingsTests
         problem.Should().BeNull();
         settings.Web.Url.Should().Be("http://0.0.0.0:8790");
         settings.Web.RequireToken.Should().BeFalse("the access token is off by default");
+        settings.Web.BlockEmbedding.Should().BeFalse("embedding is allowed by default");
         settings.Bluetooth.Adapter.Should().Be("hci0");
         settings.Bluetooth.Advertiser.Should().Be(AdvertiserKind.Auto);
     }
@@ -200,6 +201,7 @@ public class HostSettingsTests
 
         settings.Bluetooth.Advertiser.Should().Be(AdvertiserKind.Mgmt);
         settings.Web.Url.Should().Be("http://0.0.0.0:8790");
+        settings.Web.BlockEmbedding.Should().BeFalse("a missing key keeps embedding allowed");
 
         settings.Web.Url = "http://127.0.0.1:9000";
         settings.Save(path);
