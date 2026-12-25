@@ -147,6 +147,7 @@ public sealed class OutputLeaseManager : IDisposable
     private ITimer? _timer;
     private int _ticking;
     private int _stopDepth;
+    private long _stopGeneration;
     private bool _disposed;
 
     /// <summary>
@@ -195,8 +196,16 @@ public sealed class OutputLeaseManager : IDisposable
     public IDisposable BeginStop()
     {
         Interlocked.Increment(ref _stopDepth);
+        Interlocked.Increment(ref _stopGeneration);
         return new StopScope(this);
     }
+
+    /// <summary>
+    /// Counts the beginnings AND the ends of emergency stops. A request reads it before it checks anything and hands it to
+    /// <see cref="Apply"/> / <see cref="ApplyRun"/> (or the session's raw / advertise checks); when a stop began or ended in
+    /// between, the request is refused, so a request that passed its checks before a stop can never start an output after it.
+    /// </summary>
+    public long StopGeneration => Interlocked.Read(ref _stopGeneration);
 
     // Closes the gate once, however often it is disposed.
     private sealed class StopScope(OutputLeaseManager owner) : IDisposable
@@ -207,6 +216,8 @@ public sealed class OutputLeaseManager : IDisposable
         {
             if (Interlocked.Exchange(ref _done, 1) == 0)
             {
+                // Generation first: a request that read it while the gate was shut must not pass after the gate opens.
+                Interlocked.Increment(ref owner._stopGeneration);
                 Interlocked.Decrement(ref owner._stopDepth);
             }
         }
@@ -228,13 +239,14 @@ public sealed class OutputLeaseManager : IDisposable
     /// <param name="value">Value -1..1.</param>
     /// <param name="servo">Whether the channel is a servo.</param>
     /// <param name="ttlMs">Lease duration (ignored for zero).</param>
+    /// <param name="generation"><see cref="StopGeneration"/> read when the request began (null = not tracked); a changed value refuses a non-zero value.</param>
     /// <returns>The lease, or null for value 0.</returns>
-    public LeaseInfo? Apply(Device device, int channel, float value, bool servo, int ttlMs)
+    public LeaseInfo? Apply(Device device, int channel, float value, bool servo, int ttlMs, long? generation = null)
     {
         LeaseInfo? info = null;
         lock (DeviceLock(device.Id))
         {
-            if (value != 0F && CheckStartAllowed(device) is { } refusal)
+            if (value != 0F && CheckStartAllowed(device, generation) is { } refusal)
             {
                 throw new OutputRefusedException(refusal);
             }
@@ -265,7 +277,9 @@ public sealed class OutputLeaseManager : IDisposable
     }
 
     // The stop gate first, then the owner's guard; both are evaluated under the device lock of the write.
-    private OutputRefusal? CheckStartAllowed(Device device) => IsStopping ? StoppingRefusal : Guard?.Invoke(device);
+    // A request whose generation is out of date started before a stop and is refused as well.
+    private OutputRefusal? CheckStartAllowed(Device device, long? generation)
+        => IsStopping || (generation is { } g && g != StopGeneration) ? StoppingRefusal : Guard?.Invoke(device);
 
     /// <summary>
     /// Writes one value of a sequence run and renews the lease of the channel. Under the device lock: the table lease must be
@@ -280,8 +294,9 @@ public sealed class OutputLeaseManager : IDisposable
     /// <param name="servo">Whether the channel is a servo.</param>
     /// <param name="ttlMs">Lease duration.</param>
     /// <param name="previous">The lease the run got from the last call, or null for the first call.</param>
+    /// <param name="generation"><see cref="StopGeneration"/> read when the start request began (null = not tracked); only checked for the first call.</param>
     /// <returns>The new lease token.</returns>
-    public RunLeaseToken ApplyRun(Device device, int channel, float value, bool servo, int ttlMs, RunLeaseToken? previous)
+    public RunLeaseToken ApplyRun(Device device, int channel, float value, bool servo, int ttlMs, RunLeaseToken? previous, long? generation = null)
     {
         RunLeaseToken token;
         lock (DeviceLock(device.Id))
@@ -300,7 +315,15 @@ public sealed class OutputLeaseManager : IDisposable
                 throw new LeaseLostException();
             }
 
-            if (value != 0F && CheckStartAllowed(device) is { } refusal)
+            // A NEW run is refused for every value while a stop runs (or began since the request): a run that starts with a zero
+            // point stores a lease too, which nothing would drop after the gate reopens. A continuing run needs no check of its
+            // own: the stop dropped its lease, so it ends with LeaseLostException.
+            if (previous is null && (IsStopping || (generation is { } start && start != StopGeneration)))
+            {
+                throw new OutputRefusedException(StoppingRefusal);
+            }
+
+            if (value != 0F && CheckStartAllowed(device, null) is { } refusal)
             {
                 throw new OutputRefusedException(refusal);
             }

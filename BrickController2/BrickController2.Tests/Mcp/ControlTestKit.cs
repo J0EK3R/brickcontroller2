@@ -476,7 +476,12 @@ public sealed class ControlTestDevice : Device
         }
     }
 
-    public override int NumberOfChannels => _channels;
+    /// <summary>
+    /// Thrown by <see cref="NumberOfChannels"/> when set (a device that breaks the stop sequence itself, outside any per-channel guard).
+    /// </summary>
+    public Exception? ThrowOnChannelCount { get; set; }
+
+    public override int NumberOfChannels => ThrowOnChannelCount is { } failure ? throw failure : _channels;
 
     public override bool IsOutputTypeSupported(int channel, BrickController2.CreationManagement.ChannelOutputType outputType)
         => outputType == BrickController2.CreationManagement.ChannelOutputType.NormalMotor || ServoSupported;
