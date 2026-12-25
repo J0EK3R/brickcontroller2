@@ -2,7 +2,7 @@
    new page and opens a new circuit in the new language. It also works without JavaScript. *@
 @inject IUiLanguageSetting Language
 <form method="post" action="/settings/language" class="row" id="language-form">
-    <label for="language-select">@L["Language"]</label>
+    <label for="language-select">@C["Language"]</label>
     <select id="language-select" name="language">
         @foreach (var choice in UiLanguage.Choices)
         {
