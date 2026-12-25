@@ -42,7 +42,8 @@ public sealed class LinuxStickLocatorTests : IDisposable
     [Fact]
     public void OnlyTheStickIdentityIsACandidate()
     {
-        AddTty("ttyACM0", "1915", "c00a"); // the sniffer dongle (other ids)
+        AddTty("ttyACM0", "2fe3", "0100"); // the nRF52840 sniffer dongle (Zephyr ids) that must never be opened
+        AddTty("ttyACM3", "1915", "c00a"); // another Nordic CDC device
         AddTty("ttyACM1", "303a", "1001", "9C:CC:01:E0:5E:1C");
         AddTty("ttyUSB0", "0403", "6001");
 
