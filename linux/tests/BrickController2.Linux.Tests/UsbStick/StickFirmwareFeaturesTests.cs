@@ -82,3 +82,66 @@ public sealed class StickFirmwareFeaturesTests
         (await range.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_argument");
     }
 }
+
+/// <summary>
+/// The supported path: a fake stick that speaks protocol 1.2.
+/// </summary>
+public sealed class StickFirmwareFeaturesProtocol12Tests : IDisposable
+{
+    private readonly string _folder = System.IO.Directory.CreateTempSubdirectory("bc2-p12").FullName;
+    private readonly BrickController2.Tests.PlatformServices.BluetoothLE.UsbStick.FakeStickLocator _fake = new();
+    private readonly Protocol12Locator _locator;
+    private readonly BrickController2.Linux.Platform.JsonPreferencesService _prefs;
+    private readonly LinuxStickService _service;
+    private readonly StickFirmwareFeatures _features;
+
+    public StickFirmwareFeaturesProtocol12Tests()
+    {
+        _fake.Ports["/dev/ttyACM1"] = new BrickController2.Tests.PlatformServices.BluetoothLE.UsbStick.FakeStickDevice(new BrickController2.Tests.PlatformServices.BluetoothLE.UsbStick.ManualTimeProvider());
+        _locator = new Protocol12Locator(_fake);
+        _prefs = new BrickController2.Linux.Platform.JsonPreferencesService(System.IO.Path.Combine(_folder, "p.json"));
+        _service = new LinuxStickService(_locator, _prefs, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, pollInterval: TimeSpan.FromMilliseconds(20));
+        _features = new StickFirmwareFeatures(_service);
+    }
+
+    public void Dispose()
+    {
+        _service.Dispose();
+        System.IO.Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public async Task Stats_are_read_and_the_reset_flag_is_sent()
+    {
+        var stats = await _features.GetStatsAsync(reset: true);
+
+        _features.Supported.Should().BeTrue();
+        stats.SetUpdates.Should().Be(4800);
+        stats.UpdateUsTotal.Should().Be(2928000);
+        stats.GattDrops.Should().Be(7);
+        (await _features.GetStatsAsync(reset: false)).FramesRx.Should().Be(5000);
+        _locator.State.StatsResets.Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task Tuning_values_are_read_and_changed()
+    {
+        (await _features.GetTuningAsync("chanMap")).Should().Be(7);
+        (await _features.SetTuningAsync("chanMap", 2)).Should().Be(2);
+        (await _features.SetTuningAsync("intervalSpread", 40)).Should().Be(40);
+
+        (await _features.GetTuningAsync("chanMap")).Should().Be(2);
+        (await _features.GetTuningAsync("updateMode")).Should().Be(0);
+        _locator.State.Tuning[2].Should().Be(40);
+    }
+
+    [Fact]
+    public async Task An_error_status_of_the_firmware_becomes_a_stick_error()
+    {
+        _locator.State.Tuning.Remove(3); // the fake now refuses key 3 like an unknown key
+
+        var read = () => _features.GetTuningAsync("updateMode");
+
+        (await read.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("stick_error");
+    }
+}
