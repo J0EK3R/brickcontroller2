@@ -214,13 +214,16 @@ public static class HostRunner
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
         var buffer = logBuffer;
+        var language = new UiLanguageSetting(settings.Web.Language);
+        // code without a request (MCP, MQTT, background jobs) follows the explicit choice, else English
+        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(UiLanguage.ForServer(language.Value));
         // optional extensions (MCP, MQTT, ...) next to the executable; their modules are registered after the web services
         IReadOnlyList<ILinuxHostExtension> extensions = cli.NoExtensions ? [] : ExtensionLoader.Load(AppContext.BaseDirectory);
         var clipboard = new ClipboardRelay();
         var extensionContext = new LinuxExtensionContext(dataDir, cli.Simulate, clipboard);
         builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
         builder.Host.ConfigureContainer<ContainerBuilder>(cb =>
-            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer, auth), new ExtensionsModule(extensions, extensionContext, clipboard)]));
+            HostComposition.Configure(cb, options, LinuxBluetooth.Register, [new WebServicesModule(info, buffer, auth, language), new ExtensionsModule(extensions, extensionContext, clipboard)]));
 
         builder.Services.AddRazorComponents().AddInteractiveServerComponents()
             // imports and pasted exports are bigger than the 32 KB default of a circuit message
@@ -229,6 +232,7 @@ public static class HostRunner
         // the CSP frame-ancestors default of the interactive render mode is dropped at MapRazorComponents below.
         // WebEndpoints sets both headers itself while the option is on.
         builder.Services.AddAntiforgery(o => o.SuppressXFrameOptionsHeader = true);
+        builder.Services.AddLocalization();
         builder.Services.AddScoped<CircuitPresenceHandler>();
         builder.Services.AddScoped<ToastService>();
         builder.Services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<CircuitPresenceHandler>());
@@ -249,6 +253,8 @@ public static class HostRunner
             settings.Save(settingsPath);
         });
 
+        // first: the login page and the endpoints of the guard render in the language of the request as well
+        app.UseRequestLocalization(UiRequestCulture.CreateOptions(language));
         app.Use(endpoints.GuardAsync);
         app.UseAntiforgery();
         // explicit manifest name: the entry assembly differs when the host runs inside a test process

@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BrickController2.Linux.Composition;
+using BrickController2.Web.Services;
 
 namespace BrickController2.Host;
 
@@ -47,6 +48,18 @@ public sealed class HostSettings
         /// Off by default, also when the key is missing: any page may then show the UI in an iframe.
         /// </summary>
         public bool BlockEmbedding { get; set; }
+
+        private string _language = UiLanguage.Browser;
+
+        /// <summary>
+        /// UI language: <c>system</c> (browser language, English fallback), <c>en</c> or <c>de</c>. A missing key or an
+        /// unknown value means <c>system</c>.
+        /// </summary>
+        public string Language
+        {
+            get => _language;
+            set => _language = UiLanguage.Normalize(value);
+        }
     }
 
     /// <summary>
