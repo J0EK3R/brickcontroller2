@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BrickController2.McpServer.Access;
 using BrickController2.McpServer.Hosting;
 using BrickController2.McpServer.Localization;
 using BrickController2.McpServer.Settings;
@@ -22,6 +23,26 @@ public class McpSettingsItemTests
     private readonly Mock<IDialogService> _dialogs = new();
     private readonly Mock<ITranslationService> _translation = new();
     private readonly List<string> _clipboard = [];
+    private readonly FakeQrPresenter _qr = new();
+    private const string Payload = "{\"mcpServers\":{\"bc2\":{\"headers\":{\"Authorization\":\"Bearer abcdefgh-token\"}}}}";
+
+    /// <summary>
+    /// Remembers what was shown and keeps the code "open" until the test ends it or the token is cancelled.
+    /// </summary>
+    private sealed class FakeQrPresenter : IMcpQrPresenter
+    {
+        public List<McpQrContent> Shown { get; } = [];
+        public TaskCompletionSource Closed { get; } = new();
+        public CancellationToken Token { get; private set; }
+
+        public async Task ShowAsync(McpQrContent content, CancellationToken token)
+        {
+            Shown.Add(content);
+            Token = token;
+            await using var registration = token.Register(() => Closed.TrySetResult());
+            await Closed.Task;
+        }
+    }
 
     public McpSettingsItemTests()
     {
@@ -34,6 +55,7 @@ public class McpSettingsItemTests
         _server.Setup(s => s.SetPortAsync(It.IsAny<int>())).Returns(Task.CompletedTask);
         _server.SetupGet(s => s.IsEnabled).Returns(true);
         _server.Setup(s => s.BuildClaudeCommand()).Returns("claude mcp add ...");
+        _server.Setup(s => s.GetAccess()).Returns(McpAccess.Available("http://192.168.0.5:8765/mcp", ["http://10.0.0.2:8765/mcp"], Payload));
     }
 
     private CultureInfo _culture = CultureInfo.InvariantCulture;
@@ -43,7 +65,7 @@ public class McpSettingsItemTests
 
     private McpEnabledSettingsItem Enabled() => new(_server.Object, Texts, Inline);
     private McpPortSettingsItem Port() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline);
-    private McpTokenSettingsItem Token() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline, text => { _clipboard.Add(text); return Task.CompletedTask; });
+    private McpTokenSettingsItem Token() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline, text => { _clipboard.Add(text); return Task.CompletedTask; }, _qr);
     private McpBufferSettingsItem Buffer() => new(_server.Object, _dialogs.Object, _translation.Object, Texts, Inline);
 
     [Fact]
@@ -261,7 +283,145 @@ public class McpSettingsItemTests
 
         await Token().OnPressedAsync();
 
-        shown.Should().Equal("Token kopieren", "Claude-Befehl kopieren", "Token neu erzeugen");
+        shown.Should().Equal("Token kopieren", "Claude-Befehl kopieren", "QR-Code anzeigen", "Token neu erzeugen");
         _server.Verify(s => s.RegenerateToken(), Times.Once);
+    }
+
+    private void Choose(string entry) =>
+        _dialogs.Setup(d => d.ShowSelectionDialogAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SelectionDialogResult<string>(true, entry));
+
+    [Fact]
+    public async Task TokenRow_Picker_OffersShowQrCode()
+    {
+        IEnumerable<string>? shown = null;
+        _dialogs.Setup(d => d.ShowSelectionDialogAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<string>, string, string, CancellationToken>((items, _, _, _) => shown = items)
+            .ReturnsAsync(new SelectionDialogResult<string>(false, string.Empty));
+
+        await Token().OnPressedAsync();
+
+        shown.Should().Equal("Copy token", "Copy claude command", "Show QR code", "Regenerate token");
+    }
+
+    [Fact]
+    public async Task ShowQr_ShowsMatrixWarningAndAddress_ButNeverTheToken()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var press = Token().OnPressedAsync();
+
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+        var content = _qr.Shown[0];
+        content.Matrix.GetLength(0).Should().BeGreaterThan(21);
+        content.Warning.Should().Contain("full access");
+        content.Caption.Should().Contain("http://192.168.0.5:8765/mcp").And.Contain("http://10.0.0.2:8765/mcp");
+        content.CloseText.Should().Be("Close");
+        $"{content.Title}{content.Warning}{content.Caption}{content.CloseText}".Should().NotContain("abcdefgh-token");
+        _clipboard.Should().BeEmpty("the token must not be copied by showing the code");
+
+        _qr.Closed.SetResult(); // the user closes the code
+        await press;
+    }
+
+    [Fact]
+    public async Task ShowQr_ServerOff_ShowsAMessageBox_AndNoCode()
+    {
+        _server.Setup(s => s.GetAccess()).Returns(McpAccess.Unavailable(McpAccessState.ServerOff));
+        Choose(McpTokenSettingsItem.ShowQr);
+
+        await Token().OnPressedAsync();
+
+        _qr.Shown.Should().BeEmpty();
+        _dialogs.Verify(d => d.ShowMessageBoxAsync("MCP token", It.Is<string>(m => m.Contains("not running")), "Ok", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ShowQr_NoAddress_ShowsAMessageBox_AndNoCode()
+    {
+        _server.Setup(s => s.GetAccess()).Returns(McpAccess.Unavailable(McpAccessState.NoAddress));
+        Choose(McpTokenSettingsItem.ShowQr);
+
+        await Token().OnPressedAsync();
+
+        _qr.Shown.Should().BeEmpty();
+        _dialogs.Verify(d => d.ShowMessageBoxAsync("MCP token", It.Is<string>(m => m.Contains("network address")), "Ok", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ShowQr_ClosesOnStatusChange_AndStopsListeningAfterwards()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var press = Token().OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+
+        _server.Raise(s => s.StatusChanged += null, EventArgs.Empty); // server off, port change or new token
+
+        await press.WaitAsync(TimeSpan.FromSeconds(5));
+        _qr.Token.IsCancellationRequested.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShowQr_ClosesWhenThePageDisappears()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var row = Token();
+        row.Attach();
+        var press = row.OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+
+        row.Detach();
+
+        await press.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task ShowQr_ClosesAfterTheTimeout()
+    {
+        Choose(McpTokenSettingsItem.ShowQr);
+        var row = Token();
+        row.QrTimeout = TimeSpan.FromMilliseconds(50);
+
+        await row.OnPressedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        _qr.Shown.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void ShowQr_DefaultTimeoutIs120Seconds()
+    {
+        Token().QrTimeout.Should().Be(TimeSpan.FromSeconds(120));
+    }
+
+    [Fact]
+    public async Task OtherEntriesAndCancel_NeverShowACode()
+    {
+        foreach (var entry in new[] { McpTokenSettingsItem.CopyToken, McpTokenSettingsItem.CopyCommand, McpTokenSettingsItem.Regenerate })
+        {
+            Choose(entry);
+            await Token().OnPressedAsync();
+        }
+
+        _dialogs.Setup(d => d.ShowSelectionDialogAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SelectionDialogResult<string>(false, string.Empty));
+        await Token().OnPressedAsync();
+
+        _qr.Shown.Should().BeEmpty();
+        _server.Verify(s => s.GetAccess(), Times.Never);
+    }
+
+    [Fact]
+    public async Task GermanCulture_ShowQr_UsesGermanTexts()
+    {
+        _culture = CultureInfo.GetCultureInfo("de");
+        Choose("QR-Code anzeigen");
+        var press = Token().OnPressedAsync();
+        SpinWait.SpinUntil(() => _qr.Shown.Count == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+
+        _qr.Shown[0].Warning.Should().Contain("vollen Zugriff");
+        _qr.Shown[0].Caption.Should().StartWith("Adresse: ");
+        _qr.Shown[0].CloseText.Should().Be("Schlie\u00dfen");
+
+        _qr.Closed.SetResult();
+        await press;
     }
 }

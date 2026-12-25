@@ -18,4 +18,11 @@
   <data name="MCP allow raw send ⚠" xml:space="preserve"><value>MCP allow raw send ⚠</value></data>
   <data name="ConfirmControl" xml:space="preserve"><value>Lets the MCP client connect devices and drive motors. Anyone with the token can move your models. Motors stop after at most 10 s without a new command.</value></data>
   <data name="ConfirmRaw" xml:space="preserve"><value>Sends free telegrams to a connected device. Wrong data can damage a module or its firmware. Firmware update commands are blocked. Needs the control switch and is switched off together with it.</value></data>
+  <data name="Show QR code" xml:space="preserve"><value>Show QR code</value></data>
+  <data name="QrWarning" xml:space="preserve"><value>Contains the token: whoever scans it has full access. Do not share screenshots.</value></data>
+  <data name="QrCaption" xml:space="preserve"><value>Address: {0}</value></data>
+  <data name="QrOthers" xml:space="preserve"><value>Other addresses: {0}</value></data>
+  <data name="QrServerOff" xml:space="preserve"><value>The MCP server is not running. Switch it on first.</value></data>
+  <data name="QrNoAddress" xml:space="preserve"><value>This device has no network address other devices can reach. Connect to a network first.</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
 </root>
