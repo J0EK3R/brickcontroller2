@@ -415,15 +415,26 @@ public sealed class ImportEngine
             return;
         }
 
+        step.Id = (await InsertSequenceAsync(manager, dto, step.FinalName)).Id;
+    }
+
+    /// <summary>
+    /// Inserts a fresh copy of a sequence under the given (already unique) name. A row that was written but not listed because
+    /// a later step failed is removed again.
+    /// </summary>
+    /// <param name="manager">The manager.</param>
+    /// <param name="dto">The sequence.</param>
+    /// <param name="name">The final name.</param>
+    public static async Task<Sequence> InsertSequenceAsync(ICreationManager manager, BundleSequence dto, string name)
+    {
         var model = ModelMapper.ToModel(dto);
-        model.Name = step.FinalName;
+        model.Name = name;
         try
         {
             await manager.ImportSequenceAsync(model);
         }
         catch
         {
-            // The row may exist without being listed: remove it again (best effort).
             if (model.Id != 0 && !manager.Sequences.Contains(model))
             {
                 await TryAsync(() => manager.DeleteSequenceAsync(model));
@@ -432,7 +443,7 @@ public sealed class ImportEngine
             throw;
         }
 
-        step.Id = model.Id;
+        return model;
     }
 
     private static async Task WriteCreationAsync(ICreationManager manager, Step step)
