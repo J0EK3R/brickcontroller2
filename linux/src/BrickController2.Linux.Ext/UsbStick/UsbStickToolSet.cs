@@ -58,7 +58,11 @@ public sealed class UsbStickToolSet
 
     private IReadOnlyList<UsbStickTool>? _all;
 
-    /// <summary>usb_stick_status.</summary>
+    /// <summary>
+
+    /// usb_stick_status.
+
+    /// </summary>
     public UsbStickTool Status => new(
         "usb_stick_status",
         "State of the optional USB advertiser stick of this Linux host: mode (off, auto, only), state (not_found, connected, idle, lost, incompatible), port, firmware and protocol version, limits (sets, intervals), the sets in use and the serial devices that look like a stick. 'probe' opens the port and asks the stick (also with mode off).",
@@ -75,7 +79,11 @@ public sealed class UsbStickToolSet
             return Describe();
         });
 
-    /// <summary>usb_stick_set_mode.</summary>
+    /// <summary>
+
+    /// usb_stick_set_mode.
+
+    /// </summary>
     public UsbStickTool SetMode => new(
         "usb_stick_set_mode",
         "Sets the USB advertiser mode (needs 'allow control'): off = kernel advertiser only (default), auto = stick if present, kernel advertiser otherwise, only = stick or nothing. The setting is stored. Devices that already advertise keep their advertiser until they reconnect.",
@@ -89,7 +97,11 @@ public sealed class UsbStickToolSet
             return Task.FromResult(Describe());
         });
 
-    /// <summary>usb_stick_get_params.</summary>
+    /// <summary>
+
+    /// usb_stick_get_params.
+
+    /// </summary>
     public UsbStickTool GetParams => new(
         "usb_stick_get_params",
         "Parameters that apply to the sets the host starts on the stick: 'host' = overrides of interval (0.625 ms units, 32..16384) and TX power (dBm) that replace what the devices ask for (null = no override), 'limits' of the firmware, and, when the firmware speaks protocol 1.2, 'firmware' = its tuning values (chanMap, intervalSpread, updateMode).",
@@ -103,7 +115,11 @@ public sealed class UsbStickToolSet
             return answer;
         });
 
-    /// <summary>usb_stick_set_params.</summary>
+    /// <summary>
+
+    /// usb_stick_set_params.
+
+    /// </summary>
     public UsbStickTool SetParams => new(
         "usb_stick_set_params",
         "Changes the host overrides of the sets on the stick (needs 'allow control'): intervalUnits (32..16384, 0.625 ms units) and txPowerDbm replace what the devices request; clear removes both overrides. restartSets (default true) stops and starts the running device sets so the values take effect; persist stores them over a restart of the host.",
@@ -134,7 +150,11 @@ public sealed class UsbStickToolSet
             return new JsonObject { ["host"] = DescribeTuning(_stick.Tuning), ["restartedSets"] = restarted };
         });
 
-    /// <summary>usb_stick_stats.</summary>
+    /// <summary>
+
+    /// usb_stick_stats.
+
+    /// </summary>
     public UsbStickTool Stats => new(
         "usb_stick_stats",
         "Latency and error figures of the stick: host side (SET_START / SET_UPDATE round trips min/avg/max/p95 in ms, failed requests, losses, reconnects; processing time of the stick for the telegrams of usb_stick_test_advertise), optionally 'sample' (asks the stick: running sets, parse errors, uptime) and, with protocol 1.2, 'firmware' (its own counters: frames, update processing time, BLE errors). 'reset' zeroes the host counters (and with firmware=true those of the firmware) after reading and needs 'allow control'.",
@@ -168,7 +188,11 @@ public sealed class UsbStickToolSet
             return answer;
         });
 
-    /// <summary>usb_stick_test_advertise.</summary>
+    /// <summary>
+
+    /// usb_stick_test_advertise.
+
+    /// </summary>
     public UsbStickTool TestAdvertise => new(
         "usb_stick_test_advertise",
         "Advertises a test telegram through the stick without a device (needs 'allow control' and 'allow raw send'); for measuring latency and for sniffer comparisons. action=start (manufacturerId, dataHex, optional intervalUnits, txPowerDbm, pdu ind|scan|nonconn, flagsAd, durationMs) answers the set id, the TX power the stick applied and the round trip; action=update changes the data of a running set and answers the processing time of the stick in microseconds; action=stop / stop_all end them. Test sets stop by themselves after durationMs and when the stick is lost.",
@@ -216,7 +240,11 @@ public sealed class UsbStickToolSet
             }
         });
 
-    /// <summary>usb_stick_reset.</summary>
+    /// <summary>
+
+    /// usb_stick_reset.
+
+    /// </summary>
     public UsbStickTool Reset => new(
         "usb_stick_reset",
         "Starts a fresh session with the stick (needs 'allow control'): test sets stop, the port is closed and opened again, HELLO is sent (that also restores the firmware defaults of protocol 1.2 tuning). Refused while devices of the host advertise through the stick.",
@@ -239,7 +267,11 @@ public sealed class UsbStickToolSet
             return Describe();
         });
 
-    /// <summary>usb_stick_flash.</summary>
+    /// <summary>
+
+    /// usb_stick_flash.
+
+    /// </summary>
     public UsbStickTool Flash => new(
         "usb_stick_flash",
         "Writes a merged firmware image (starts with the bootloader, flash offset 0x0) to the stick with esptool (needs 'allow control' and confirm=true). Give exactly one of path (file on the host), url (https) or contentBase64; sha256 verifies the image. The job runs in the background: poll usb_stick_flash_status. The old firmware stays on the stick until the write starts; the stick must not be used by devices of the host. Needs esptool (install-linux.sh --with-stick-tools).",
@@ -271,7 +303,11 @@ public sealed class UsbStickToolSet
             return DescribeJob(await _flasher.StartAsync(request).ConfigureAwait(false));
         });
 
-    /// <summary>usb_stick_flash_status.</summary>
+    /// <summary>
+
+    /// usb_stick_flash_status.
+
+    /// </summary>
     public UsbStickTool FlashStatus => new(
         "usb_stick_flash_status",
         "State of a flash job (newest job without jobId): queued, running, done or failed, error text, firmware before and after, the last lines of the esptool output.",
@@ -280,7 +316,11 @@ public sealed class UsbStickToolSet
         ["jobId"],
         (args, _) => Task.FromResult(_flasher.GetJob(args.GetString("jobId")) is { } job ? DescribeJob(job) : new JsonObject { ["job"] = null }));
 
-    /// <summary>usb_stick_get_firmware_tuning.</summary>
+    /// <summary>
+
+    /// usb_stick_get_firmware_tuning.
+
+    /// </summary>
     public UsbStickTool GetFirmwareTuning => new(
         "usb_stick_get_firmware_tuning",
         "Reads the tuning values of the stick firmware (protocol 1.2): chanMap (1..7, bit0 = channel 37, bit1 = 38, bit2 = 39), intervalSpread (0..1024, 0.625 ms units added to the interval of sets started afterwards), updateMode (0 = update in place, 1 = restart the set on every update). Answers not_supported with older firmware.",
@@ -289,7 +329,11 @@ public sealed class UsbStickToolSet
         [],
         async (_, _) => await ReadFirmwareTuningAsync(throwIfUnsupported: true).ConfigureAwait(false) ?? new JsonObject());
 
-    /// <summary>usb_stick_set_firmware_tuning.</summary>
+    /// <summary>
+
+    /// usb_stick_set_firmware_tuning.
+
+    /// </summary>
     public UsbStickTool SetFirmwareTuning => new(
         "usb_stick_set_firmware_tuning",
         "Changes tuning values of the stick firmware (protocol 1.2, needs 'allow control'): chanMap, intervalSpread (apply to sets started afterwards: restart them with usb_stick_set_params restartSets), updateMode. The values are volatile: a new session (replug, keep-alive loss, usb_stick_reset) restores the firmware defaults. Answers the values the firmware applied.",
