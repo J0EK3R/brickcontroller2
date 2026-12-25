@@ -214,6 +214,31 @@ public sealed class SequenceToolTests
         renamed["written"]![0]!["action"]!.GetValue<string>().Should().Be("identical");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportSequences_CreatedStepsRespectNamesTakenByEarlierSteps_WhateverTheBundleOrder(bool reversed)
+    {
+        using var rig = new CreationRig();
+        await rig.AddSequenceAsync("Wave", points: [(0.5f, 500)]);
+        var bundle = (await Run(rig.ExportSeq))["bundle"]!.AsObject();
+        var wave = bundle["sequences"]![0]!.AsObject();
+        wave["controlPoints"]![0]!["durationMs"] = 900;
+        var other = JsonNode.Parse(wave.ToJsonString())!.AsObject();
+        other["name"] = "Wave 1";
+        other["controlPoints"]![0]!["durationMs"] = 700;
+        bundle["sequences"] = reversed ? new JsonArray(other, wave.DeepClone()) : new JsonArray(wave.DeepClone(), other);
+
+        var plan = await Run(rig.ImportSeq, $$"""{"bundle":{{bundle.ToJsonString()}},"dryRun":true}""");
+        plan["plan"]!.AsArray().Select(i => i!["finalName"]!.GetValue<string>()).Should().OnlyHaveUniqueItems();
+
+        await Run(rig.ImportSeq, $$"""{"bundle":{{bundle.ToJsonString()}}}""");
+
+        // The final names depend on the bundle order, but they are always distinct and the stored sequence is untouched.
+        rig.Manager.Sequences.Select(s => s.Name).Should().HaveCount(3).And.OnlyHaveUniqueItems().And.Contain("Wave");
+        rig.Manager.Sequences.Single(s => s.Name == "Wave").ControlPoints[0].DurationMs.Should().Be(500);
+    }
+
     [Fact]
     public async Task ImportSequences_RefusesABundleWithCreations_AndTakesTheAppsSequenceJson()
     {
