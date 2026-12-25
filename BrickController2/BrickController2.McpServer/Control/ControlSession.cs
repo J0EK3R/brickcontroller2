@@ -300,6 +300,19 @@ public sealed class ControlSession : IStartable, IDisposable
                 }
             }
 
+            // Safety net: a lease whose device has no registry entry (any bookkeeping bug) is zeroed as well, so DropAll below can
+            // never drop a lease without a zero write. Same device lock as above, no extra locking.
+            var covered = entries.Select(e => e.Device!.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var orphan in _leases.LeaseDevices().Where(d => !covered.Contains(d.Id)))
+            {
+                _audit.Warning($"emergency stop: lease on dev={orphan.Id} has no connection entry, zeroing it anyway");
+                _leases.ZeroDevice(orphan, out var droppedHold);
+                if (droppedHold)
+                {
+                    needStop[orphan.Id] = orphan;
+                }
+            }
+
             _leases.DropAll(out var lateHolds);
             foreach (var device in lateHolds)
             {

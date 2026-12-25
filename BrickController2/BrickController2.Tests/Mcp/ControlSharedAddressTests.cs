@@ -217,6 +217,22 @@ public class ControlSharedAddressTests : IDisposable
     }
 
     [Fact]
+    public async Task EmergencyStop_ZeroesALeaseWhoseEntryWasLost()
+    {
+        var devices = await ConnectFourAsync();
+        await LeaseAllAsync(devices);
+        // Simulate any bookkeeping bug: the registry forgets the device but its lease lives on.
+        var lost = devices[1];
+        _h.Registry.Remove(_h.Registry.Get(lost.Id)!);
+        _h.Registry.Get(lost.Id).Should().BeNull();
+
+        _h.Session.EmergencyStop("test");
+
+        devices.ForEach(AssertZeroedAfterDriving);
+        _h.Leases.LeaseCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Watchdog_ALostDeviceDoesNotOrphanItsSiblings()
     {
         var devices = await ConnectFourAsync();
