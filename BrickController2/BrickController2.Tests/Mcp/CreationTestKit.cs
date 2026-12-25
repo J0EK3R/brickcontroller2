@@ -108,6 +108,14 @@ public sealed class CreationRig : IDisposable
         Rename = new RenameCreationTool(H.Gate, Gateway);
         Delete = new DeleteCreationTool(H.Gate, Gateway);
         Validate = new ValidateCreationTool(H.Gate, Gateway, Validator);
+        Sequences = new ListSequencesTool(H.Gate, Gateway);
+        GetSeq = new GetSequenceTool(H.Gate, Gateway);
+        ExportSeq = new ExportSequencesTool(H.Gate, Gateway);
+        ImportSeq = new ImportSequencesTool(H.Gate, Gateway, Engine);
+        CreateSeq = new CreateSequenceTool(H.Gate, Gateway);
+        UpdateSeq = new UpdateSequenceTool(H.Gate, Gateway);
+        DuplicateSeq = new DuplicateSequenceTool(H.Gate, Gateway);
+        DeleteSeq = new DeleteSequenceTool(H.Gate, Gateway);
     }
 
     public ControlHarness H { get; }
@@ -122,6 +130,14 @@ public sealed class CreationRig : IDisposable
     public RenameCreationTool Rename { get; }
     public DeleteCreationTool Delete { get; }
     public ValidateCreationTool Validate { get; }
+    public ListSequencesTool Sequences { get; }
+    public GetSequenceTool GetSeq { get; }
+    public ExportSequencesTool ExportSeq { get; }
+    public ImportSequencesTool ImportSeq { get; }
+    public CreateSequenceTool CreateSeq { get; }
+    public UpdateSequenceTool UpdateSeq { get; }
+    public DuplicateSequenceTool DuplicateSeq { get; }
+    public DeleteSequenceTool DeleteSeq { get; }
 
     private SQLiteAsyncConnection Connect(string name)
     {
