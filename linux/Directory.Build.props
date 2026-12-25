@@ -22,6 +22,16 @@
     <!-- Only English (neutral) and German satellites are kept: the web UI and the core translations exist in these two. -->
     <SatelliteResourceLanguages>en;de</SatelliteResourceLanguages>
   </PropertyGroup>
+  <!--
+    Single source of truth for the application version: the values are read from the repository root
+    Directory.Build.props (ApplicationDisplayVersion + ApplicationVersion), so bumping the app version there
+    also bumps the Linux host. The root file is read as text and not imported (see the comment at the top).
+  -->
+  <PropertyGroup>
+    <RootPropsText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../Directory.Build.props'))</RootPropsText>
+    <Bc2DisplayVersion>$([System.Text.RegularExpressions.Regex]::Match($(RootPropsText), '&lt;ApplicationDisplayVersion&gt;([^&lt;]+)&lt;').Groups[1].Value)</Bc2DisplayVersion>
+    <Bc2VersionCode>$([System.Text.RegularExpressions.Regex]::Match($(RootPropsText), '&lt;ApplicationVersion&gt;([^&lt;]+)&lt;').Groups[1].Value)</Bc2VersionCode>
+  </PropertyGroup>
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
