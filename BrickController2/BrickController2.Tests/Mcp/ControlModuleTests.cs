@@ -172,7 +172,7 @@ public class ControlModuleTests
         container.Resolve<McpRuntimeState>().CaptureEnabled = true;
         var service = container.Resolve<IBluetoothLEService>();
         IBluetoothLEDevice device;
-        using (ConnectionOrigin.BeginMcp("AA"))
+        using (ConnectionOrigin.BeginMcp(TestIds.Of("AA"), "AA"))
         {
             device = (await service.GetKnownDeviceAsync("AA"))!;
         }
@@ -181,12 +181,12 @@ public class ControlModuleTests
         var characteristic = services.SelectMany(s => s.Characteristics).First();
 
         await device.WriteNoResponseAsync(characteristic, System.Text.Encoding.ASCII.GetBytes("T00CW"), CancellationToken.None);
-        var wrapper = container.Resolve<ConnectionRegistry>().Get("AA")!.Wrapper!;
+        var wrapper = container.Resolve<ConnectionRegistry>().Get(TestIds.Of("AA"))!.Wrapper!;
         await wrapper.WriteRawAsync([System.Text.Encoding.ASCII.GetBytes("T00EW")], TimeSpan.FromSeconds(1), CancellationToken.None);
 
         var traffic = container.Resolve<BleTrafficBuffer>().Entries.ReadSince(0, 50, e => e.Kind == BleKind.WriteNoResponse).Entries;
         traffic.Select(e => System.Text.Encoding.ASCII.GetString(e.Item.Data)).Should().Equal("T00CW", "T00EW");
-        container.Resolve<ConnectionRegistry>().Get("AA")!.Owner.Should().Be(ConnectionOwner.Mcp);
+        container.Resolve<ConnectionRegistry>().Get(TestIds.Of("AA"))!.Owner.Should().Be(ConnectionOwner.Mcp);
     }
 
     [Fact]

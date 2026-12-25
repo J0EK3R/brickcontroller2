@@ -334,9 +334,29 @@ public sealed class FakeAdvertiser : IBluetoothLEAdvertiserDevice
     }
 }
 
+/// <summary>
+/// Device ids of the fake devices (they are SBrick unless a test says otherwise).
+/// </summary>
+public static class TestIds
+{
+    public static string Of(string address, DeviceType type = DeviceType.SBrick) => $"{type}#{address}";
+}
+
+/// <summary>
+/// Lookup that finds exactly one SBrick-like device (with the given profile) for every address.
+/// </summary>
 public sealed class FixedProfileLookup(IRawProfile? profile) : IRawProfileLookup
 {
-    public IRawProfile? ForAddress(string address) => profile;
+    public IReadOnlyList<AddressDevice> ForAddress(string address) => [new AddressDevice(TestIds.Of(address), profile)];
+}
+
+/// <summary>
+/// Lookup like the real one: answers with every device of the harness that has the address.
+/// </summary>
+public sealed class DeviceListLookup(IEnumerable<Device> devices, IRawProfile? profile) : IRawProfileLookup
+{
+    public IReadOnlyList<AddressDevice> ForAddress(string address)
+        => devices.Where(d => d.Address == address).Select(d => new AddressDevice(d.Id, profile)).ToList();
 }
 
 /// <summary>
@@ -352,13 +372,18 @@ public sealed class ControlTestDevice : Device
 {
     private readonly IBluetoothLEService _ble;
     private readonly int _channels;
+    private readonly DeviceType _deviceType;
+    private readonly bool _usesBle;
     private IBluetoothLEDevice? _bleDevice;
 
-    internal ControlTestDevice(string address, IBluetoothLEService ble, int channels = 4, string name = "Hub", bool withSettings = false, IDeviceRepository? repository = null)
+    internal ControlTestDevice(string address, IBluetoothLEService ble, int channels = 4, string name = "Hub", bool withSettings = false, IDeviceRepository? repository = null,
+        DeviceType deviceType = DeviceType.SBrick, bool usesBle = true)
         : base(name, address, repository ?? new Mock<IDeviceRepository>().Object)
     {
         _ble = ble;
         _channels = channels;
+        _deviceType = deviceType;
+        _usesBle = usesBle;
 
         if (withSettings)
         {
@@ -405,7 +430,7 @@ public sealed class ControlTestDevice : Device
     /// </summary>
     public Exception? ThrowOnConnect { get; set; }
 
-    public override DeviceType DeviceType => DeviceType.SBrick;
+    public override DeviceType DeviceType => _deviceType;
 
     /// <summary>
     /// Whether the fake offers auto calibration / reset (the base class says no).
@@ -465,8 +490,13 @@ public sealed class ControlTestDevice : Device
         Force(DeviceState.Connecting);
         try
         {
-            var ble = _bleDevice = await _ble.GetKnownDeviceAsync(Address);
-            await ble!.ConnectAndDiscoverServicesAsync(false, (_, _) => { }, _ => onDeviceDisconnected(this), token);
+            // An advertising device (usesBle false) never asks the BLE service for a device, like MK6 / SCM8 in the app.
+            if (_usesBle)
+            {
+                var ble = _bleDevice = await _ble.GetKnownDeviceAsync(Address);
+                await ble!.ConnectAndDiscoverServicesAsync(false, (_, _) => { }, _ => onDeviceDisconnected(this), token);
+            }
+
             if (Hang)
             {
                 await Task.Delay(Timeout.Infinite, token);
@@ -492,7 +522,11 @@ public sealed class ControlTestDevice : Device
     {
         DisconnectCalls++;
         Force(DeviceState.Disconnecting);
-        await _bleDevice!.DisconnectAsync();
+        if (_bleDevice is not null)
+        {
+            await _bleDevice.DisconnectAsync();
+        }
+
         Force(DeviceState.Disconnected);
     }
 
@@ -796,7 +830,7 @@ public sealed class ControlHarness : IDisposable
         Session = new ControlSession(Server.Object, Settings, new Lazy<IBackgroundService>(() => Background), Registry, Leases, Raw, Advertiser, Probe, Dispatcher, Audit, Clock);
         Session.Start();
         Gate = new ControlGate(Settings, Audit);
-        Gated = new GatedBluetoothLEService(Ble, Registry, new FixedProfileLookup(new TwProfile()), Clock);
+        Gated = new GatedBluetoothLEService(Ble, Registry, new DeviceListLookup(Devices, new TwProfile()), Clock);
         Connect = new ConnectDeviceTool(Gate, DeviceManager.Object, Session, Registry, Audit, Clock);
         Disconnect = new DisconnectDeviceTool(Gate, DeviceManager.Object, Session, Clock);
         Guard = new CalibrationGuard();
@@ -864,9 +898,10 @@ public sealed class ControlHarness : IDisposable
     public GetUiStateTool GetUiState { get; }
     public NavigateTool Navigate { get; }
 
-    internal ControlTestDevice AddDevice(string address = "AA", int channels = 4, DeviceState state = DeviceState.Disconnected, bool withSettings = false, IDeviceRepository? repository = null)
+    internal ControlTestDevice AddDevice(string address = "AA", int channels = 4, DeviceState state = DeviceState.Disconnected, bool withSettings = false, IDeviceRepository? repository = null,
+        DeviceType deviceType = DeviceType.SBrick, bool usesBle = true)
     {
-        var device = new ControlTestDevice(address, Gated, channels, withSettings: withSettings, repository: repository);
+        var device = new ControlTestDevice(address, Gated, channels, withSettings: withSettings, repository: repository, deviceType: deviceType, usesBle: usesBle);
         device.Force(state);
         Devices.Add(device);
         return device;

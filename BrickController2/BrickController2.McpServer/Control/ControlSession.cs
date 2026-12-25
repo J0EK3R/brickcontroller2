@@ -224,7 +224,7 @@ public sealed class ControlSession : IStartable, IDisposable
 
     private OutputRefusal? CheckOwned(Device device)
     {
-        var entry = _registry.Get(device.Address);
+        var entry = _registry.Get(device.Id);
         return entry is { Owner: ConnectionOwner.Mcp, Device: not null, Releasing: false } && device.DeviceState == DeviceState.Connected
             ? null
             : new OutputRefusal(ControlErrors.NotOwned, $"Device '{device.Id}' is being released or is not an MCP connection any more.");
@@ -236,7 +236,7 @@ public sealed class ControlSession : IStartable, IDisposable
     /// <param name="device">The device.</param>
     public void OnDeviceLost(Device device)
     {
-        var entry = _registry.Get(device.Address);
+        var entry = _registry.Get(device.Id);
         if (entry is { Owner: ConnectionOwner.Mcp, Device: not null } && !entry.Releasing)
         {
             HandleEnded(entry, "connection lost");
@@ -345,7 +345,7 @@ public sealed class ControlSession : IStartable, IDisposable
     /// <param name="token">Cancellation of the wait.</param>
     public async Task<ReleaseOutcome> ReleaseAsync(Device device, string reason, TimeSpan timeout, CancellationToken token)
     {
-        var entry = _registry.Get(device.Address);
+        var entry = _registry.Get(device.Id);
         if (entry is not null)
         {
             entry.Releasing = true;
@@ -526,7 +526,7 @@ public sealed class ControlSession : IStartable, IDisposable
     // may keep running; the disconnect at least ends the session and its own zero values may still get through.
     private void OnRawStopFailed(Device device)
     {
-        var entry = _registry.Get(device.Address);
+        var entry = _registry.Get(device.Id);
         if (entry is { Owner: ConnectionOwner.Mcp, Device: not null, Releasing: false })
         {
             _ = ReleaseAsync(device, "raw-stop-fail", ReleaseTimeout, CancellationToken.None);
