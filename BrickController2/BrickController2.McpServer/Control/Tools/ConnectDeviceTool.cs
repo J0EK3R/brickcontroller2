@@ -162,7 +162,7 @@ public sealed class ConnectDeviceTool : ControlToolBase
                 async () =>
                 {
                     // The marker is set inside the UI lambda: dispatchers do not flow the execution context.
-                    using var scope = ConnectionOrigin.BeginMcp(device.Address);
+                    using var scope = ConnectionOrigin.BeginMcp(device);
                     outcome = await device.ConnectAsync(false, Session.OnDeviceLost, plan.ToConfigurations(), true, requestInfo, linked.Token);
                 },
                 DispatchTimeout,
@@ -212,7 +212,7 @@ public sealed class ConnectDeviceTool : ControlToolBase
             _audit.Warning($"cleanup after failed connect dev={device.Id}: {ex.Message}");
         }
 
-        if (_registry.Get(device.Address) is { Owner: ConnectionOwner.Mcp, Device: null } stale)
+        if (_registry.Get(device.Id) is { Owner: ConnectionOwner.Mcp, Device: null } stale)
         {
             _registry.Remove(stale);
         }
@@ -291,7 +291,7 @@ public sealed class ConnectDeviceTool : ControlToolBase
             ["elapsedMs"] = (long)elapsed.TotalMilliseconds,
             ["channels"] = DescribePlan(plan),
             ["numberOfChannels"] = device.NumberOfChannels,
-            ["rawSupported"] = _registry.Get(device.Address)?.Wrapper?.CanWriteRaw == true,
+            ["rawSupported"] = _registry.Get(device.Id)?.Wrapper?.CanWriteRaw == true,
         };
         if (channelsIgnored)
         {
