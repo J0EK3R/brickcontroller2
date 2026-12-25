@@ -15,6 +15,8 @@ using BrickController2.PlatformServices.Localization;
 using BrickController2.Settings;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Translation;
+using BrickController2.Linux.Extensions;
+using BrickController2.Web.Components;
 using BrickController2.Web.Dialogs;
 using BrickController2.Web.Services;
 using FluentAssertions;
@@ -46,6 +48,47 @@ public class WebDialogServerTests
         }
 
         throw new TimeoutException($"No {typeof(T).Name} was shown.");
+    }
+
+    [Fact]
+    public async Task Qr_ShowsTheRequestAndEndsWhenClosed()
+    {
+        var server = new WebDialogServer();
+        var request = new QrDialogRequest("Token", "Full access", "http://1.2.3.4:8765/mcp", "<svg></svg>", "Close");
+        var task = server.ShowQrAsync(request, CancellationToken.None);
+
+        var model = await ShownAsync<QrDialogModel>(server);
+
+        (model.Title, model.Warning, model.Caption, model.Svg, model.CloseText).Should().Be(("Token", "Full access", "http://1.2.3.4:8765/mcp", "<svg></svg>", "Close"));
+        model.Cancel();
+        await task.WaitAsync(Wait);
+        server.IsDialogOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Qr_ClosesWhenTheTokenFires()
+    {
+        var server = new WebDialogServer();
+        using var cts = new CancellationTokenSource();
+        var task = server.ShowQrAsync(new QrDialogRequest("T", "W", "C", "<svg/>", "X"), cts.Token);
+        await ShownAsync<QrDialogModel>(server);
+
+        cts.Cancel();
+
+        await task.WaitAsync(Wait);
+        server.IsDialogOpen.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Qr_BodyRendersTheSvgAsMarkup_WithoutTextElements()
+    {
+        using var harness = await Harness.CreateAsync();
+        var model = new QrDialogModel { Title = "T", Warning = "W", Caption = "addr", Svg = "<svg viewBox=\"0 0 3 3\"><path d=\"M0 0h1v1h-1z\"/></svg>", CloseText = "Close" };
+
+        var html = await harness.RenderAsync<QrDialogBody>("en", new Dictionary<string, object?> { ["Model"] = model });
+
+        html.Should().Contain("<svg viewBox=\"0 0 3 3\"><path").And.NotContain("<text");
+        html.Should().Contain("Close").And.Contain("W").And.Contain("addr");
     }
 
     [Fact]

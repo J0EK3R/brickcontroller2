@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BrickController2.Linux.Extensions;
 using BrickController2.PlatformServices.InputDevice;
 using BrickController2.PlatformServices.InputDeviceService;
 using BrickController2.UI.Services.Dialog;
@@ -128,6 +129,17 @@ public sealed class WebDialogServer : IDialogServer
                 events.InputDeviceEvent -= handler;
             }
         }
+    }
+
+    /// <summary>
+    /// Shows a QR code until the user closes it or the token fires.
+    /// </summary>
+    /// <param name="request">The code and its texts.</param>
+    /// <param name="token">Closes the dialog when cancelled.</param>
+    public async Task ShowQrAsync(QrDialogRequest request, CancellationToken token)
+    {
+        var model = new QrDialogModel { Title = request.Title, Warning = request.Warning, Caption = request.Caption, Svg = request.Svg, CloseText = request.CloseText };
+        await RunAsync(model, model.Completion.ContinueWith(_ => 0, TaskScheduler.Default), token);
     }
 
     /// <summary>
