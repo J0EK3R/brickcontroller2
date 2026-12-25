@@ -25,4 +25,19 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Apply" xml:space="preserve">
+    <value>Übernehmen</value>
+  </data>
+  <data name="Language" xml:space="preserve">
+    <value>Sprache</value>
+  </data>
+  <data name="System (browser language)" xml:space="preserve">
+    <value>System (Browsersprache)</value>
+  </data>
+  <data name="The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded." xml:space="preserve">
+    <value>Die Auswahl „System (Browsersprache)“ verwendet die Sprache deines Browsers (Englisch, wenn das nicht Deutsch ist). Eine feste Auswahl gilt für die gesamte Weboberfläche und alle Browser und wirkt beim nächsten Laden einer Seite.</value>
+  </data>
+  <data name="The language was changed." xml:space="preserve">
+    <value>Die Sprache wurde geändert.</value>
+  </data>
 </root>

@@ -96,7 +96,7 @@ public static class SettingsTopics
             [],
             group.ToList());
 
-        var general = new List<SettingsTopic> { Leaf("appearance", "Appearance", SettingsTopicKind.Appearance, "theme", "dark", "light", "system", "colour") };
+        var general = new List<SettingsTopic> { Leaf("appearance", "Appearance", SettingsTopicKind.Appearance, "theme", "dark", "light", "system", "colour", "language", "sprache", "deutsch", "english", "german") };
         general.AddRange(groups.Where(g => g.Key is SettingsGroupIds.General or SettingsGroupIds.Input).Select(RowsTopic));
 
         var integrations = groups.Where(g => g.Key is not (SettingsGroupIds.General or SettingsGroupIds.Input)).Select(RowsTopic).ToList();

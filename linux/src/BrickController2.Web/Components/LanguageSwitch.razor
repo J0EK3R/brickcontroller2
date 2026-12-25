@@ -1,0 +1,30 @@
+@* Language choice (system / English / Deutsch). A plain form post: the server stores it and redirects, so the browser loads a
+   new page and opens a new circuit in the new language. It also works without JavaScript. *@
+@inject IUiLanguageSetting Language
+<form method="post" action="/settings/language" class="row" id="language-form">
+    <label for="language-select">@L["Language"]</label>
+    <select id="language-select" name="language">
+        @foreach (var choice in UiLanguage.Choices)
+        {
+            <option value="@choice" selected="@(choice == _current)">@LabelOf(choice)</option>
+        }
+    </select>
+    <button type="submit" id="language-apply">@L["Apply"]</button>
+</form>
+
+@code {
+    private string _current = UiLanguage.Browser;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => _current = UiLanguage.Normalize(Language.Value);
+
+    /// <summary>
+    /// The label of a choice. The language names are endonyms and are never translated; only "System" is.
+    /// </summary>
+    private string LabelOf(string choice) => choice switch
+    {
+        UiLanguage.English => "English",
+        UiLanguage.German => "Deutsch",
+        _ => L["System (browser language)"].Value,
+    };
+}
