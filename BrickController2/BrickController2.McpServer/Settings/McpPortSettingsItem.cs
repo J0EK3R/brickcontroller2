@@ -32,6 +32,14 @@ public sealed class McpPortSettingsItem : McpSettingsItemBase
     }
 
     /// <inheritdoc />
+    public override void Attach()
+    {
+        base.Attach();
+        // the status line shows the address read at the server start: refresh it when the page opens (off the UI thread)
+        _ = Task.Run(Server.RefreshAddress);
+    }
+
+    /// <inheritdoc />
     public override string TitleKey => Texts.Get("MCP port");
 
     /// <inheritdoc />

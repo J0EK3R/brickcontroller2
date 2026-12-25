@@ -99,7 +99,7 @@ public class McpAccessTests
                 new McpLogSink(Buffers.Trace),
                 new DebugTraceListener(Buffers.Trace))
             {
-                Addresses = () => Addresses,
+                AddressScanner = () => new AddressScan(Addresses, "addresses: test"),
             };
         }
     }
@@ -170,6 +170,49 @@ public class McpAccessTests
         access.State.Should().Be(McpAccessState.NoAddress);
         access.Payload.Should().BeNull();
         await rig.Service.SetEnabledAsync(false);
+    }
+
+    [Fact]
+    public async Task GetAccess_AndServerStart_WriteOneDiagnosticLine_WithoutToken()
+    {
+        var rig = new Rig();
+        await rig.Service.SetEnabledAsync(true);
+        rig.Service.GetAccess();
+
+        var lines = rig.Buffers.Trace.Entries.ReadSince(0, 1000).Entries.Select(e => e.Item.Message).Where(m => m.StartsWith("addresses:")).ToList();
+
+        lines.Should().HaveCount(2); // start + access request
+        string.Concat(lines).Should().NotContain(Token);
+        await rig.Service.SetEnabledAsync(false);
+    }
+
+    [Fact]
+    public async Task RefreshAddress_UpdatesTheStatusUrl_OnlyWhenItChanged()
+    {
+        var rig = new Rig();
+        await rig.Service.SetEnabledAsync(true);
+        var raised = 0;
+        rig.Service.StatusChanged += (_, _) => raised++;
+
+        rig.Service.RefreshAddress();
+        raised.Should().Be(0);
+
+        rig.Addresses.Insert(0, new LanCandidate("192.168.77.7", NetworkInterfaceType.Wireless80211, "wlan1", true));
+        rig.Service.RefreshAddress();
+
+        raised.Should().Be(1);
+        rig.Service.Status.Url.Should().Be("http://192.168.77.7:9100/mcp");
+        await rig.Service.SetEnabledAsync(false);
+    }
+
+    [Fact]
+    public void RefreshAddress_WhileStopped_DoesNothing()
+    {
+        var rig = new Rig();
+
+        rig.Service.RefreshAddress();
+
+        rig.Service.Status.State.Should().Be(McpServerState.Stopped);
     }
 
     [Fact]
