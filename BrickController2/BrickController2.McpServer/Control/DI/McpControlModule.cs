@@ -123,6 +123,15 @@ public sealed class McpControlModule : Module
         builder.RegisterType<RenameCreationTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<DeleteCreationTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<ValidateCreationTool>().As<IMcpTool>().SingleInstance();
+
+        builder.RegisterType<ListSequencesTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<GetSequenceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ExportSequencesTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ImportSequencesTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<CreateSequenceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<UpdateSequenceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<DuplicateSequenceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<DeleteSequenceTool>().As<IMcpTool>().SingleInstance();
     }
 
     /// <summary>
