@@ -47,7 +47,7 @@
     <value>1 Schritt</value>
   </data>
   <data name="A creation is a model with its devices and one or more controller profiles." xml:space="preserve">
-    <value>Eine Kreation ist ein Modell mit seinen Geräten und einem oder mehreren Controller-Profilen.</value>
+    <value>Eine Kreation ist ein Modell mit seinen Geräten und einem oder mehreren Steuerungsprofilen.</value>
   </data>
   <data name="A creation named &quot;{0}&quot; already exists." xml:space="preserve">
     <value>Eine Kreation namens „{0}“ gibt es schon.</value>
@@ -107,7 +107,7 @@
     <value>Aktive Zone</value>
   </data>
   <data name="Active zone must be 10-100 % and dead zone 0-100 %." xml:space="preserve">
-    <value>Die aktive Zone muss 10-100 % und die tote Zone 0-100 % betragen.</value>
+    <value>Die aktive Zone muss 10-100 % und die inaktive Zone 0-100 % betragen.</value>
   </data>
   <data name="Adapter" xml:space="preserve">
     <value>Adapter</value>
@@ -122,7 +122,7 @@
     <value>Füge Kontrollpunkte hinzu: Jeder hat einen Ausgabewert und eine Dauer.</value>
   </data>
   <data name="Add devices that cannot be scanned" xml:space="preserve">
-    <value>Geräte hinzufügen, die sich nicht suchen lassen</value>
+    <value>Geräte hinzufügen, die sich nicht scannen lassen</value>
   </data>
   <data name="Add input" xml:space="preserve">
     <value>Eingabe hinzufügen</value>
@@ -263,7 +263,7 @@
     <value>Controller-Filter</value>
   </data>
   <data name="Controller profiles of this creation" xml:space="preserve">
-    <value>Controller-Profile dieser Kreation</value>
+    <value>Steuerungsprofile dieser Kreation</value>
   </data>
   <data name="Copied." xml:space="preserve">
     <value>Kopiert.</value>
@@ -281,7 +281,7 @@
     <value>Lege eine an</value>
   </data>
   <data name="Create one, then add a controller profile that connects inputs to device channels." xml:space="preserve">
-    <value>Lege eine an und füge dann ein Controller-Profil hinzu, das Eingaben mit Gerätekanälen verbindet.</value>
+    <value>Lege eine an und füge dann ein Steuerungsprofil hinzu, das Eingaben mit Gerätekanälen verbindet.</value>
   </data>
   <data name="Creation not found" xml:space="preserve">
     <value>Kreation nicht gefunden</value>
@@ -293,7 +293,7 @@
     <value>Datenordner</value>
   </data>
   <data name="Dead zone" xml:space="preserve">
-    <value>Tote Zone</value>
+    <value>Inaktive Zone</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>Löschen</value>
@@ -338,7 +338,7 @@
     <value>Getrennt</value>
   </data>
   <data name="Discovering" xml:space="preserve">
-    <value>Erkunde</value>
+    <value>Suche</value>
   </data>
   <data name="Down" xml:space="preserve">
     <value>Nach unten</value>
@@ -374,7 +374,7 @@
     <value>Ereignistyp-Filter</value>
   </data>
   <data name="Every controller event of this host, live. Read-only: nothing is sent to a device." xml:space="preserve">
-    <value>Jedes Controller-Ereignis dieses Hosts, live. Nur Anzeige: Es wird nichts an ein Gerät gesendet.</value>
+    <value>Jedes Steuerungsereignis dieses Hosts, live. Nur Anzeige: Es wird nichts an ein Gerät gesendet.</value>
   </data>
   <data name="Everything the simulated devices received." xml:space="preserve">
     <value>Alles, was die simulierten Geräte empfangen haben.</value>
@@ -386,7 +386,7 @@
     <value>Exportieren</value>
   </data>
   <data name="Extra large icons" xml:space="preserve">
-    <value>Extra große Symbole</value>
+    <value>Sehr große Symbole</value>
   </data>
   <data name="Filter" xml:space="preserve">
     <value>Filter</value>
@@ -473,10 +473,10 @@
     <value>Lauscht auf</value>
   </data>
   <data name="Live controller events and the event log" xml:space="preserve">
-    <value>Live-Controller-Ereignisse und das Ereignisprotokoll</value>
+    <value>Live-Steuerungsereignisse und das Ereignisprotokoll</value>
   </data>
   <data name="Load a creation, a controller profile or a sequence that was exported from BrickController2." xml:space="preserve">
-    <value>Lade eine Kreation, ein Controller-Profil oder eine Sequenz, die aus BrickController2 exportiert wurde.</value>
+    <value>Lade eine Kreation, ein Steuerungsprofil oder eine Sequenz, die aus BrickController2 exportiert wurde.</value>
   </data>
   <data name="Load an exported creation, profile or sequence" xml:space="preserve">
     <value>Eine exportierte Kreation, ein Profil oder eine Sequenz laden</value>
@@ -497,13 +497,13 @@
     <value>Manuelle Geräte</value>
   </data>
   <data name="Maximum output" xml:space="preserve">
-    <value>Maximale Ausgabe</value>
+    <value>Maximale Leistung</value>
   </data>
   <data name="Maximum output must be between 0 and 100 %." xml:space="preserve">
     <value>Die maximale Ausgabe muss zwischen 0 und 100 % liegen.</value>
   </data>
   <data name="Maximum servo angle" xml:space="preserve">
-    <value>Maximaler Servo-Winkel</value>
+    <value>Maximaler Servowinkel</value>
   </data>
   <data name="Medium icons" xml:space="preserve">
     <value>Mittelgroße Symbole</value>
@@ -512,10 +512,10 @@
     <value>Mehr</value>
   </data>
   <data name="Move down" xml:space="preserve">
-    <value>Nach unten schieben</value>
+    <value>Nach unten verschieben</value>
   </data>
   <data name="Move up" xml:space="preserve">
-    <value>Nach oben schieben</value>
+    <value>Nach oben verschieben</value>
   </data>
   <data name="Name" xml:space="preserve">
     <value>Name</value>
@@ -557,7 +557,7 @@
     <value>Noch keine Kreationen</value>
   </data>
   <data name="No device matches" xml:space="preserve">
-    <value>Kein Gerät passt</value>
+    <value>Kein passendes Gerät</value>
   </data>
   <data name="No devices used" xml:space="preserve">
     <value>Keine Geräte verwendet</value>
@@ -590,7 +590,7 @@
     <value>Keine Einstellungen</value>
   </data>
   <data name="No topic matches." xml:space="preserve">
-    <value>Kein Thema passt.</value>
+    <value>Kein passendes Thema.</value>
   </data>
   <data name="Not connected" xml:space="preserve">
     <value>Nicht verbunden</value>
@@ -746,7 +746,7 @@
     <value>Schritte</value>
   </data>
   <data name="Stick position (horizontal) against the output (vertical) with the dead zone, active zone, characteristic, invert and maximum output you chose." xml:space="preserve">
-    <value>Stickposition (waagerecht) gegen die Ausgabe (senkrecht) mit der gewählten toten Zone, aktiven Zone, Kennlinie, Invertierung und maximalen Ausgabe.</value>
+    <value>Stickposition (waagerecht) gegen die Ausgabe (senkrecht) mit der gewählten inaktiven Zone, aktiven Zone, Kennlinie, Invertierung und maximalen Leistung.</value>
   </data>
   <data name="Stop all outputs" xml:space="preserve">
     <value>Alle Ausgänge stoppen</value>
@@ -758,7 +758,7 @@
     <value>Wird beendet</value>
   </data>
   <data name="Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually." xml:space="preserve">
-    <value>Schalte das Gerät ein (Kopplungs- bzw. Advertising-Modus) und suche, oder füge Geräte, die sich nicht finden lassen, manuell hinzu.</value>
+    <value>Schalte das Gerät ein (Kopplungs- bzw. Advertising-Modus) und suche, oder füge Geräte, die sich nicht scannen lassen, manuell hinzu.</value>
   </data>
   <data name="Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found." xml:space="preserve">
     <value>Schalte das Gerät ein (Kopplungs- bzw. Advertising-Modus). Neue Geräte erscheinen in der Liste darunter, sobald sie gefunden werden.</value>
@@ -788,19 +788,19 @@
     <value>Das Zugriffstoken wurde ersetzt. Alle anderen Browser müssen sich neu anmelden.</value>
   </data>
   <data name="The browser went away; play stopped for safety." xml:space="preserve">
-    <value>Der Browser ist weg; das Spiel wurde sicherheitshalber gestoppt.</value>
+    <value>Der Browser wurde geschlossen oder getrennt; das Spiel wurde sicherheitshalber gestoppt.</value>
   </data>
   <data name="The channel does not exist on this device." xml:space="preserve">
-    <value>Der Kanal existiert an diesem Gerät nicht.</value>
+    <value>Dieses Gerät hat diesen Kanal nicht.</value>
   </data>
   <data name="The creation has no controller actions yet." xml:space="preserve">
-    <value>Die Kreation hat noch keine Controller-Aktionen.</value>
+    <value>Die Kreation hat noch keine Steuerungsaktionen.</value>
   </data>
   <data name="The dead zone must be smaller than the active zone." xml:space="preserve">
-    <value>Die tote Zone muss kleiner sein als die aktive Zone.</value>
+    <value>Die inaktive Zone muss kleiner sein als die aktive Zone.</value>
   </data>
   <data name="The device is connecting automatically when you test." xml:space="preserve">
-    <value>Das Gerät verbindet sich automatisch, sobald du testest.</value>
+    <value>Das Gerät wird beim Testen automatisch verbunden.</value>
   </data>
   <data name="The device, sequence or macro of this action no longer exists" xml:space="preserve">
     <value>Das Gerät, die Sequenz oder das Makro dieser Aktion gibt es nicht mehr</value>
@@ -854,7 +854,7 @@
     <value>Diese Geräte werden gelöscht:</value>
   </data>
   <data name="These values are only used for the test here. Set them in the controller action of a creation to keep them." xml:space="preserve">
-    <value>Diese Werte gelten nur für den Test hier. Stelle sie in der Controller-Aktion einer Kreation ein, um sie zu behalten.</value>
+    <value>Diese Werte gelten nur für den Test hier. Stelle sie in der Steuerungsaktion einer Kreation ein, um sie zu behalten.</value>
   </data>
   <data name="These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt). Edit the file and restart the service to change them." xml:space="preserve">
     <value>Diese Werte stammen von der Kommandozeile und aus der settings.json im Datenordner (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt). Ändere die Datei und starte den Dienst neu, um sie zu ändern.</value>
@@ -884,7 +884,7 @@
     <value>Zu diesem Thema gibt es keinen Hilfetext.</value>
   </data>
   <data name="Tick the devices you want to have, untick the ones you want to remove." xml:space="preserve">
-    <value>Hake die Geräte an, die du haben möchtest, und entferne den Haken bei denen, die weg sollen.</value>
+    <value>Hake die gewünschten Geräte an; entferne den Haken bei Geräten, die entfernt werden sollen.</value>
   </data>
   <data name="Tiles" xml:space="preserve">
     <value>Kacheln</value>
@@ -1004,7 +1004,7 @@
     <value>Anmeldung</value>
   </data>
   <data name="loop" xml:space="preserve">
-    <value>Wiederholung</value>
+    <value>Schleife</value>
   </data>
   <data name="macro {0}" xml:space="preserve">
     <value>Makro {0}</value>
@@ -1013,7 +1013,7 @@
     <value>max. {0} %</value>
   </data>
   <data name="needs attention" xml:space="preserve">
-    <value>braucht Aufmerksamkeit</value>
+    <value>Handlungsbedarf</value>
   </data>
   <data name="newest {0} shown" xml:space="preserve">
     <value>neueste {0} angezeigt</value>
@@ -1058,10 +1058,10 @@
     <value>System</value>
   </data>
   <data name="theme" xml:space="preserve">
-    <value>Design</value>
+    <value>Thema</value>
   </data>
   <data name="write(s), state {0}" xml:space="preserve">
-    <value>Schreibvorgang/-vorgänge, Zustand {0}</value>
+    <value>Schreibzugriff(e), Zustand {0}</value>
   </data>
   <data name="{0} (missing)" xml:space="preserve">
     <value>{0} (fehlt)</value>
