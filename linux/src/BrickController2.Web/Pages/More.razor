@@ -2,21 +2,21 @@
 @inject HostInfo Info
 @inject IWebAccess Access
 
-<PageHeader Title="More" />
+<PageHeader Title="@L["More"]" />
 
 <div class="cards">
-    <a class="card clickable" href="sequences"><div class="row"><Icon Name="sequence" /><strong class="grow">Sequences</strong><Icon Name="chevron" /></div><div class="muted">Timed value series for buttons and axes</div></a>
-    <a class="card clickable" href="input"><div class="row"><Icon Name="gamepad" /><strong class="grow">Input</strong><Icon Name="chevron" /></div><div class="muted">Live controller events and the event log</div></a>
-    <a class="card clickable" href="share"><div class="row"><Icon Name="import" /><strong class="grow">Import</strong><Icon Name="chevron" /></div><div class="muted">Load an exported creation, profile or sequence</div></a>
-    <a class="card clickable" href="devices/manual"><div class="row"><Icon Name="plus" /><strong class="grow">Manual devices</strong><Icon Name="chevron" /></div><div class="muted">Add devices that cannot be scanned</div></a>
-    <a class="card clickable" href="status"><div class="row"><Icon Name="status" /><strong class="grow">Status</strong><Icon Name="chevron" /></div><div class="muted">Host, adapter, integrations and the log</div></a>
-    <a class="card clickable" href="help"><div class="row"><Icon Name="help" /><strong class="grow">Help</strong><Icon Name="chevron" /></div><div class="muted">Pages and device manuals</div></a>
-    <a class="card clickable" href="about"><div class="row"><Icon Name="info" /><strong class="grow">About</strong><Icon Name="chevron" /></div><div class="muted">BrickController2 v@(Info.Version)</div></a>
+    <a class="card clickable" href="sequences"><div class="row"><Icon Name="sequence" /><strong class="grow">@C["Sequences"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Timed value series for buttons and axes"]</div></a>
+    <a class="card clickable" href="input"><div class="row"><Icon Name="gamepad" /><strong class="grow">@C["Input"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Live controller events and the event log"]</div></a>
+    <a class="card clickable" href="share"><div class="row"><Icon Name="import" /><strong class="grow">@L["Import"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Load an exported creation, profile or sequence"]</div></a>
+    <a class="card clickable" href="devices/manual"><div class="row"><Icon Name="plus" /><strong class="grow">@L["Manual devices"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Add devices that cannot be scanned"]</div></a>
+    <a class="card clickable" href="status"><div class="row"><Icon Name="status" /><strong class="grow">@L["Status"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Host, adapter, integrations and the log"]</div></a>
+    <a class="card clickable" href="help"><div class="row"><Icon Name="help" /><strong class="grow">@C["Help"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Pages and device manuals"]</div></a>
+    <a class="card clickable" href="about"><div class="row"><Icon Name="info" /><strong class="grow">@C["About"]</strong><Icon Name="chevron" /></div><div class="muted">BrickController2 v@(Info.Version)</div></a>
 </div>
 <div class="card" style="margin-top:12px">
-    <div class="row"><strong class="grow">Theme</strong><ThemeSwitch /></div>
+    <div class="row"><strong class="grow">@C["Theme"]</strong><ThemeSwitch /></div>
     @if (Access.Required)
     {
-        <form method="post" action="/logout" style="margin-top:10px"><button type="submit"><Icon Name="logout" />Log out</button></form>
+        <form method="post" action="/logout" style="margin-top:10px"><button type="submit"><Icon Name="logout" />@L["Log out"]</button></form>
     }
 </div>
