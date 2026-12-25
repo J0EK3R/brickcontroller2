@@ -243,14 +243,23 @@ public class ControlStopRaceTests : IDisposable
     }
 
     [Fact]
-    public async Task Gate_IsClosedAgainWhenTheStopThrows_AndNestedScopesCount()
+    public async Task Gate_IsOpenAgainWhenTheStopThrows()
     {
         var a = await _h.ConnectedByMcpAsync("AA");
-        a.FailAllWrites = true;
+        a.ThrowOnChannelCount = new InvalidOperationException("broken device"); // escapes ZeroDevice: the stop itself throws
 
-        _h.Session.EmergencyStop("stop_all", waitForRawStop: false);
+        var dropped = _h.Session.EmergencyStop("stop_all", waitForRawStop: false);
 
-        _h.Leases.IsStopping.Should().BeFalse("a failing device must not keep the gate shut");
+        dropped.Should().Be(0, "the stop failed (and was logged), it never throws to the caller");
+        _h.Leases.IsStopping.Should().BeFalse("a stop that threw must not keep the gate shut");
+        a.ThrowOnChannelCount = null;
+        await ControlHarness.Run(_h.Set, $$"""{"deviceId":"{{a.Id}}","channel":0,"value":0.5,"ttlMs":10000}""");
+        Last(a, 0).Should().Be(0.5F);
+    }
+
+    [Fact]
+    public void Gate_NestedScopesCount_AndDoubleDisposeIsHarmless()
+    {
         var outer = _h.Leases.BeginStop();
         var inner = _h.Leases.BeginStop();
         inner.Dispose();
@@ -258,6 +267,64 @@ public class ControlStopRaceTests : IDisposable
         _h.Leases.IsStopping.Should().BeTrue("the outer stop is still running");
         outer.Dispose();
         _h.Leases.IsStopping.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SequenceRunStartWithAZeroPoint_DuringTheStop_IsRefused_AndLeavesNoLease()
+    {
+        var a = await _h.ConnectedByMcpAsync("AA");
+
+        using (_h.Leases.BeginStop())
+        {
+            var start = () => _h.Leases.ApplyRun(a, 0, 0F, false, 250, null);
+            start.Should().Throw<OutputRefusedException>();
+        }
+
+        _h.Leases.LeaseCount.Should().Be(0, "a zero point stores a lease too; nothing may be left that drives after the gate reopens");
+    }
+
+    [Fact]
+    public async Task RequestThatBeganBeforeAStop_IsRefusedAfterTheGateReopened()
+    {
+        var a = await _h.ConnectedByMcpAsync("AA");
+        var began = _h.Leases.StopGeneration;
+        var duringStop = 0L;
+        using (_h.Leases.BeginStop())
+        {
+            duringStop = _h.Leases.StopGeneration;
+        }
+
+        var set = () => _h.Leases.Apply(a, 0, 0.5F, false, 1000, began);
+        var setLate = () => _h.Leases.Apply(a, 0, 0.5F, false, 1000, duringStop);
+        var runZero = () => _h.Leases.ApplyRun(a, 0, 0F, false, 250, null, began);
+        set.Should().Throw<OutputRefusedException>();
+        setLate.Should().Throw<OutputRefusedException>("a request that read its generation while the gate was shut is stale as well");
+        runZero.Should().Throw<OutputRefusedException>();
+        _h.Session.CheckRawAllowed(a, began)!.Code.Should().Be("device_busy");
+        _h.Session.CheckAdvertiseAllowed(began)!.Code.Should().Be("device_busy");
+        _h.Leases.LeaseCount.Should().Be(0);
+
+        var fresh = _h.Leases.StopGeneration;
+        _h.Leases.Apply(a, 0, 0.5F, false, 1000, fresh).Should().NotBeNull();
+        _h.Session.CheckAdvertiseAllowed(fresh).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FailedRawStop_ZeroesThroughTheLeaseManager_SoLeasesAndTrackerAreTrue()
+    {
+        var a = await _h.ConnectedByMcpAsync("AA");
+        await ControlHarness.Run(_h.Set, $$"""{"deviceId":"{{a.Id}}","channel":0,"value":0.5,"ttlMs":10000}""");
+        _h.Ble.For("AA").OnWrite = (_, _) => Task.FromResult(false); // the stop telegram can never be written
+
+        var stop = _h.Raw.SendStopAsync(a, "test");
+        await _h.Pump(stop);
+        for (var i = 0; i < 400 && _h.Leases.LeaseCount > 0; i++)
+        {
+            await Task.Delay(5);
+        }
+
+        _h.Leases.LeaseCount.Should().Be(0, "the fallback dropped the lease together with the zero write");
+        Last(a, 0).Should().Be(0F);
     }
 
     [Fact]
