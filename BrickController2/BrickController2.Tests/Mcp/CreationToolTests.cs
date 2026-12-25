@@ -219,6 +219,46 @@ public sealed class CreationToolTests
         rig.Manager.Sequences.Should().HaveCount(3);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Import_CreatedStepsRespectNamesTakenByEarlierSteps_WhateverTheBundleOrder(bool reversed)
+    {
+        using var rig = new CreationRig();
+        await rig.AddSequenceAsync("Wave", points: [(0.5f, 500)]);
+        await rig.AddCreationAsync("Car", sequence: "Wave");
+        await rig.AddCreationAsync("Truck");
+        var bundle = BundleOf(await Run(rig.Export, """{"creations":["Car"]}"""));
+        // The bundle holds "Wave" (other content than stored -> renamed to "Wave 1") and a new sequence called "Wave 1".
+        var wave = bundle["sequences"]![0]!.AsObject();
+        wave["controlPoints"]![0]!["durationMs"] = 900;
+        var other = JsonNode.Parse(wave.ToJsonString())!.AsObject();
+        other["name"] = "Wave 1";
+        other["controlPoints"]![0]!["durationMs"] = 700;
+        bundle["sequences"] = reversed ? new JsonArray(other, wave.DeepClone()) : new JsonArray(wave.DeepClone(), other);
+        // Two creations with a name clash among each other (the second one renamed to "Truck" is taken in the store).
+        var car = bundle["creations"]![0]!.AsObject();
+        var truck = JsonNode.Parse(car.ToJsonString())!.AsObject();
+        car["name"] = "Truck";
+        truck["name"] = "Truck 1";
+        bundle["creations"] = reversed ? new JsonArray(truck, car.DeepClone()) : new JsonArray(car.DeepClone(), truck);
+
+        var result = await Run(rig.Import, ImportArgs(bundle));
+
+        var names = result["written"]!.AsArray().Select(i => i!["finalName"]!.GetValue<string>()).ToArray();
+        names.Should().OnlyHaveUniqueItems();
+        // The final names depend on the bundle order, but they are always distinct and the stored sequence is untouched.
+        rig.Manager.Sequences.Select(s => s.Name).Should().HaveCount(3).And.OnlyHaveUniqueItems().And.Contain("Wave");
+        rig.Manager.Creations.Select(c => c.Name).Should().HaveCount(4).And.OnlyHaveUniqueItems().And.Contain(["Car", "Truck"]);
+        // Every imported creation plays the sequence its bundle entry named, under the final name of that sequence.
+        var imported = rig.Manager.Sequences.ToDictionary(s => s.Name, s => s.ControlPoints[0].DurationMs);
+        imported["Wave"].Should().Be(500);
+        foreach (var creation in rig.Manager.Creations.Where(c => c.Name is not ("Car" or "Truck")))
+        {
+            imported[creation.GetSequenceNames().Single()].Should().Be(900, "the creation references the renamed copy of the bundle's \"Wave\"");
+        }
+    }
+
     [Fact]
     public async Task Import_AcceptsTheAppsOwnCreationJson()
     {
@@ -375,8 +415,11 @@ public sealed class CreationToolTests
         await rig.AddCreationAsync("Car");
         rig.Repo.FailWhen = (op, _) => op == "DeleteCreationAsync";
 
-        (await Fail(rig.Delete, """{"creation":"Car"}""")).Should().StartWith("store_failed:");
+        var error = await Fail(rig.Delete, """{"creation":"Car"}""");
 
+        error.Should().StartWith("store_failed:");
+        error.Should().Contain("bc2-bundle", "the backup that was built before the delete is part of the error");
+        error.Should().Contain("\"Car\"");
         rig.Manager.Creations.Should().ContainSingle();
     }
 

@@ -188,6 +188,23 @@ public sealed class SequenceRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_ClampsStoredValuesToMinusOneToOne_AndTreatsNaNAsZero()
+    {
+        var device = await ReadyAsync();
+        await _rig.AddSequenceAsync("Wild", false, false, (2.5f, 100), (-3f, 100), (float.NaN, 100), (float.PositiveInfinity, 100));
+
+        await Run(_rig.StartSeq, Start("Wild"));
+        Step(50, 8);
+
+        Writes(device).Select(w => w.Item2).Distinct().Should().BeEquivalentTo([1f, -1f, 0f]);
+        device.OutputSnapshot().Should().OnlyContain(o => !float.IsNaN(o.Value) && o.Value >= -1f && o.Value <= 1f);
+        var inverted = await Run(_rig.StartSeq, Start("Wild", extra: "\"invert\":true"));
+        inverted["run"]!["kind"]!.GetValue<string>().Should().Be("motor");
+        Step(50, 8);
+        device.OutputSnapshot().Should().OnlyContain(o => !float.IsNaN(o.Value) && o.Value >= -1f && o.Value <= 1f);
+    }
+
+    [Fact]
     public async Task Run_IsBoundedByMaxMs_AlsoForALoop_AndLoopsDefaultToTenSeconds()
     {
         var device = await ReadyAsync();

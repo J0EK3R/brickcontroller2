@@ -262,7 +262,9 @@ public sealed class ImportEngine
 
         if (existing is null)
         {
-            return Make(dto.Name, "created");
+            // A name that an earlier step of this import took is not free either (bundle order must not matter).
+            var free = NameResolver.Unique(dto.Name, taken, "sequence");
+            return Make(free, free == dto.Name ? "created" : "renamed");
         }
 
         if (BundleWriter.SameContent(ModelMapper.FromModel(existing), dto))
@@ -299,7 +301,8 @@ public sealed class ImportEngine
 
         if (existing is null)
         {
-            return Make(dto.Name, "created");
+            var free = NameResolver.Unique(dto.Name, taken, "creation");
+            return Make(free, free == dto.Name ? "created" : "renamed");
         }
 
         if (BundleWriter.Canonical(ModelMapper.FromModel(existing)) == BundleWriter.Canonical(dto))
