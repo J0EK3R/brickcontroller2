@@ -97,8 +97,10 @@ public class McpAccessTests
                 new Lazy<DeviceEventsObserver>(() => new DeviceEventsObserver(manager.Object, Buffers.Trace)),
                 new UnhandledExceptionObserver(Buffers.Trace),
                 new McpLogSink(Buffers.Trace),
-                new DebugTraceListener(Buffers.Trace),
-                () => Addresses);
+                new DebugTraceListener(Buffers.Trace))
+            {
+                Addresses = () => Addresses,
+            };
         }
     }
 
