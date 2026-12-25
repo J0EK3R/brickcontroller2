@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using BrickController2.DeviceManagement.CaDA;
+using BrickController2.PlatformServices.BluetoothLE;
 using BrickController2.PlatformServices.BluetoothLE.UsbStick;
 using BrickController2.Protocols;
 using FluentAssertions;
@@ -44,7 +45,7 @@ public class StickPayloadNormalizerFillerTests
     {
         foreach (var telegram in RandomTelegrams(telegramLength))
         {
-            new AndroidMK().TryGetRfPayload(telegram, out var android);
+            new AndroidMK(new AdvertisingShaperOptions()).TryGetRfPayload(telegram, out var android);
             new WinMK().TryGetRfPayload(telegram, out var windows);
 
             Normalize(MKProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
@@ -56,7 +57,7 @@ public class StickPayloadNormalizerFillerTests
     {
         foreach (var telegram in RandomTelegrams(8))
         {
-            new AndroidJieStar().TryGetRfPayload(0x25, telegram, out var android);
+            new AndroidJieStar(new AdvertisingShaperOptions()).TryGetRfPayload(0x25, telegram, out var android);
             new WinJieStar().TryGetRfPayload(0x25, telegram, out var windows);
 
             Normalize(JieStarProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
@@ -68,7 +69,7 @@ public class StickPayloadNormalizerFillerTests
     {
         foreach (var telegram in RandomTelegrams(8))
         {
-            new AndroidPowerBox().TryGetRfPayload(telegram, out var android);
+            new AndroidPowerBox(new AdvertisingShaperOptions()).TryGetRfPayload(telegram, out var android);
             new WinPowerBox().TryGetRfPayload(telegram, out var windows);
 
             Normalize(PowerBoxProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
@@ -80,7 +81,7 @@ public class StickPayloadNormalizerFillerTests
     {
         foreach (var telegram in RandomTelegrams(16))
         {
-            new AndroidCaDA().TryGetRfPayload(telegram, out var android);
+            new AndroidCaDA(new AdvertisingShaperOptions()).TryGetRfPayload(telegram, out var android);
             new WinCaDA().TryGetRfPayload(telegram, out var windows);
 
             Normalize(CaDAProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
@@ -92,7 +93,7 @@ public class StickPayloadNormalizerFillerTests
     {
         foreach (var telegram in RandomTelegrams(8).Take(200))
         {
-            new AndroidMK().TryGetRfPayload(telegram, out var android);
+            new AndroidMK(new AdvertisingShaperOptions()).TryGetRfPayload(telegram, out var android);
 
             Normalize(MKProtocol.ManufacturerID, android).Should().Equal(android);
         }

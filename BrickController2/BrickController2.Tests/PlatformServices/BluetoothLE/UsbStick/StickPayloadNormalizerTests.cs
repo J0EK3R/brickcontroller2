@@ -4,6 +4,7 @@ using BrickController2.DeviceManagement.CaDA;
 using BrickController2.DeviceManagement.JieStar;
 using BrickController2.DeviceManagement.MouldKing;
 using BrickController2.DeviceManagement.PowerBox;
+using BrickController2.PlatformServices.BluetoothLE;
 using BrickController2.PlatformServices.BluetoothLE.UsbStick;
 using BrickController2.Protocols;
 using FluentAssertions;
@@ -33,7 +34,7 @@ public class StickPayloadNormalizerTests
     [InlineData(10)]
     public void MouldKing_WindowsLayoutNormalisesToAndroidLayout(int telegramLength)
     {
-        new AndroidMK().TryGetRfPayload(Telegram(telegramLength), out var android);
+        new AndroidMK(new AdvertisingShaperOptions()).TryGetRfPayload(Telegram(telegramLength), out var android);
         new WinMK().TryGetRfPayload(Telegram(telegramLength), out var windows);
 
         android.Should().HaveCount(24);
@@ -44,7 +45,7 @@ public class StickPayloadNormalizerTests
     [Fact]
     public void JieStar_WindowsLayoutNormalisesToAndroidLayout()
     {
-        new AndroidJieStar().TryGetRfPayload(0x12, Telegram(8), out var android);
+        new AndroidJieStar(new AdvertisingShaperOptions()).TryGetRfPayload(0x12, Telegram(8), out var android);
         new WinJieStar().TryGetRfPayload(0x12, Telegram(8), out var windows);
 
         android.Should().HaveCount(24);
@@ -55,7 +56,7 @@ public class StickPayloadNormalizerTests
     [Fact]
     public void CaDAV1_WindowsLayoutNormalisesToAndroidLayout()
     {
-        new AndroidCaDA().TryGetRfPayload(Telegram(16), out var android);
+        new AndroidCaDA(new AdvertisingShaperOptions()).TryGetRfPayload(Telegram(16), out var android);
         new WinCaDA().TryGetRfPayload(Telegram(16), out var windows);
 
         android.Should().HaveCount(24, "3 header + 3 seed + 16 telegram + 2 checksum, no padding");
@@ -66,7 +67,7 @@ public class StickPayloadNormalizerTests
     [Fact]
     public void PowerBox_WindowsPayloadHas26BytesAndroid18_StickSendsTheAndroidLayout()
     {
-        new AndroidPowerBox().TryGetRfPayload(Telegram(8), out var android);
+        new AndroidPowerBox(new AdvertisingShaperOptions()).TryGetRfPayload(Telegram(8), out var android);
         new WinPowerBox().TryGetRfPayload(Telegram(8), out var windows);
 
         android.Should().HaveCount(18, "3 header + 5 seed + 8 telegram + 2 checksum");
@@ -88,7 +89,7 @@ public class StickPayloadNormalizerTests
     [Fact]
     public void AndroidLayouts_PassThroughUnchanged()
     {
-        new AndroidMK().TryGetRfPayload(Telegram(10), out var mk);
+        new AndroidMK(new AdvertisingShaperOptions()).TryGetRfPayload(Telegram(10), out var mk);
 
         Normalize(MKProtocol.ManufacturerID, mk).Should().Equal(mk);
     }

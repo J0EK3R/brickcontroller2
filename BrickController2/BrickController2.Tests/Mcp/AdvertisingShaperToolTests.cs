@@ -205,6 +205,39 @@ public class AdvertisingShaperToolTests
     }
 
     [Fact]
+    public async Task ChangedAdvertisingType_RestartsAllSetsAfterTheChange()
+    {
+        var (tool, shaper, harness) = Create();
+        using (harness)
+        {
+            var order = new List<string>();
+            shaper.Setup(s => s.Apply(It.IsAny<AdvertisingShaperChange>())).Callback(() => order.Add("apply"));
+            shaper.Setup(s => s.RestartSetsAsync(It.IsAny<IReadOnlyList<int>?>(), It.IsAny<CancellationToken>()))
+                .Callback(() => order.Add("restart"))
+                .ReturnsAsync(new AdvertisingRestartResult([new AdvertisingRestartedSet(0, true, true, null)]));
+
+            // the snapshot reports "scannable", so "connectable" is a change
+            var json = await ControlHarness.Run(tool, """{"advertisingType":"connectable"}""");
+
+            order.Should().Equal("apply", "restart");
+            shaper.Verify(s => s.RestartSetsAsync(It.Is<IReadOnlyList<int>?>(l => l!.Count == 1 && l[0] == 0), It.IsAny<CancellationToken>()), Times.Once);
+            json["restart"]!["allStarted"]!.GetValue<bool>().Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task UnchangedAdvertisingType_DoesNotRestart()
+    {
+        var (tool, shaper, harness) = Create();
+        using (harness)
+        {
+            await ControlHarness.Run(tool, """{"advertisingType":"scannable"}""");
+
+            shaper.Verify(s => s.RestartSetsAsync(It.IsAny<IReadOnlyList<int>?>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+    }
+
+    [Fact]
     public async Task RestartAllSets_RequestsEveryRunningSet()
     {
         var (tool, shaper, harness) = Create();

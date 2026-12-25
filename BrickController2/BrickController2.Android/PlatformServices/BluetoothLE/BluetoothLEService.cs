@@ -30,6 +30,11 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         private readonly AdvertisingShaperOptions _shaperOptions;
 
         /// <summary>
+        /// The live advertising settings (shared with the advertising platform services).
+        /// </summary>
+        public AdvertisingShaperOptions ShaperOptions => _shaperOptions;
+
+        /// <summary>
         /// number of sets created so far (used in log messages)
         /// </summary>
         private int _advertisingSetCounter;

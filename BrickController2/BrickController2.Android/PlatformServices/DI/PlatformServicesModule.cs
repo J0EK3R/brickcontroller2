@@ -30,6 +30,8 @@ namespace BrickController2.Droid.PlatformServices.DI
             builder.RegisterType<GameControllerService>().AsSelf().As<IInputDeviceService>().As<IStartable>().SingleInstance(); // ensure it's started as soon as the container is built in Autofac
             // also as itself: the decorators apply to IBluetoothLEService only, the diagnostics need the undecorated instance
             builder.RegisterType<BluetoothLEService>().AsSelf().As<IBluetoothLEService>().SingleInstance();
+            // live advertising settings: the platform services of the advertising devices read the set type from it
+            builder.Register(c => c.Resolve<BluetoothLEService>().ShaperOptions).AsSelf().SingleInstance();
             builder.Register(c => c.Resolve<BluetoothLEService>().AdvertisingShaperDiagnostics).As<IAdvertisingShaperDiagnostics>().SingleInstance();
             builder.RegisterType<LocalizationService>().As<ILocalizationService>().SingleInstance();
             builder.RegisterType<SharedFileStorageService>().As<ISharedFileStorageService>().SingleInstance();

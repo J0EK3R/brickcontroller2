@@ -42,7 +42,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
         + "Optional arguments change values at runtime and need 'allow control' (not persisted): maxSets 1..32 (lowering below the stream count forces multiplexing), "
         + "dwellMs, repeatBudgetMs, minUpdateIntervalMs (spacing the handlers keep between two updates of a stream, default 20 ms, reported in settings), resetCounters. "
         + "Experiments on a silent phone: restartSet (set number as in timings.sets) or restartAllSets stop the Android set(s) and start them again with the latest telegram of their streams; devices stay connected, no update is lost; restartAllSets stops ALL sets first and only then starts them one by one; the answer lists per set whether it started ('restart'). "
-        + "advertisingIntervalMs (20..1000, 0 = as requested by the device; Android refuses intervals below 100 ms, such a set starts with 100 ms, see startedIntervalMs) and advertisingType (connectable = default, scannable, nonconnectable) are used at the NEXT START of a set, so they take effect with a restart (or when a set is created); settings report them and timings.sets what each set was really started with (startedType, startedIntervalMs).";
+        + "advertisingIntervalMs (20..1000, 0 = as requested by the device; Android refuses intervals below 100 ms, such a set starts with 100 ms, see startedIntervalMs) and advertisingType (connectable = default, scannable, nonconnectable) are used at the NEXT START of a set (restart or a newly created set); advertisingIntervalMs is applied by restartSet/restartAllSets, a CHANGED advertisingType restarts all sets by itself (answer in 'restart'). The type also decides the header offset (15 connectable, 12 scannable/nonconnectable) the MouldKing, JieStar, CaDA and PowerBox devices use when they generate their telegrams (Android adds a Flags field only to connectable sets): devices follow the type at their next telegram (within about 2 s), advertise_raw payloads are sent as given and are NOT converted. Settings report them and timings.sets what each set was really started with (startedType, startedIntervalMs).";
 
     /// <inheritdoc />
     public bool IsReadOnly => false;
@@ -58,7 +58,7 @@ public sealed class AdvertisingShaperTool : IMcpTool
         ("restartSet", ControlSchema.Integer("Stop one running set (number as in timings.sets) and start it again with the latest telegram of its stream.", 0, 31)),
         ("restartAllSets", ControlSchema.Boolean("Stop ALL running sets first, then start them again one by one with the latest telegrams.", false)),
         ("advertisingIntervalMs", ControlSchema.Integer("Advertising interval of sets started from now on (take effect with a restart); 0 = the interval the device requests.", 0, 1000, 0)),
-        ("advertisingType", Schema.String("Advertising type of sets started from now on (take effect with a restart): connectable (default), scannable, nonconnectable.", "connectable", "scannable", "nonconnectable")));
+        ("advertisingType", Schema.String("Advertising type of sets started from now on (a changed type restarts all sets and switches the telegram header offset of the devices): connectable (default), scannable, nonconnectable.", "connectable", "scannable", "nonconnectable")));
 
     /// <inheritdoc />
     public async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
@@ -71,7 +71,17 @@ public sealed class AdvertisingShaperTool : IMcpTool
         // everything is validated before anything is applied
         var args = ControlArgs.From(arguments, Properties);
         var change = Parse(args);
-        var restart = ParseRestart(args, _diagnostics.GetSnapshot().Sets);
+        var before = _diagnostics.GetSnapshot();
+        var restart = ParseRestart(args, before.Sets);
+
+        // A changed advertising type also changes the header offset of the telegrams the devices generate (see
+        // AdvertisingHeaderOffset). A running set keeps the type it was started with, so every set is restarted at once:
+        // otherwise a set would keep sending payloads made for the other type.
+        if (change.AdvertisingType is { } newType && newType != before.Settings.AdvertisingType)
+        {
+            restart ??= Enumerable.Range(0, before.Sets).ToList();
+        }
+
         if (change != new AdvertisingShaperChange() || restart is not null)
         {
             _gate.RequireControl();

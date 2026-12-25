@@ -61,6 +61,7 @@ public sealed class AdvertiseRawTool : ControlToolBase
         "Advertises raw BLE manufacturer data (needs 'allow control' AND 'allow raw send'), e.g. to probe hubs that are driven by advertising telegrams. "
         + "manufacturerId 0..65535, hex 1..24 bytes, advertised for durationMs (100..10000, default 1000); then it stops by itself. "
         + "Optional stopHex is advertised for stopMs (100..5000, default 500) afterwards and whenever the advertisement is ended early (stop_all, switches off, sleep). "
+        + "The bytes are sent exactly as given: nothing is converted for the advertising type of the shaper (payloads of MouldKing, JieStar, CaDA and PowerBox devices depend on the header offset, see advertising_shaper). "
         + "Only one advertisement at a time (advertise_busy), 5 calls/s. 'Started' only means the platform accepted the call: Android reports no advertising errors, "
         + "so check with a scanner. The app's own advertising devices are not detected and can collide on air; Android may run out of advertising sets silently.";
 
