@@ -1,27 +1,26 @@
 @page "/about"
 @inject HostInfo Info
 
-<PageHeader Title="About" BackHref="more" />
+<PageHeader Title="@C["About"]" BackHref="more" />
 
 <div class="card">
     <h2>BrickController2</h2>
     <dl class="kv">
-        <dt>Version</dt><dd id="about-version">@Info.Version</dd>
-        <dt>Host</dt><dd>Linux / Raspberry Pi web host</dd>
-        <dt>Project</dt><dd><a href="https://github.com/vicocz/brickcontroller2" target="_blank" rel="noopener">github.com/vicocz/brickcontroller2</a></dd>
+        <dt>@C["Version"]</dt><dd id="about-version">@Info.Version</dd>
+        <dt>@L["Host"]</dt><dd>@L["Linux / Raspberry Pi web host"]</dd>
+        <dt>@L["Project"]</dt><dd><a href="https://github.com/vicocz/brickcontroller2" target="_blank" rel="noopener">github.com/vicocz/brickcontroller2</a></dd>
     </dl>
 </div>
 
 <div class="card" style="margin-top:12px">
-    <h2>Keyboard</h2>
+    <h2>@L["Keyboard"]</h2>
     <dl class="kv">
-        <dt>Enter</dt><dd>confirms a dialog with a text field</dd>
-        <dt>Esc</dt><dd>closes the open dialog</dd>
+        <dt>Enter</dt><dd>@L["confirms a dialog with a text field"]</dd>
+        <dt>Esc</dt><dd>@L["closes the open dialog"]</dd>
     </dl>
 </div>
 
 <div class="card" style="margin-top:12px">
-    <h2>Licences</h2>
-    <p>BrickController2 is open source software; the licence terms are in the repository. The web UI uses ASP.NET Core Blazor (MIT),
-       Autofac (MIT), Markdig (BSD-2-Clause), Newtonsoft.Json (MIT) and, where MCP / MQTT are enabled, EmbedIO (MIT) and MQTTnet (MIT).</p>
+    <h2>@L["Licences"]</h2>
+    <p>@L["BrickController2 is open source software; the licence terms are in the repository. The web UI uses ASP.NET Core Blazor (MIT), Autofac (MIT), Markdig (BSD-2-Clause), Newtonsoft.Json (MIT) and, where MCP / MQTT are enabled, EmbedIO (MIT) and MQTTnet (MIT)."]</p>
 </div>
