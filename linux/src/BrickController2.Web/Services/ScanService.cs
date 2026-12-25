@@ -49,9 +49,15 @@ public sealed class ScanService
     }
 
     /// <summary>
-    /// Message of the last finished scan (empty when none or when it was fine).
+    /// Message of the last finished scan (empty when none or when it was fine). It is the English source text; pages show it
+    /// with <c>L[LastMessage, LastMessageArgs]</c>, so every browser reads it in its own language.
     /// </summary>
     public string LastMessage { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Arguments of the <see cref="LastMessage"/> format string.
+    /// </summary>
+    public object[] LastMessageArgs { get; private set; } = [];
 
     /// <summary>
     /// Number of devices that were added by the last scan.
@@ -66,7 +72,7 @@ public sealed class ScanService
     {
         if (!await _deviceManager.IsBluetoothOnAsync())
         {
-            LastMessage = "Bluetooth is off or no adapter was found.";
+            SetMessage(UiText.Key("Bluetooth is off or no adapter was found."));
             return false;
         }
 
@@ -77,7 +83,7 @@ public sealed class ScanService
                 return false;
             }
 
-            LastMessage = string.Empty;
+            SetMessage(string.Empty);
             var before = _deviceManager.Devices.Count;
             _cts = new CancellationTokenSource(AutoStop);
             var token = _cts.Token;
@@ -106,12 +112,21 @@ public sealed class ScanService
         {
             var ok = await _deviceManager.ScanAsync(token).ConfigureAwait(false);
             LastFoundCount = Math.Max(0, _deviceManager.Devices.Count - countBefore);
-            LastMessage = ok ? string.Empty : "The scan failed (see the status page log).";
+            SetMessage(ok ? string.Empty : UiText.Key("The scan failed (see the status page log)."));
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Scan failed");
-            LastMessage = "The scan failed: " + ex.Message;
+            SetMessage(UiText.Key("The scan failed: {0}"), ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Stores the message of the scan together with its format arguments.
+    /// </summary>
+    private void SetMessage(string message, params object[] args)
+    {
+        LastMessageArgs = args;
+        LastMessage = message;
     }
 }

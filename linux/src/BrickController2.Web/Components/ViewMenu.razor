@@ -6,18 +6,18 @@
 <div class="vm" data-page="@StorageKey">
     <button type="button" class="vm-btn" id="view-menu-@StorageKey" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")"
             @onclick="ToggleAsync">
-        <Icon Name="@ListViewInfo.Of(Mode).Icon" />View<Icon Name="chevron-down" Class="tiny" />
+        <Icon Name="@ListViewInfo.Of(Mode).Icon" />@L["View"]<Icon Name="chevron-down" Class="tiny" />
     </button>
     @if (_open)
     {
         <div class="vm-backdrop" @onclick="Close"></div>
-        <div class="vm-menu" role="menu" aria-label="View" @ref="_menu">
+        <div class="vm-menu" role="menu" aria-label="@L["View"]" @ref="_menu">
             @foreach (var info in ListViewInfo.All)
             {
                 var current = info.Mode == Mode;
                 <button type="button" class="vm-item" role="menuitemradio" aria-checked="@(current ? "true" : "false")" data-view="@info.Key"
                         @onclick="() => PickAsync(info.Mode)">
-                    <span class="vm-dot">@(current ? "\u2022" : "")</span><Icon Name="@info.Icon" />@info.Label
+                    <span class="vm-dot">@(current ? "\u2022" : "")</span><Icon Name="@info.Icon" />@L[info.Label]
                 </button>
             }
         </div>

@@ -1,6 +1,6 @@
 @* Dark / light / system choice; applies at once and is remembered by the browser (localStorage). *@
 @inject IJSRuntime JS
-<div class="segmented" role="radiogroup" aria-label="Theme">
+<div class="segmented" role="radiogroup" aria-label="@C["Theme"]">
     @foreach (var (value, label, icon) in Choices)
     {
         <button type="button" role="radio" aria-checked="@(_theme == value ? "true" : "false")" class="@(_theme == value ? "on" : "")"
@@ -11,7 +11,8 @@
 </div>
 
 @code {
-    private static readonly (string Value, string Label, string Icon)[] Choices = [("system", "System", "gear"), ("light", "Light", "sun"), ("dark", "Dark", "moon")];
+    // built per render: the labels follow the language of the circuit
+    private (string Value, string Label, string Icon)[] Choices => [("system", C["System"], "gear"), ("light", C["Light"], "sun"), ("dark", C["Dark"], "moon")];
     private string _theme = "system";
 
     /// <summary>

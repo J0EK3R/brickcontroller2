@@ -25,19 +25,385 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+      <data name="({0} add, {1} remove)" xml:space="preserve">
+    <value>({0} add, {1} remove)</value>
+  </data>
+  <data name="A manual connection closes after 60 s without interaction or when this page is closed." xml:space="preserve">
+    <value>A manual connection closes after 60 s without interaction or when this page is closed.</value>
+  </data>
+  <data name="A play session is running; stop it before connecting manually." xml:space="preserve">
+    <value>A play session is running; stop it before connecting manually.</value>
+  </data>
+  <data name="A play session is running; stop it before testing a channel." xml:space="preserve">
+    <value>A play session is running; stop it before testing a channel.</value>
+  </data>
+  <data name="Actions" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="Add manually" xml:space="preserve">
+    <value>Add manually</value>
+  </data>
+  <data name="Added {0}, removed {1} device(s)" xml:space="preserve">
+    <value>Added {0}, removed {1} device(s)</value>
+  </data>
+  <data name="Address" xml:space="preserve">
+    <value>Address</value>
+  </data>
+  <data name="All" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
   <data name="Apply" xml:space="preserve">
     <value>Apply</value>
+  </data>
+  <data name="Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="Back to devices" xml:space="preserve">
+    <value>Back to devices</value>
+  </data>
+  <data name="Battery" xml:space="preserve">
+    <value>Battery</value>
+  </data>
+  <data name="Bluetooth is off or no adapter was found." xml:space="preserve">
+    <value>Bluetooth is off or no adapter was found.</value>
+  </data>
+  <data name="Change the search text or the filter." xml:space="preserve">
+    <value>Change the search text or the filter.</value>
+  </data>
+  <data name="Channel not available" xml:space="preserve">
+    <value>Channel not available</value>
+  </data>
+  <data name="Collapse all" xml:space="preserve">
+    <value>Collapse all</value>
+  </data>
+  <data name="Connect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="Connect the device to test its outputs." xml:space="preserve">
+    <value>Connect the device to test its outputs.</value>
+  </data>
+  <data name="Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="Content" xml:space="preserve">
+    <value>Content</value>
+  </data>
+  <data name="Could not connect ({0})." xml:space="preserve">
+    <value>Could not connect ({0}).</value>
+  </data>
+  <data name="Could not connect ({0}). Is the device switched on and in range?" xml:space="preserve">
+    <value>Could not connect ({0}). Is the device switched on and in range?</value>
+  </data>
+  <data name="Creations that use them: {0}" xml:space="preserve">
+    <value>Creations that use them: {0}</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Deleted {0}" xml:space="preserve">
+    <value>Deleted {0}</value>
+  </data>
+  <data name="Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="Device not found" xml:space="preserve">
+    <value>Device not found</value>
+  </data>
+  <data name="Disconnect" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="Disconnected" xml:space="preserve">
+    <value>Disconnected</value>
+  </data>
+  <data name="Discovering" xml:space="preserve">
+    <value>Discovering</value>
+  </data>
+  <data name="Expand all" xml:space="preserve">
+    <value>Expand all</value>
+  </data>
+  <data name="Extra large icons" xml:space="preserve">
+    <value>Extra large icons</value>
+  </data>
+  <data name="Filter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Firmware" xml:space="preserve">
+    <value>Firmware</value>
+  </data>
+  <data name="Help for {0}" xml:space="preserve">
+    <value>Help for {0}</value>
+  </data>
+  <data name="Host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="Integrations" xml:space="preserve">
+    <value>Integrations</value>
   </data>
   <data name="Language" xml:space="preserve">
     <value>Language</value>
   </data>
+  <data name="Large icons" xml:space="preserve">
+    <value>Large icons</value>
+  </data>
+  <data name="List" xml:space="preserve">
+    <value>List</value>
+  </data>
+  <data name="Log out" xml:space="preserve">
+    <value>Log out</value>
+  </data>
+  <data name="Main navigation" xml:space="preserve">
+    <value>Main navigation</value>
+  </data>
+  <data name="Medium icons" xml:space="preserve">
+    <value>Medium icons</value>
+  </data>
+  <data name="More" xml:space="preserve">
+    <value>More</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="No device matches" xml:space="preserve">
+    <value>No device matches</value>
+  </data>
+  <data name="No devices yet" xml:space="preserve">
+    <value>No devices yet</value>
+  </data>
+  <data name="No manual devices available" xml:space="preserve">
+    <value>No manual devices available</value>
+  </data>
+  <data name="No real Bluetooth is used" xml:space="preserve">
+    <value>No real Bluetooth is used</value>
+  </data>
+  <data name="No settings" xml:space="preserve">
+    <value>No settings</value>
+  </data>
+  <data name="No topic matches." xml:space="preserve">
+    <value>No topic matches.</value>
+  </data>
+  <data name="Not connected" xml:space="preserve">
+    <value>Not connected</value>
+  </data>
+  <data name="Not found" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Open</value>
+  </data>
+  <data name="Output {0} sent to channel {1}" xml:space="preserve">
+    <value>Output {0} sent to channel {1}</value>
+  </data>
+  <data name="Outputs" xml:space="preserve">
+    <value>Outputs</value>
+  </data>
+  <data name="Response curve" xml:space="preserve">
+    <value>Response curve</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Scan for devices" xml:space="preserve">
+    <value>Scan for devices</value>
+  </data>
+  <data name="Scanning for devices ..." xml:space="preserve">
+    <value>Scanning for devices ...</value>
+  </data>
+  <data name="Search by name, type or address" xml:space="preserve">
+    <value>Search by name, type or address</value>
+  </data>
+  <data name="Search settings" xml:space="preserve">
+    <value>Search settings</value>
+  </data>
+  <data name="Search vendor, type or name" xml:space="preserve">
+    <value>Search vendor, type or name</value>
+  </data>
+  <data name="Servo" xml:space="preserve">
+    <value>Servo</value>
+  </data>
+  <data name="Settings saved" xml:space="preserve">
+    <value>Settings saved</value>
+  </data>
+  <data name="Settings topic" xml:space="preserve">
+    <value>Settings topic</value>
+  </data>
+  <data name="Settings topics" xml:space="preserve">
+    <value>Settings topics</value>
+  </data>
+  <data name="Small icons" xml:space="preserve">
+    <value>Small icons</value>
+  </data>
+  <data name="State" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Stepper" xml:space="preserve">
+    <value>Stepper</value>
+  </data>
+  <data name="Stop all outputs" xml:space="preserve">
+    <value>Stop all outputs</value>
+  </data>
+  <data name="Stop scan" xml:space="preserve">
+    <value>Stop scan</value>
+  </data>
+  <data name="Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually." xml:space="preserve">
+    <value>Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually.</value>
+  </data>
+  <data name="Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found." xml:space="preserve">
+    <value>Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found.</value>
+  </data>
   <data name="System (browser language)" xml:space="preserve">
     <value>System (browser language)</value>
+  </data>
+  <data name="The device is connecting automatically when you test." xml:space="preserve">
+    <value>The device is connecting automatically when you test.</value>
+  </data>
+  <data name="The language was changed." xml:space="preserve">
+    <value>The language was changed.</value>
+  </data>
+  <data name="The last scan added {0} device(s)." xml:space="preserve">
+    <value>The last scan added {0} device(s).</value>
+  </data>
+  <data name="The scan failed (see the status page log)." xml:space="preserve">
+    <value>The scan failed (see the status page log).</value>
+  </data>
+  <data name="The scan failed: {0}" xml:space="preserve">
+    <value>The scan failed: {0}</value>
   </data>
   <data name="The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded." xml:space="preserve">
     <value>The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded.</value>
   </data>
-  <data name="The language was changed." xml:space="preserve">
-    <value>The language was changed.</value>
+  <data name="There is nothing at this address." xml:space="preserve">
+    <value>There is nothing at this address.</value>
+  </data>
+  <data name="These devices will be deleted:" xml:space="preserve">
+    <value>These devices will be deleted:</value>
+  </data>
+  <data name="These values are only used for the test here. Set them in the controller action of a creation to keep them." xml:space="preserve">
+    <value>These values are only used for the test here. Set them in the controller action of a creation to keep them.</value>
+  </data>
+  <data name="This channel has no servo or stepper setup" xml:space="preserve">
+    <value>This channel has no servo or stepper setup</value>
+  </data>
+  <data name="This device does not exist (any more)" xml:space="preserve">
+    <value>This device does not exist (any more)</value>
+  </data>
+  <data name="This device type has no settings." xml:space="preserve">
+    <value>This device type has no settings.</value>
+  </data>
+  <data name="This host has no devices that can be added by hand." xml:space="preserve">
+    <value>This host has no devices that can be added by hand.</value>
+  </data>
+  <data name="Tick the devices you want to have, untick the ones you want to remove." xml:space="preserve">
+    <value>Tick the devices you want to have, untick the ones you want to remove.</value>
+  </data>
+  <data name="Tiles" xml:space="preserve">
+    <value>Tiles</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>Type</value>
+  </data>
+  <data name="Used by: {0}" xml:space="preserve">
+    <value>Used by: {0}</value>
+  </data>
+  <data name="View" xml:space="preserve">
+    <value>View</value>
+  </data>
+  <data name="Web access" xml:space="preserve">
+    <value>Web access</value>
+  </data>
+  <data name="access token" xml:space="preserve">
+    <value>access token</value>
+  </data>
+  <data name="added" xml:space="preserve">
+    <value>added</value>
+  </data>
+  <data name="advertising" xml:space="preserve">
+    <value>advertising</value>
+  </data>
+  <data name="available" xml:space="preserve">
+    <value>available</value>
+  </data>
+  <data name="bluetooth adapter" xml:space="preserve">
+    <value>bluetooth adapter</value>
+  </data>
+  <data name="changed" xml:space="preserve">
+    <value>changed</value>
+  </data>
+  <data name="colour" xml:space="preserve">
+    <value>colour</value>
+  </data>
+  <data name="dark" xml:space="preserve">
+    <value>dark</value>
+  </data>
+  <data name="data folder" xml:space="preserve">
+    <value>data folder</value>
+  </data>
+  <data name="deutsch" xml:space="preserve">
+    <value>deutsch</value>
+  </data>
+  <data name="english" xml:space="preserve">
+    <value>english</value>
+  </data>
+  <data name="firmware {0}" xml:space="preserve">
+    <value>firmware {0}</value>
+  </data>
+  <data name="fw {0}" xml:space="preserve">
+    <value>fw {0}</value>
+  </data>
+  <data name="german" xml:space="preserve">
+    <value>german</value>
+  </data>
+  <data name="hardware {0}" xml:space="preserve">
+    <value>hardware {0}</value>
+  </data>
+  <data name="language" xml:space="preserve">
+    <value>language</value>
+  </data>
+  <data name="light" xml:space="preserve">
+    <value>light</value>
+  </data>
+  <data name="listen url" xml:space="preserve">
+    <value>listen url</value>
+  </data>
+  <data name="login" xml:space="preserve">
+    <value>login</value>
+  </data>
+  <data name="password" xml:space="preserve">
+    <value>password</value>
+  </data>
+  <data name="regenerate" xml:space="preserve">
+    <value>regenerate</value>
+  </data>
+  <data name="release = 0" xml:space="preserve">
+    <value>release = 0</value>
+  </data>
+  <data name="security" xml:space="preserve">
+    <value>security</value>
+  </data>
+  <data name="settings.json" xml:space="preserve">
+    <value>settings.json</value>
+  </data>
+  <data name="simulation" xml:space="preserve">
+    <value>simulation</value>
+  </data>
+  <data name="stops by itself after {0} s" xml:space="preserve">
+    <value>stops by itself after {0} s</value>
+  </data>
+  <data name="system" xml:space="preserve">
+    <value>system</value>
+  </data>
+  <data name="theme" xml:space="preserve">
+    <value>theme</value>
+  </data>
+  <data name="{0} device(s), {1} connected" xml:space="preserve">
+    <value>{0} device(s), {1} connected</value>
+  </data>
+  <data name="{0} output(s)" xml:space="preserve">
+    <value>{0} output(s)</value>
   </data>
 </root>

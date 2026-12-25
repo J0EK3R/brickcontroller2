@@ -12,16 +12,16 @@
 
 @if (_device is null)
 {
-    <PageHeader Title="Device not found" BackHref="devices" />
-    <EmptyState Icon="device" Title="This device does not exist (any more)"><a class="btn primary" href="devices">Back to devices</a></EmptyState>
+    <PageHeader Title="@L["Device not found"]" BackHref="devices" />
+    <EmptyState Icon="device" Title="@L["This device does not exist (any more)"]"><a class="btn primary" href="devices">@L["Back to devices"]</a></EmptyState>
     return;
 }
 
 <PageHeader Title="@_device.Name" Subtitle="@($"{Names.Of(_device.DeviceType)} · {_device.Address}")" BackHref="devices">
     <Actions>
         <DeviceHelpLink Id="device-help" Type="_device.DeviceType" />
-        <button id="rename" @onclick="RenameAsync"><Icon Name="edit" />Rename</button>
-        <button id="delete" class="danger" @onclick="DeleteAsync"><Icon Name="delete" />Delete</button>
+        <button id="rename" @onclick="RenameAsync"><Icon Name="edit" />@C["Rename"]</button>
+        <button id="delete" class="danger" @onclick="DeleteAsync"><Icon Name="delete" />@L["Delete"]</button>
     </Actions>
 </PageHeader>
 
@@ -37,33 +37,33 @@
             <StateBadge State="_device.DeviceState" />
             @if (_device.BatteryVoltage != "-")
             {
-                <span class="badge" title="Battery"><Icon Name="battery" Class="tiny" />@_device.BatteryVoltage@_device.BatteryVoltageSign</span>
+                <span class="badge" title="@L["Battery"]"><Icon Name="battery" Class="tiny" />@_device.BatteryVoltage@_device.BatteryVoltageSign</span>
             }
             @if (_device.FirmwareVersion != "-")
             {
-                <span class="badge">firmware @_device.FirmwareVersion</span>
+                <span class="badge">@L["firmware {0}", _device.FirmwareVersion]</span>
             }
             @if (_device.HardwareVersion != "-")
             {
-                <span class="badge">hardware @_device.HardwareVersion</span>
+                <span class="badge">@L["hardware {0}", _device.HardwareVersion]</span>
             }
         </div>
         <div class="row">
             @if (_device.DeviceState == DeviceState.Disconnected)
             {
-                <button class="primary" id="connect" @onclick="ConnectAsync" disabled="@_busy"><Icon Name="link" />Connect</button>
+                <button class="primary" id="connect" @onclick="ConnectAsync" disabled="@_busy"><Icon Name="link" />@L["Connect"]</button>
             }
             else
             {
-                <button id="disconnect" @onclick="DisconnectAsync" disabled="@_busy">Disconnect</button>
+                <button id="disconnect" @onclick="DisconnectAsync" disabled="@_busy">@L["Disconnect"]</button>
             }
-            <button class="danger" id="stop-all" @onclick="StopAll" disabled="@(!Connected)"><Icon Name="stop" />Stop all outputs</button>
+            <button class="danger" id="stop-all" @onclick="StopAll" disabled="@(!Connected)"><Icon Name="stop" />@L["Stop all outputs"]</button>
             @if (_device.HasSettings)
             {
                 <a class="btn" id="open-settings" href="devices/@Uri.EscapeDataString(_device.Id)/settings"><Icon Name="sliders" />@T.Translate("DeviceSettings")</a>
             }
         </div>
-        <div class="hint">A manual connection closes after 60 s without interaction or when this page is closed.</div>
+        <div class="hint">@L["A manual connection closes after 60 s without interaction or when this page is closed."]</div>
     </div>
 </div>
 
@@ -85,10 +85,10 @@
 
 @if (_device.NumberOfChannels > 0)
 {
-    <h2>Outputs</h2>
+    <h2>@L["Outputs"]</h2>
     @if (!Connected)
     {
-        <div class="muted">Connect the device to test its outputs.</div>
+        <div class="muted">@L["Connect the device to test its outputs."]</div>
     }
     <div class="channels">
         @for (var channel = 0; channel < _device.NumberOfChannels; channel++)
@@ -103,7 +103,7 @@
                        @oninput="e => OnSlider(ch, e)" @onchange="() => Release(ch)" />
                 <div class="row" style="margin-top:6px">
                     <button disabled="@(!Connected)" @onclick="() => Release(ch)">0</button>
-                    <span class="hint grow">release = 0</span>
+                    <span class="hint grow">@L["release = 0"]</span>
                     @if (SupportsSetup(ch))
                     {
                         <a class="btn" href="devices/@Uri.EscapeDataString(_device.Id)/channel/@ch"><Icon Name="sliders" />@T.Translate("ChannelSetup")</a>
@@ -147,7 +147,7 @@
 
         if (Play.State != PlayState.Idle)
         {
-            _error = "A play session is running; stop it before connecting manually.";
+            _error = L["A play session is running; stop it before connecting manually."];
             return;
         }
 
@@ -158,7 +158,7 @@
             var result = await Manual.ConnectAsync(_device, Circuit.CircuitId);
             if (result != DeviceConnectionResult.Ok)
             {
-                _error = $"Could not connect ({result}). Is the device switched on and in range?";
+                _error = L["Could not connect ({0}). Is the device switched on and in range?", result];
             }
         }
         finally
@@ -198,8 +198,8 @@
     private async Task DeleteAsync()
     {
         var users = CreationManager.Creations.Where(c => c.GetDeviceIds().Contains(_device!.Id)).Select(c => c.Name).ToList();
-        var text = T.Translate("AreYouSureToDeleteDevice") + (users.Count > 0 ? $"\n\nUsed by: {string.Join(", ", users)}" : string.Empty);
-        if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, "Delete", T.Translate("Cancel"), default))
+        var text = T.Translate("AreYouSureToDeleteDevice") + (users.Count > 0 ? "\n\n" + L["Used by: {0}", string.Join(", ", users)] : string.Empty);
+        if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, L["Delete"], T.Translate("Cancel"), default))
         {
             return;
         }
@@ -210,7 +210,7 @@
         }
 
         await DeviceManager.DeleteDeviceAsync(_device!);
-        Toasts.Show($"Deleted {_device!.Name}");
+        Toasts.Show(L["Deleted {0}", _device!.Name]);
         Nav.NavigateTo("devices");
     }
 
