@@ -84,6 +84,30 @@ public class ExtensionTests
     }
 
     [Fact]
+    public async Task UsageProbe_ReportsTheItemsThatBrowserPagesHaveOpen()
+    {
+        using var host = new ExtensionHost();
+        var probe = host.Container.Resolve<BrickController2.McpServer.Control.IUiUsageProbe>();
+        var pages = host.Container.Resolve<BrickController2.Linux.Platform.OpenPageRegistry>();
+        (await probe.GetOpenItemsAsync(default)).EditedCreationIds.Should().BeEmpty();
+
+        // two browser sessions: one edits creation 3 and plays creation 4, the other edits sequence 5
+        pages.Track("a", BrickController2.Linux.Platform.OpenPageKind.CreationEditor).Set(3);
+        var player = pages.Track("a", BrickController2.Linux.Platform.OpenPageKind.Player);
+        player.Set(4);
+        pages.Track("b", BrickController2.Linux.Platform.OpenPageKind.SequenceEditor).Set(5);
+
+        var open = await probe.GetOpenItemsAsync(default);
+        open.EditedCreationIds.Should().BeEquivalentTo(new[] { 3 });
+        open.PlayedCreationIds.Should().BeEquivalentTo(new[] { 4 });
+        open.EditedSequenceIds.Should().BeEquivalentTo(new[] { 5 });
+
+        // closing the circuit of the first session frees its items again
+        pages.RemoveCircuit("a");
+        (await probe.GetOpenItemsAsync(default)).EditedCreationIds.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task McpServer_AnswersOverHttp_WithItsOwnToken()
     {
         using var host = new ExtensionHost();
