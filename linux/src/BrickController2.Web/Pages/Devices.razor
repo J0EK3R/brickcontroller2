@@ -8,46 +8,46 @@
 @inject ScanService Scan
 @inject ToastService Toasts
 
-<PageHeader Title="Devices" Subtitle="@Subtitle">
+<PageHeader Title="@C["Devices"]" Subtitle="@Subtitle">
     <Actions>
-        <a class="btn" id="add-manual" href="devices/manual"><Icon Name="plus" />Add manually</a>
+        <a class="btn" id="add-manual" href="devices/manual"><Icon Name="plus" />@L["Add manually"]</a>
         @if (Scan.IsScanning)
         {
-            <button id="scan-stop" @onclick="Scan.Stop"><Icon Name="stop" />Stop scan</button>
+            <button id="scan-stop" @onclick="Scan.Stop"><Icon Name="stop" />@L["Stop scan"]</button>
         }
         else
         {
-            <button id="scan-start" class="primary" @onclick="StartScanAsync"><Icon Name="search" />Scan for devices</button>
+            <button id="scan-start" class="primary" @onclick="StartScanAsync"><Icon Name="search" />@L["Scan for devices"]</button>
         }
     </Actions>
 </PageHeader>
 
 @if (!_bluetoothOn)
 {
-    <div class="msg err" id="bt-off">Bluetooth is off or no adapter was found.</div>
+    <div class="msg err" id="bt-off">@L["Bluetooth is off or no adapter was found."]</div>
 }
 @if (!string.IsNullOrEmpty(Scan.LastMessage))
 {
-    <div class="msg err">@Scan.LastMessage</div>
+    <div class="msg err">@L[Scan.LastMessage, Scan.LastMessageArgs]</div>
 }
 @if (Scan.IsScanning)
 {
     <div class="card" id="scan-panel" style="margin-bottom:12px">
-        <div class="row"><strong class="grow">Scanning for devices ...</strong><span class="muted">stops by itself after @((int)Scan.AutoStop.TotalSeconds) s</span></div>
+        <div class="row"><strong class="grow">@L["Scanning for devices ..."]</strong><span class="muted">@L["stops by itself after {0} s", (int)Scan.AutoStop.TotalSeconds]</span></div>
         <div class="progress busy" style="margin-top:8px"><i></i></div>
-        <div class="muted" style="margin-top:6px">Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found.</div>
+        <div class="muted" style="margin-top:6px">@L["Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found."]</div>
     </div>
 }
 else if (Scan.LastFoundCount > 0)
 {
-    <div class="msg info" id="scan-result">The last scan added @Scan.LastFoundCount device(s).</div>
+    <div class="msg info" id="scan-result">@L["The last scan added {0} device(s).", Scan.LastFoundCount]</div>
 }
 
 @if (_devices.Count > 0)
 {
     <div class="toolbar">
-        <input class="search" type="search" id="device-search" placeholder="Search by name, type or address" @bind="_search" @bind:event="oninput" />
-        <div class="segmented" role="group" aria-label="Filter">
+        <input class="search" type="search" id="device-search" placeholder="@L["Search by name, type or address"]" @bind="_search" @bind:event="oninput" />
+        <div class="segmented" role="group" aria-label="@L["Filter"]">
             @foreach (var (value, label) in Filters)
             {
                 <button class="@(_filter == value ? "on" : "")" @onclick="() => _filter = value">@label</button>
@@ -59,16 +59,16 @@ else if (Scan.LastFoundCount > 0)
 
 @if (_devices.Count == 0)
 {
-    <EmptyState Icon="device" Title="No devices yet" Text="Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually.">
+    <EmptyState Icon="device" Title="@L["No devices yet"]" Text="@L["Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually."]">
         <div class="row" style="justify-content:center">
-            <button class="primary" @onclick="StartScanAsync"><Icon Name="search" />Scan for devices</button>
-            <a class="btn" href="devices/manual"><Icon Name="plus" />Add manually</a>
+            <button class="primary" @onclick="StartScanAsync"><Icon Name="search" />@L["Scan for devices"]</button>
+            <a class="btn" href="devices/manual"><Icon Name="plus" />@L["Add manually"]</a>
         </div>
     </EmptyState>
 }
 else if (Visible.Count == 0)
 {
-    <EmptyState Icon="search" Title="No device matches" Text="Change the search text or the filter." />
+    <EmptyState Icon="search" Title="@L["No device matches"]" Text="@L["Change the search text or the filter."]" />
 }
 else
 {
@@ -80,25 +80,26 @@ else
             <StateBadge State="device.DeviceState" />
             @if (device.BatteryVoltage != "-")
             {
-                <span class="badge" title="Battery"><Icon Name="battery" Class="tiny" />@device.BatteryVoltage@device.BatteryVoltageSign</span>
+                <span class="badge" title="@L["Battery"]"><Icon Name="battery" Class="tiny" />@device.BatteryVoltage@device.BatteryVoltageSign</span>
             }
             @if (device.FirmwareVersion != "-")
             {
-                <span class="badge" title="Firmware">fw @device.FirmwareVersion</span>
+                <span class="badge" title="@L["Firmware"]">@L["fw {0}", device.FirmwareVersion]</span>
             }
         </Badges>
-        <Extra Context="device">@(device.NumberOfChannels) output(s)</Extra>
+        <Extra Context="device">@L["{0} output(s)", device.NumberOfChannels]</Extra>
         <Actions Context="device">
-            <a class="btn primary lv-hide-compact" href="devices/@Uri.EscapeDataString(device.Id)">Open</a>
+            <a class="btn primary lv-hide-compact" href="devices/@Uri.EscapeDataString(device.Id)">@L["Open"]</a>
             <DeviceHelpLink Type="device.DeviceType" />
-            <button title="Rename" @onclick="() => RenameAsync(device)"><Icon Name="edit" />Rename</button>
-            <button class="danger" title="Delete" @onclick="() => DeleteAsync(device)"><Icon Name="delete" />Delete</button>
+            <button title="@C["Rename"]" @onclick="() => RenameAsync(device)"><Icon Name="edit" />@C["Rename"]</button>
+            <button class="danger" title="@L["Delete"]" @onclick="() => DeleteAsync(device)"><Icon Name="delete" />@L["Delete"]</button>
         </Actions>
     </ListView>
 }
 
 @code {
-    private static readonly (string Value, string Label)[] Filters = [("all", "All"), ("connected", "Connected"), ("offline", "Not connected")];
+    // built per render: the labels follow the language of the circuit
+    private (string Value, string Label)[] Filters => [("all", L["All"]), ("connected", L["Connected"]), ("offline", L["Not connected"])];
 
     private IReadOnlyList<Device> _devices = [];
     private bool _bluetoothOn = true;
@@ -107,20 +108,20 @@ else
     private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
 
     // columns of the Details view
-    private static readonly IReadOnlyList<ListColumn<Device>> _columns =
+    private IReadOnlyList<ListColumn<Device>> _columns =>
     [
-        new("Type", d => Names.Of(d.DeviceType), d => Names.Of(d.DeviceType)),
-        new("State", d => d.DeviceState.ToString(), d => d.DeviceState.ToString(), Cell: d => b => { b.OpenComponent<StateBadge>(0); b.AddAttribute(1, "State", d.DeviceState); b.CloseComponent(); }),
-        new("Battery", d => d.BatteryVoltage == "-" ? "-" : d.BatteryVoltage + d.BatteryVoltageSign, d => d.BatteryVoltage),
-        new("Address", d => d.Address, d => d.Address, Mono: true),
-        new("Outputs", d => d.NumberOfChannels.ToString(), d => d.NumberOfChannels),
+        new(L["Type"], d => Names.Of(d.DeviceType), d => Names.Of(d.DeviceType)),
+        new(L["State"], d => d.DeviceState.ToString(), d => d.DeviceState.ToString(), Cell: d => b => { b.OpenComponent<StateBadge>(0); b.AddAttribute(1, "State", d.DeviceState); b.CloseComponent(); }),
+        new(L["Battery"], d => d.BatteryVoltage == "-" ? "-" : d.BatteryVoltage + d.BatteryVoltageSign, d => d.BatteryVoltage),
+        new(L["Address"], d => d.Address, d => d.Address, Mono: true),
+        new(L["Outputs"], d => d.NumberOfChannels.ToString(), d => d.NumberOfChannels),
     ];
 
     // data attributes of a device element (used by the UI specs)
     private static IEnumerable<KeyValuePair<string, object>> DeviceAttributes(Device d) =>
         [new("data-address", d.Address), new("data-name", d.Name)];
 
-    private string Subtitle => _devices.Count == 0 ? string.Empty : $"{_devices.Count} device(s), {_devices.Count(d => d.DeviceState == DeviceState.Connected)} connected";
+    private string Subtitle => _devices.Count == 0 ? string.Empty : L["{0} device(s), {1} connected", _devices.Count, _devices.Count(d => d.DeviceState == DeviceState.Connected)];
 
     // the devices that pass search and filter, ordered by name
     private IReadOnlyList<Device> Visible => _devices
@@ -180,10 +181,10 @@ else
         var text = T.Translate("AreYouSureToDeleteDevice");
         if (users.Count > 0)
         {
-            text += $"\n\nUsed by: {string.Join(", ", users)}";
+            text += "\n\n" + L["Used by: {0}", string.Join(", ", users)];
         }
 
-        if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, "Delete", T.Translate("Cancel"), default))
+        if (!await Dialogs.ShowQuestionDialogAsync(T.Translate("Confirm"), text, L["Delete"], T.Translate("Cancel"), default))
         {
             return;
         }
@@ -195,6 +196,6 @@ else
 
         await DeviceManager.DeleteDeviceAsync(device);
         _devices = Snapshots.Take(DeviceManager.Devices);
-        Toasts.Show($"Deleted {device.Name}");
+        Toasts.Show(L["Deleted {0}", device.Name]);
     }
 }

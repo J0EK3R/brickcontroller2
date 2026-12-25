@@ -9,8 +9,8 @@
 
 @if (_device is null || _config is null)
 {
-    <PageHeader Title="Channel not available" BackHref="devices" />
-    <EmptyState Icon="sliders" Title="This channel has no servo or stepper setup"><a class="btn primary" href="devices">Back to devices</a></EmptyState>
+    <PageHeader Title="@L["Channel not available"]" BackHref="devices" />
+    <EmptyState Icon="sliders" Title="@L["This channel has no servo or stepper setup"]"><a class="btn primary" href="devices">@L["Back to devices"]</a></EmptyState>
     return;
 }
 
@@ -53,14 +53,14 @@
                     <button @onclick="() => _config = _config with { StepperAngle = DEFAULT_STEPPER_ANGLE }">@T.Translate("Reset")</button></div>
             }
         </div>
-        <p class="hint" style="margin-top:10px">These values are only used for the test here. Set them in the controller action of a creation to keep them.</p>
+        <p class="hint" style="margin-top:10px">@L["These values are only used for the test here. Set them in the controller action of a creation to keep them."]</p>
     </div>
 
     <div class="card">
         <h2 style="margin-top:0">@T.Translate("TestDeviceChannel")</h2>
         @if (!Connected)
         {
-            <div class="row"><button class="primary" id="channel-connect" disabled="@_busy" @onclick="() => EnsureConnectedAsync(true)"><Icon Name="link" />Connect</button><span class="muted">The device is connecting automatically when you test.</span></div>
+            <div class="row"><button class="primary" id="channel-connect" disabled="@_busy" @onclick="() => EnsureConnectedAsync(true)"><Icon Name="link" />@L["Connect"]</button><span class="muted">@L["The device is connecting automatically when you test."]</span></div>
         }
         else if (_config.OutputType == ChannelOutputType.ServoMotor)
         {
@@ -119,7 +119,7 @@
     // servo and stepper need the output processing of the device, so the connection depends on the test values
     private bool NeedsReconnect => _connectedWith is null || _connectedWith != _config;
 
-    private string TypeLabel(ChannelOutputType type) => type == ChannelOutputType.ServoMotor ? "Servo" : "Stepper";
+    private string TypeLabel(ChannelOutputType type) => type == ChannelOutputType.ServoMotor ? L["Servo"] : L["Stepper"];
 
     private static int Angle(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var v) ? v : ChannelTestConfig.MinAngle;
 
@@ -140,7 +140,7 @@
 
         if (Play.State != PlayState.Idle)
         {
-            _error = "A play session is running; stop it before testing a channel.";
+            _error = L["A play session is running; stop it before testing a channel."];
             return false;
         }
 
@@ -160,7 +160,7 @@
                 T.Translate("ConnectingTo"), _device.Name);
             if (result != DeviceConnectionResult.Ok)
             {
-                _error = $"Could not connect ({result}). Is the device switched on and in range?";
+                _error = L["Could not connect ({0}). Is the device switched on and in range?", result];
                 return false;
             }
 
@@ -187,7 +187,7 @@
         try
         {
             Manual.ApplyOutput(_device!, Channel, value);
-            _lastTest = $"Output {value:0.#} sent to channel {Channel}";
+            _lastTest = L["Output {0} sent to channel {1}", value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), Channel];
             if (release)
             {
                 await Task.Delay(500);
@@ -237,7 +237,7 @@
             var result = await Manual.ConnectAsync(_device!, Circuit.CircuitId, [], false);
             if (result != DeviceConnectionResult.Ok)
             {
-                _error = $"Could not connect ({result}).";
+                _error = L["Could not connect ({0}).", result];
                 return;
             }
 

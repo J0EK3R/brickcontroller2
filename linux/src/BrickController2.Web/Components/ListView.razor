@@ -12,7 +12,7 @@
             <table>
                 <thead>
                     <tr>
-                        <th aria-sort="@SortState(-1)"><button type="button" class="lv-sort" @onclick="() => SortBy(-1)">@("Name" + Arrow(-1))</button></th>
+                        <th aria-sort="@SortState(-1)"><button type="button" class="lv-sort" @onclick="() => SortBy(-1)">@(L["Name"] + Arrow(-1))</button></th>
                         @for (var i = 0; i < Columns.Count; i++)
                         {
                             var index = i;
@@ -30,7 +30,7 @@
                         }
                         @if (Actions is not null)
                         {
-                            <th class="lv-actions-col"><span class="visually-hidden">Actions</span></th>
+                            <th class="lv-actions-col"><span class="visually-hidden">@L["Actions"]</span></th>
                         }
                     </tr>
                 </thead>
