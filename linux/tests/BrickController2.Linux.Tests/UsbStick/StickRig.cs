@@ -105,5 +105,5 @@ internal sealed class StickRig : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    private LinuxStickService NewService() => new(Locator, Preferences, NullLoggerFactory.Instance, pollInterval: TimeSpan.FromMilliseconds(20));
+    private LinuxStickService NewService() => new(Locator, Preferences, NullLoggerFactory.Instance, pollInterval: TimeSpan.FromMilliseconds(20), createProbeTimeout: TimeSpan.FromSeconds(30));
 }
