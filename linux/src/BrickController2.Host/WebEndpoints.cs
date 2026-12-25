@@ -4,7 +4,10 @@ using System.Globalization;
 using System.Net;
 using System.Threading.Tasks;
 using BrickController2.Web.Services;
+using BrickController2.Web.Resources;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace BrickController2.Host;
 
@@ -160,7 +163,7 @@ public sealed class WebEndpoints
         var client = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         if (_auth.IsThrottled(client))
         {
-            await PageAsync(ctx, StatusCodes.Status429TooManyRequests, "Too many failed attempts, wait a minute.");
+            await PageAsync(ctx, StatusCodes.Status429TooManyRequests, UiText.Key("Too many failed attempts, wait a minute."));
             return;
         }
 
@@ -168,7 +171,7 @@ public sealed class WebEndpoints
         if (!_auth.TokenMatches(form["token"].ToString()))
         {
             _auth.RecordFailure(client);
-            await PageAsync(ctx, StatusCodes.Status401Unauthorized, "Wrong token.");
+            await PageAsync(ctx, StatusCodes.Status401Unauthorized, UiText.Key("Wrong token."));
             return;
         }
 
@@ -346,23 +349,33 @@ public sealed class WebEndpoints
     }
 
     /// <summary>
-    /// Renders the self-contained login page.
+    /// Renders the self-contained login page in the language of the request (the request localization middleware has set
+    /// the culture before the guard runs).
     /// </summary>
+    /// <param name="ctx">The request.</param>
+    /// <param name="status">HTTP status of the page.</param>
+    /// <param name="error">English source text of the error message, or null.</param>
     private static async Task PageAsync(HttpContext ctx, int status, string? error)
     {
+        var L = ctx.RequestServices.GetRequiredService<IStringLocalizer<Strings>>();
+        string Html(LocalizedString text) => WebUtility.HtmlEncode(text.Value);
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = "text/html; charset=utf-8";
-        var message = error is null ? string.Empty : $"<p style=\"color:#cf222e\">{WebUtility.HtmlEncode(error)}</p>";
+        var message = error is null ? string.Empty : $"<p style=\"color:#cf222e\">{Html(L[error])}</p>";
+        // the command is markup, the sentence around it a translated text
+        var hint = Html(L["Show the token on the device with {0}.", "\u0001"])
+            .Replace("\u0001", "<code>brickcontroller2 --show-token</code>", StringComparison.Ordinal);
+        var language = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         await ctx.Response.WriteAsync($$"""
-            <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="color-scheme" content="light dark"><title>BrickController2 - login</title>
+            <!DOCTYPE html><html lang="{{language}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="color-scheme" content="light dark"><title>BrickController2 - {{Html(L["Log in"])}}</title>
             <style>body{font:16px system-ui,sans-serif;max-width:340px;margin:80px auto;padding:0 12px}
             input,button{font:inherit;padding:8px;width:100%;box-sizing:border-box;margin:6px 0}
             button{background:#d9381e;color:#fff;border:0;border-radius:6px;cursor:pointer}h1{color:#d9381e;font-size:22px}</style></head>
             <body><h1>BrickController2</h1><form method="post" action="/login">
-            <label for="token">Access token</label><input id="token" name="token" type="password" autocomplete="current-password" autofocus>
-            {{message}}<button type="submit">Log in</button></form>
-            <p style="color:#6a737d;font-size:13px">Show the token on the device with <code>brickcontroller2 --show-token</code>.</p></body></html>
+            <label for="token">{{Html(L["Access token"])}}</label><input id="token" name="token" type="password" autocomplete="current-password" autofocus>
+            {{message}}<button type="submit">{{Html(L["Log in"])}}</button></form>
+            <p style="color:#6a737d;font-size:13px">{{hint}}</p></body></html>
             """);
     }
 }
