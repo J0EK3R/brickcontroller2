@@ -3,6 +3,7 @@ using System;
 using Autofac;
 using BrickController2.Extensions;
 using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Sequences;
 using BrickController2.McpServer.Control.Ble;
 using BrickController2.McpServer.Control.Settings;
 using BrickController2.McpServer.Control.Tools;
@@ -113,6 +114,7 @@ public sealed class McpControlModule : Module
     /// </summary>
     private static void RegisterCreationTools(ContainerBuilder builder)
     {
+        builder.RegisterType<SequenceRunner>().AsSelf().SingleInstance();
         builder.RegisterType<CreationGateway>().AsSelf().SingleInstance();
         builder.RegisterType<CreationValidator>().AsSelf().SingleInstance();
         builder.RegisterType<ImportEngine>().AsSelf().SingleInstance();
@@ -132,6 +134,8 @@ public sealed class McpControlModule : Module
         builder.RegisterType<UpdateSequenceTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<DuplicateSequenceTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<DeleteSequenceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<StartSequenceTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<StopSequenceTool>().As<IMcpTool>().SingleInstance();
     }
 
     /// <summary>
