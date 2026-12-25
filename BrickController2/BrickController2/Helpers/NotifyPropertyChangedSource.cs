@@ -11,11 +11,25 @@ namespace BrickController2.Helpers
     public abstract class NotifyPropertyChangedSource : INotifyPropertyChanged
     {
         /// <summary>
-        /// Posts an action to the thread that delivers the notifications. The MAUI heads keep the default; a host without
-        /// MAUI Essentials (the Linux host) replaces it once at composition time, before any device exists, because the
-        /// reference assembly of MAUI Essentials throws on <c>MainThread</c>.
+        /// Backing field of <see cref="Dispatch"/>. The default is the MAUI main thread, the behaviour of every MAUI head.
         /// </summary>
-        public static Action<Action> Dispatch { get; set; } = Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread;
+        private static Action<Action> _dispatch = Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread;
+
+        /// <summary>
+        /// Posts an action to the thread that delivers the notifications. The default is the MAUI main thread. A host
+        /// without a MAUI main thread (for example a headless host or a test runner) can replace it.
+        /// <para>
+        /// The hook is a startup-only setting: configure it once, before any notification is raised and before worker
+        /// threads that raise notifications are started. It is deliberately not synchronized, so it must not be
+        /// replaced while notifications are in flight.
+        /// </para>
+        /// </summary>
+        /// <exception cref="ArgumentNullException">The value assigned is <c>null</c>.</exception>
+        public static Action<Action> Dispatch
+        {
+            get => _dispatch;
+            set => _dispatch = value ?? throw new ArgumentNullException(nameof(value));
+        }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
