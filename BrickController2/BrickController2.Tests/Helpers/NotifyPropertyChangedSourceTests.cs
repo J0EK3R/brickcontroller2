@@ -8,9 +8,15 @@ using Xunit;
 namespace BrickController2.Tests.Helpers
 {
     /// <summary>
+    /// The static dispatcher is process-wide, so tests that replace it must not run in parallel with any other test.
+    /// </summary>
+    [CollectionDefinition(DisableParallelization = true)]
+    public sealed class NotifyPropertyChangedSourceCollection;
+
+    /// <summary>
     /// Tests of <see cref="NotifyPropertyChangedSource.Dispatch"/>. The hook is static, so the tests restore it.
     /// </summary>
-    [Collection("NotifyPropertyChangedSource.Dispatch")]
+    [Collection(typeof(NotifyPropertyChangedSourceCollection))]
     public class NotifyPropertyChangedSourceTests
     {
         /// <summary>
@@ -69,6 +75,17 @@ namespace BrickController2.Tests.Helpers
                 queued.ForEach(a => a());
                 received.Should().Equal(nameof(Observable.Value));
             });
+        }
+
+        [Fact]
+        public void Dispatch_RejectsNull_AndKeepsTheCurrentDispatcher()
+        {
+            var previous = NotifyPropertyChangedSource.Dispatch;
+
+            var assign = () => NotifyPropertyChangedSource.Dispatch = null!;
+
+            assign.Should().Throw<ArgumentNullException>();
+            NotifyPropertyChangedSource.Dispatch.Should().BeSameAs(previous);
         }
 
         [Fact]
