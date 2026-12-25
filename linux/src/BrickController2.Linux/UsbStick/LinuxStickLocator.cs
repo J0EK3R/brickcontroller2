@@ -104,13 +104,17 @@ public sealed class LinuxStickLocator : IStickLocator
 
     /// <summary>
     /// The sysfs directory of the USB device behind a tty: the link <c>device</c> points to the USB interface, its parent is the device.
-    /// The link is resolved first because a textual <c>..</c> would be collapsed by the path handling before the kernel follows the link.
+    /// Links are resolved first because a textual <c>..</c> would be collapsed by the path handling before the kernel follows a link.
     /// </summary>
     private static string? UsbDeviceOf(string ttyDirectory)
     {
         try
         {
-            var link = new DirectoryInfo(Path.Combine(ttyDirectory, "device"));
+            // /sys/class/tty/ttyACM1 is itself a link into /sys/devices: the relative link "device" inside it only makes sense
+            // from its real place, so the class link is resolved first
+            var tty = new DirectoryInfo(ttyDirectory);
+            var realTty = tty.ResolveLinkTarget(returnFinalTarget: true) ?? tty;
+            var link = new DirectoryInfo(Path.Combine(realTty.FullName, "device"));
             var target = link.ResolveLinkTarget(returnFinalTarget: true) ?? link;
             return target.Exists ? Path.GetDirectoryName(target.FullName.TrimEnd('/')) : null;
         }

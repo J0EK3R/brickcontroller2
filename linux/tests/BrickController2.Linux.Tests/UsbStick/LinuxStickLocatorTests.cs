@@ -19,9 +19,12 @@ public sealed class LinuxStickLocatorTests : IDisposable
     /// </summary>
     private void AddTty(string name, string vid, string pid, string? serial = null)
     {
-        var usbDevice = Path.Combine(_root, "usb", name);
+        // the layout of the kernel: the tty directory lives below the USB interface, /sys/class/tty/<name> is a link to it and
+        // its "device" link points (relative) to the interface
+        var usbDevice = Path.Combine(_root, "devices", name);
         var usbInterface = Path.Combine(usbDevice, name + ":1.0");
-        Directory.CreateDirectory(usbInterface);
+        var tty = Path.Combine(usbInterface, "tty", name);
+        Directory.CreateDirectory(tty);
         File.WriteAllText(Path.Combine(usbDevice, "idVendor"), vid + "\n");
         File.WriteAllText(Path.Combine(usbDevice, "idProduct"), pid + "\n");
         if (serial is not null)
@@ -29,9 +32,9 @@ public sealed class LinuxStickLocatorTests : IDisposable
             File.WriteAllText(Path.Combine(usbDevice, "serial"), serial + "\n");
         }
 
-        var tty = Path.Combine(_root, "sys", name);
-        Directory.CreateDirectory(tty);
-        Directory.CreateSymbolicLink(Path.Combine(tty, "device"), usbInterface);
+        Directory.CreateSymbolicLink(Path.Combine(tty, "device"), "../../../" + name + ":1.0");
+        Directory.CreateDirectory(Path.Combine(_root, "sys"));
+        Directory.CreateSymbolicLink(Path.Combine(_root, "sys", name), tty);
     }
 
     private LinuxStickLocator Create() => new(Path.Combine(_root, "sys"), Path.Combine(_root, "dev"));
