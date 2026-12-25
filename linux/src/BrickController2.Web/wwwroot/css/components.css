@@ -66,7 +66,7 @@ input[type=checkbox].switch:checked::after { transform: translateX(18px); }
 
 /* ---- toast ---- */
 .toasts { position: fixed; right: 14px; bottom: 14px; z-index: 120; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 28px)); }
-@media (max-width: 899px) { .toasts { bottom: calc(var(--tabbar-h) + 12px); } }
+@media (max-width: 599px) { .toasts { bottom: calc(var(--tabbar-h) + 12px); } }
 .toast { background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: var(--radius-sm); box-shadow: var(--shadow); overflow-wrap: anywhere; }
 .toast.err { background: var(--bad); color: #fff; }
 
@@ -262,3 +262,6 @@ a.lv-name:hover { color: var(--accent); }
 .input-log .log-row { display: grid; grid-template-columns: 96px 100px 60px 1fr 52px; gap: 8px; padding: 2px 8px; border-bottom: 1px solid var(--border); }
 .input-log .log-row .v { text-align: right; }
 @media (max-width: 640px) { .input-log .log-row { grid-template-columns: 84px 1fr 52px; } .input-log .log-row .c, .input-log .log-row .e { display: none; } }
+
+/* Simulation panel on the status page: long hex dumps must wrap instead of widening the page. */
+.sim-last { overflow-wrap: anywhere; }
