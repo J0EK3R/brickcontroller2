@@ -26,4 +26,11 @@ public interface IMcpQrPresenter
     /// <param name="content">The code and its texts.</param>
     /// <param name="token">Closes the code when cancelled.</param>
     Task ShowAsync(McpQrContent content, CancellationToken token);
+
+    /// <summary>
+    /// True when the presenter covers the settings page with a page of its own (MAUI modal): showing it makes the settings page
+    /// disappear and detach its rows, which must NOT close the code. False (default) when the code is a dialog on the settings page
+    /// (web UI): leaving the page then closes it. Status change, new token and the timeout close it in both cases.
+    /// </summary>
+    bool CoversSettingsPage => false;
 }
