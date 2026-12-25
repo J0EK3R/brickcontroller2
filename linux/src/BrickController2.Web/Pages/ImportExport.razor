@@ -5,7 +5,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
-<PageHeader Title="Import" Subtitle="Load a creation, a controller profile or a sequence that was exported from BrickController2." BackHref="more" />
+<PageHeader Title="@L["Import"]" Subtitle="@L["Load a creation, a controller profile or a sequence that was exported from BrickController2."]" BackHref="more" />
 
 @if (_error is not null)
 {
@@ -19,21 +19,21 @@
 <div class="card stack">
     <div class="drop">
         <Icon Name="import" />
-        <div>Choose an export file (.json) or drop it here</div>
+        <div>@L["Choose an export file (.json) or drop it here"]</div>
         <input type="file" id="import-file" accept=".json,application/json" @onchange="OnFile" />
     </div>
     <div class="field">
-        <span>Or paste the exported text</span>
+        <span>@L["Or paste the exported text"]</span>
         <textarea id="import-text" rows="6" @bind="_text" @bind:event="oninput" placeholder='{"ct":"bc2c", ...}'></textarea>
     </div>
     @if (_text.Trim().Length > 0)
     {
         var kind = SharingService.Detect(_text);
         <div class="row">
-            <span class="badge @(kind == ShareKind.Unknown ? "bad" : "ok")" id="import-kind">@(kind == ShareKind.Unknown ? "not recognised" : kind.ToString())</span>
+            <span class="badge @(kind == ShareKind.Unknown ? "bad" : "ok")" id="import-kind">@(kind == ShareKind.Unknown ? L["not recognised"] : KindText(kind))</span>
             @if (kind == ShareKind.Profile)
             {
-                <label class="row">Into creation
+                <label class="row">@L["Into creation"]
                     <select id="import-target" @bind="_targetId">
                         @foreach (var creation in Snapshots.Take(CreationManager.Creations))
                         {
@@ -42,9 +42,9 @@
                     </select>
                 </label>
             }
-            <button class="primary" id="import-go" disabled="@(kind == ShareKind.Unknown)" @onclick="() => ImportAsync(kind)"><Icon Name="import" />Import</button>
+            <button class="primary" id="import-go" disabled="@(kind == ShareKind.Unknown)" @onclick="() => ImportAsync(kind)"><Icon Name="import" />@L["Import"]</button>
         </div>
-        <p class="hint">If the name is already used, a number is appended.</p>
+        <p class="hint">@L["If the name is already used, a number is appended."]</p>
     }
 </div>
 
@@ -74,7 +74,7 @@
             var text = await JS.InvokeAsync<string?>("bc2.readFile", "import-file");
             if (text is not null && text.Length > MaxChars)
             {
-                _error = "The file is too large to import.";
+                _error = L["The file is too large to import."];
                 return;
             }
 
@@ -82,7 +82,7 @@
         }
         catch (JSException ex)
         {
-            _error = "The file could not be read: " + ex.Message;
+            _error = L["The file could not be read: {0}", ex.Message];
         }
     }
 
@@ -96,25 +96,33 @@
             {
                 case ShareKind.Creation:
                     var creation = await Sharing.ImportCreationAsync(_text);
-                    _done = $"Imported the creation \"{creation.Name}\".";
+                    _done = L["Imported the creation \"{0}\".", creation.Name];
                     break;
                 case ShareKind.Profile:
-                    var target = CreationManager.Creations.FirstOrDefault(c => c.Id == _targetId) ?? throw new InvalidOperationException("Choose a creation first.");
+                    var target = CreationManager.Creations.FirstOrDefault(c => c.Id == _targetId) ?? throw new UiMessageException(UiText.Key("Choose a creation first."));
                     var profile = await Sharing.ImportProfileAsync(target, _text);
-                    _done = $"Imported the profile \"{profile.Name}\" into \"{target.Name}\".";
+                    _done = L["Imported the profile \"{0}\" into \"{1}\".", profile.Name, target.Name];
                     break;
                 default:
                     var sequence = await Sharing.ImportSequenceAsync(_text);
-                    _done = $"Imported the sequence \"{sequence.Name}\".";
+                    _done = L["Imported the sequence \"{0}\".", sequence.Name];
                     break;
             }
 
             _text = string.Empty;
-            Toasts.Show("Imported.");
+            Toasts.Show(L["Imported."]);
         }
         catch (InvalidOperationException ex)
         {
-            _error = ex.Message;
+            _error = ex is UiMessageException message ? L[message.Key, message.Args] : ex.Message;
         }
     }
+
+    // Creation / Profile / Sequence: the core names the kinds
+    private string KindText(ShareKind kind) => kind switch
+    {
+        ShareKind.Creation => C["Creation"],
+        ShareKind.Profile => C["ControllerProfile"],
+        _ => C["Sequence"],
+    };
 }

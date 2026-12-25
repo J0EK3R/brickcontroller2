@@ -7,10 +7,10 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 
-<PageHeader Title="Creations" Subtitle="A creation is a model with its devices and one or more controller profiles.">
+<PageHeader Title="@C["Creations"]" Subtitle="@L["A creation is a model with its devices and one or more controller profiles."]">
     <Actions>
-        <a class="btn" href="share" id="import-creation"><Icon Name="import" />Import</a>
-        <button class="primary" id="add-creation" @onclick="AddAsync"><Icon Name="plus" />New creation</button>
+        <a class="btn" href="share" id="import-creation"><Icon Name="import" />@L["Import"]</a>
+        <button class="primary" id="add-creation" @onclick="AddAsync"><Icon Name="plus" />@L["New creation"]</button>
     </Actions>
 </PageHeader>
 
@@ -19,7 +19,7 @@
 }
 @if (creations.Count == 0)
 {
-    <EmptyState Icon="creation" Title="No creations yet" Text="Create one, then add a controller profile that connects inputs to device channels." />
+    <EmptyState Icon="creation" Title="@L["No creations yet"]" Text="@L["Create one, then add a controller profile that connects inputs to device channels."]" />
 }
 
 @if (creations.Count > 0)
@@ -50,16 +50,16 @@
         }
         @if (UsedDeviceTypes(creation).Count == 0)
         {
-            <span class="muted">No devices used yet</span>
+            <span class="muted">@L["No devices used yet"]</span>
         }
     </Badges>
     <Extra Context="creation">@DevicesText(creation)</Extra>
     <Actions Context="creation">
-        <a class="btn primary lv-hide-compact" href="creations/@creation.Id"><Icon Name="edit" />Open</a>
-        <button title="Rename" @onclick="() => RenameAsync(creation)"><Icon Name="edit" />Rename</button>
-        <button title="Copy" @onclick="() => CopyAsync(creation)"><Icon Name="copy" />Copy</button>
-        <button title="Export" @onclick="() => ExportAsync(creation)"><Icon Name="export" />Export</button>
-        <button class="danger" title="Delete" @onclick="() => DeleteAsync(creation)"><Icon Name="delete" />Delete</button>
+        <a class="btn primary lv-hide-compact" href="creations/@creation.Id"><Icon Name="edit" />@L["Open"]</a>
+        <button title="@C["Rename"]" @onclick="() => RenameAsync(creation)"><Icon Name="edit" />@C["Rename"]</button>
+        <button title="@C["Copy"]" @onclick="() => CopyAsync(creation)"><Icon Name="copy" />@C["Copy"]</button>
+        <button title="@L["Export"]" @onclick="() => ExportAsync(creation)"><Icon Name="export" />@L["Export"]</button>
+        <button class="danger" title="@L["Delete"]" @onclick="() => DeleteAsync(creation)"><Icon Name="delete" />@L["Delete"]</button>
     </Actions>
 </ListView>
 
@@ -72,16 +72,16 @@
     /// <inheritdoc />
     protected override void OnInitialized() => _columns =
     [
-        new("Profiles", c => c.ControllerProfiles.Count.ToString(), c => c.ControllerProfiles.Count),
-        new("Devices", c => DevicesText(c), c => DevicesText(c)),
+        new(L["Profiles"], c => c.ControllerProfiles.Count.ToString(), c => c.ControllerProfiles.Count),
+        new(C["Devices"], c => DevicesText(c), c => DevicesText(c)),
     ];
 
-    private static string ProfilesText(Creation c) => $"{c.ControllerProfiles.Count} profile{(c.ControllerProfiles.Count == 1 ? "" : "s")}";
+    private string ProfilesText(Creation c) => c.ControllerProfiles.Count == 1 ? L["1 profile"] : L["{0} profiles", c.ControllerProfiles.Count];
 
     /// <summary>
     /// Device types used by a creation as text ("none" when no action uses a device yet).
     /// </summary>
-    private string DevicesText(Creation c) => UsedDeviceTypes(c) is { Count: > 0 } types ? string.Join(", ", types.Select(Names.Of)) : "none";
+    private string DevicesText(Creation c) => UsedDeviceTypes(c) is { Count: > 0 } types ? string.Join(", ", types.Select(Names.Of)) : L["none"];
 
     /// <summary>
     /// The device types the actions of a creation use (for the pictures on the card).
@@ -95,7 +95,7 @@
     /// </summary>
     private async Task<string?> AskNameAsync(string title, string initial)
     {
-        var result = await Dialogs.ShowInputDialogAsync(initial, title, "OK", "Cancel", KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
+        var result = await Dialogs.ShowInputDialogAsync(initial, title, C["Ok"], C["Cancel"], KeyboardType.Text, v => !string.IsNullOrWhiteSpace(v), default);
         if (!result.IsOk)
         {
             return null;
@@ -104,7 +104,7 @@
         var name = result.Result.Trim();
         if (!await CreationManager.IsCreationNameAvailableAsync(name))
         {
-            Toasts.ShowError($"A creation named \"{name}\" already exists.");
+            Toasts.ShowError(L["A creation named \"{0}\" already exists.", name]);
             return null;
         }
 
@@ -113,7 +113,7 @@
 
     private async Task AddAsync()
     {
-        if (await AskNameAsync("Name of the new creation", string.Empty) is { } name)
+        if (await AskNameAsync(L["Name of the new creation"], string.Empty) is { } name)
         {
             var creation = await CreationManager.AddCreationAsync(name);
             Nav.NavigateTo($"creations/{creation.Id}");
@@ -122,7 +122,7 @@
 
     private async Task RenameAsync(Creation creation)
     {
-        if (await AskNameAsync("New name", creation.Name) is { } name)
+        if (await AskNameAsync(L["New name"], creation.Name) is { } name)
         {
             await CreationManager.RenameCreationAsync(creation, name);
         }
@@ -130,10 +130,10 @@
 
     private async Task CopyAsync(Creation creation)
     {
-        if (await AskNameAsync("Name of the copy", creation.Name + " copy") is { } name)
+        if (await AskNameAsync(L["Name of the copy"], creation.Name + " " + L["copy"]) is { } name)
         {
             await Sharing.CopyAsync(creation, name);
-            Toasts.Show("Copied.");
+            Toasts.Show(L["Copied."]);
         }
     }
 
@@ -142,7 +142,7 @@
 
     private async Task DeleteAsync(Creation creation)
     {
-        if (await Dialogs.ShowQuestionDialogAsync("Delete creation", $"Delete \"{creation.Name}\" with all its profiles?", "Delete", "Cancel", default))
+        if (await Dialogs.ShowQuestionDialogAsync(L["Delete creation"], L["Delete \"{0}\" with all its profiles?", creation.Name], L["Delete"], C["Cancel"], default))
         {
             await CreationManager.DeleteCreationAsync(creation);
         }
