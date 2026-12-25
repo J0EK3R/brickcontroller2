@@ -93,7 +93,7 @@
     // columns of the Details view of the inputs and of the actions
     private IReadOnlyList<ListColumn<ControllerEvent>> _inputColumns =>
     [
-        new(L["Controller"], ControllerText, ControllerText),
+        new(C["Controller"], ControllerText, ControllerText),
         new(L["Type"], e => e.EventType.ToString(), e => e.EventType.ToString()),
         new(L["Actions"], e => e.ControllerActions.Count.ToString(), e => e.ControllerActions.Count),
     ];
@@ -103,9 +103,9 @@
     /// <inheritdoc />
     protected override void OnInitialized() => _actionColumns =
     [
-        new(L["Channel"], ChannelText, ChannelText),
+        new(C["Channel"], ChannelText, ChannelText),
         new(L["Behaviour"], Describe, Describe),
-        new(L["Input"], InputOf, InputOf),
+        new(C["Input"], InputOf, InputOf),
     ];
 
     private string ControllerText(ControllerEvent e) => string.IsNullOrEmpty(e.ControllerId) ? L["Any controller"] : e.ControllerId;

@@ -16,7 +16,7 @@
 <PageHeader Title="@_creation.Name" Subtitle="@L["Controller profiles of this creation"]" BackHref="creations">
     <Actions>
         <button @onclick="ImportProfile" id="import-profile"><Icon Name="import" />@L["Import profile"]</button>
-        <button title="@L["Export the creation"]" @onclick="ExportAsync"><Icon Name="export" />@L["Export"]</button>
+        <button title="@C["ExportCreation"]" @onclick="ExportAsync"><Icon Name="export" />@L["Export"]</button>
         <button class="primary" id="add-profile" @onclick="AddAsync"><Icon Name="plus" />@L["New profile"]</button>
     </Actions>
 </PageHeader>

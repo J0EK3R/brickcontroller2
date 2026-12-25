@@ -133,4 +133,30 @@ public class UiLanguageEndpointTests
 
         (await PageAsync(host, "/devices", "en")).Should().Contain("<html lang=\"de\"");
     }
+
+    [Fact]
+    public async Task LoginPageFollowsTheLanguage()
+    {
+        await using var host = await RunningHost.StartAsync();
+
+        var german = await PageAsync(host, "/login", "de-DE,de;q=0.9");
+        german.Should().Contain("<html lang=\"de\"").And.Contain("Zugriffstoken").And.Contain("Anmelden").And.NotContain("Access token");
+        var english = await PageAsync(host, "/login", "fr");
+        english.Should().Contain("<html lang=\"en\"").And.Contain("Access token").And.Contain("Log in");
+        english.Should().Contain("<code>brickcontroller2 --show-token</code>");
+    }
+
+    [Fact]
+    public async Task LoginErrorsAreTranslatedAndTheExplicitChoiceWins()
+    {
+        await using var host = await RunningHost.StartAsync(settingsJson: """{ "web": { "language": "de" } }""");
+
+        var request = new HttpRequestMessage(HttpMethod.Post, "/login") { Content = new FormUrlEncodedContent([new("token", "nope")]) };
+        request.Headers.Add("Origin", $"http://127.0.0.1:{host.Port}");
+        request.Headers.Add("Accept-Language", "en-US");
+        var response = await host.Client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Falsches Token.");
+    }
 }
