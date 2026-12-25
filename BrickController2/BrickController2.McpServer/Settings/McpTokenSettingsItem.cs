@@ -152,21 +152,27 @@ public sealed class McpTokenSettingsItem : McpSettingsItemBase
     /// </summary>
     private async Task ShowQrAsync()
     {
-        // Reading the token and the network interfaces may block: keep it off the UI thread.
-        var access = await Task.Run(Server.GetAccess);
-        if (access.State != McpAccessState.Ok)
-        {
-            var key = access.State == McpAccessState.ServerOff ? "QrServerOff" : "QrNoAddress";
-            await _dialogService.ShowMessageBoxAsync(TitleKey, Texts.Get(key), _translationService.Translate("Ok"), DisappearingToken);
-            return;
-        }
-
+        // Subscribe BEFORE the access is read: a token change in between must still cancel the code.
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(DisappearingToken);
         cts.CancelAfter(QrTimeout);
         void OnChanged(object? sender, EventArgs e) => cts.Cancel();
         Server.StatusChanged += OnChanged;
         try
         {
+            // Reading the token and the network interfaces may block: keep it off the UI thread.
+            var access = await Task.Run(Server.GetAccess);
+            if (access.State != McpAccessState.Ok)
+            {
+                var key = access.State == McpAccessState.ServerOff ? "QrServerOff" : "QrNoAddress";
+                await _dialogService.ShowMessageBoxAsync(TitleKey, Texts.Get(key), _translationService.Translate("Ok"), DisappearingToken);
+                return;
+            }
+
+            if (cts.IsCancellationRequested)
+            {
+                return; // the status or token changed while the access was read: it may be stale
+            }
+
             var content = new McpQrContent(
                 TitleKey,
                 Texts.Get("QrWarning"),
