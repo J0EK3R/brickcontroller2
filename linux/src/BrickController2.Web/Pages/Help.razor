@@ -3,10 +3,10 @@
 @inject HelpPages Pages
 @inject IJSRuntime JS
 
-<PageHeader Title="Help" Subtitle="The same help texts as the app." />
+<PageHeader Title="@C["Help"]" Subtitle="@L["The same help texts as the app."]" />
 
 <div class="help-layout">
-    <nav class="card help-nav" aria-label="Help topics">
+    <nav class="card help-nav" aria-label="@L["Help topics"]">
         @foreach (var entry in Pages.Topics)
         {
             <a href="help/@entry.Path" class="@(entry.Path == Topic ? "active" : "")">@entry.Title</a>
@@ -15,7 +15,7 @@
     <div class="card help-body" id="help-body">
         @if (_html is null)
         {
-            <p class="muted">@(string.IsNullOrEmpty(Topic) ? "Choose a topic on the left." : "This topic has no help text.")</p>
+            <p class="muted">@(string.IsNullOrEmpty(Topic) ? L["Choose a topic on the left."] : L["This topic has no help text."])</p>
         }
         else
         {
@@ -38,7 +38,7 @@
             return;
         }
 
-        // the language follows the browser (Accept-Language is applied to the culture of the request)
+        // the language of the page: the UI language setting, else the browser (the request localization sets the culture)
         var rendered = await Pages.RenderAsync(Topic, System.Globalization.CultureInfo.CurrentUICulture);
         _html = rendered?.Html;
     }
