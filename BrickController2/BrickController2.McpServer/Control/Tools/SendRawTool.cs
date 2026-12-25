@@ -85,6 +85,8 @@ public sealed class SendRawTool : ControlToolBase
     public override async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         Gate.RequireRaw();
+        // Read before anything is checked: a stop that begins or ends after this point refuses the drive.
+        var generation = Session.StopGeneration;
         var args = ControlArgs.From(arguments, Properties);
         var device = FindDevice(args.GetRequiredString("deviceId"));
         var holdMs = args.GetInt("holdMs", 1000, 100, 10000);
@@ -115,7 +117,7 @@ public sealed class SendRawTool : ControlToolBase
         EnforceRateLimits(device, messages);
 
         var cursor = _traffic.Entries.NextSeq;
-        var (outcome, hold) = await SendExclusiveAsync(device, messages, holdMs, packetSizeArg, cancellationToken);
+        var (outcome, hold) = await SendExclusiveAsync(device, messages, holdMs, packetSizeArg, generation, cancellationToken);
         _audit.Info($"raw send dev={device.Id} bytes={outcome.Bytes} msgs={string.Join(",", messages.Select(m => m.Command))} hold={(hold is null ? 0 : holdMs)} hex={ShortHex(messages)}");
         ThrowOnFailure(outcome, device);
 
@@ -150,13 +152,13 @@ public sealed class SendRawTool : ControlToolBase
     // Check, hold and write run under the per-device raw lock, which the raw stop takes as well: a stop that finds the hold
     // is therefore always written after the drive it belongs to, and a drive is never written after a stop was ordered.
     // The hold is armed BEFORE the first byte is written, so a drive that reached the hub always has its hold.
-    private async Task<(RawWriteOutcome Outcome, RawHoldInfo? Hold)> SendExclusiveAsync(Device device, IReadOnlyList<RawMessage> messages, int holdMs, int? packetSize, CancellationToken token)
+    private async Task<(RawWriteOutcome Outcome, RawHoldInfo? Hold)> SendExclusiveAsync(Device device, IReadOnlyList<RawMessage> messages, int holdMs, int? packetSize, long generation, CancellationToken token)
     {
         using var raw = await _raw.TryLockAsync(device, TimeSpan.FromSeconds(2), token)
             ?? throw ControlErrors.Make(ControlErrors.DeviceBusy, "Another raw operation on this device did not finish; nothing was written.");
 
         Gate.RequireRaw();
-        if (Session.CheckRawAllowed(device) is { } refusal)
+        if (Session.CheckRawAllowed(device, generation) is { } refusal)
         {
             throw ControlErrors.Make(refusal.Code, refusal.Text);
         }

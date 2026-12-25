@@ -85,6 +85,8 @@ public sealed class ControlSession : IStartable, IDisposable
         _audit = audit;
         _time = time;
         _leases.Guard = CheckOutputAllowed;
+        // The raw stop fallback zeroes through the lease manager: same device lock as every other write, tracker and leases stay true.
+        _raw.ZeroFallback = device => _leases.ZeroDevice(device);
     }
 
     /// <summary>
@@ -198,7 +200,8 @@ public sealed class ControlSession : IStartable, IDisposable
     /// Why raw sending is not possible for a device right now, or null.
     /// </summary>
     /// <param name="device">The device.</param>
-    public OutputRefusal? CheckRawAllowed(Device device)
+    /// <param name="generation">Stop generation read when the request began (null = not tracked).</param>
+    public OutputRefusal? CheckRawAllowed(Device device, long? generation = null)
     {
         if (CheckActive() is { } inactive)
         {
@@ -211,16 +214,25 @@ public sealed class ControlSession : IStartable, IDisposable
         }
 
         // A raw drive that starts while an emergency stop runs could finish after the stop looked at the raw locks and holds.
-        return _leases.IsStopping ? OutputLeaseManager.StoppingRefusal : CheckOwned(device);
+        return StopSeen(generation) ? OutputLeaseManager.StoppingRefusal : CheckOwned(device);
     }
 
     /// <summary>
     /// Why a raw advertisement is not possible right now (control off, server not running or raw switch off), or null.
     /// </summary>
-    public OutputRefusal? CheckAdvertiseAllowed()
+    /// <param name="generation">Stop generation read when the request began (null = not tracked).</param>
+    public OutputRefusal? CheckAdvertiseAllowed(long? generation = null)
         => CheckActive()
             ?? (_settings.EffectiveRaw ? null : new OutputRefusal(ControlErrors.RawDisabled, "Raw sending was switched off."))
-            ?? (_leases.IsStopping ? OutputLeaseManager.StoppingRefusal : null);
+            ?? (StopSeen(generation) ? OutputLeaseManager.StoppingRefusal : null);
+
+    /// <summary>
+    /// The stop generation to hand to the checks of a new request; read it BEFORE anything else of the request is checked.
+    /// </summary>
+    public long StopGeneration => _leases.StopGeneration;
+
+    // A stop is running, or began / ended since the request read its generation.
+    private bool StopSeen(long? generation) => _leases.IsStopping || (generation is { } g && g != _leases.StopGeneration);
 
     // Guard of the lease manager: runs under the device lock before every non-zero output.
     private OutputRefusal? CheckOutputAllowed(Device device) => CheckActive() ?? CheckOwned(device);
