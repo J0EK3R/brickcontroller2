@@ -213,7 +213,7 @@ public static class NetworkAddressProvider
 
     /// <summary>
     /// Drops addresses nobody else can use (loopback, link-local 169.254/16, virtual, tunnel and mobile data interfaces, duplicates)
-    /// and orders the rest: Wi-Fi/Ethernet first (Android often reports no gateway for Wi-Fi), then default gateway, then private
+    /// and orders the rest: Wi-Fi/Ethernet first (on Android the gateway query throws PlatformNotSupportedException, so the gateway is unknown there), then default gateway, then private
     /// ranges, then the original order.
     /// </summary>
     /// <param name="candidates">The addresses of this device.</param>
