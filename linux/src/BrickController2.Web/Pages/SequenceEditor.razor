@@ -5,46 +5,46 @@
 
 @if (_draft is null)
 {
-    <PageHeader Title="Sequence not found" BackHref="sequences" />
+    <PageHeader Title="@L["Sequence not found"]" BackHref="sequences" />
     return;
 }
 
-<PageHeader Title="Edit sequence" Subtitle="@($"{_draft.Points.Count} steps, {(_draft.TotalMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s")" BackHref="sequences">
+<PageHeader Title="@L["Edit sequence"]" Subtitle="@L["{0} steps, {1} s", _draft.Points.Count, (_draft.TotalMs / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)]" BackHref="sequences">
     <Actions>
-        <button @onclick="Cancel">Cancel</button>
-        <button class="primary" id="seq-save" @onclick="SaveAsync"><Icon Name="check" />Save</button>
+        <button @onclick="Cancel">@C["Cancel"]</button>
+        <button class="primary" id="seq-save" @onclick="SaveAsync"><Icon Name="check" />@L["Save"]</button>
     </Actions>
 </PageHeader>
 
 @if (_error is not null)
 {
-    <div class="msg err" id="seq-error">@_error</div>
+    <div class="msg err" id="seq-error">@L[_error]</div>
 }
 
 <div class="card">
     <div class="form-grid">
-        <label for="seq-name">Name</label>
+        <label for="seq-name">@L["Name"]</label>
         <input id="seq-name" @bind="_draft.Name" @bind:event="oninput" />
-        <label for="seq-loop">Loop</label>
+        <label for="seq-loop">@C["Loop"]</label>
         <input id="seq-loop" type="checkbox" class="switch" @bind="_draft.Loop" />
-        <label for="seq-interp">Interpolate</label>
+        <label for="seq-interp">@C["Interpolate"]</label>
         <input id="seq-interp" type="checkbox" class="switch" @bind="_draft.Interpolate" />
     </div>
 </div>
 
 <div class="card" style="margin-top:12px">
-    <h2>Preview</h2>
-    <svg class="seq" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" aria-label="Sequence preview">
+    <h2>@L["Preview"]</h2>
+    <svg class="seq" viewBox="0 0 400 120" preserveAspectRatio="none" role="img" aria-label="@L["Sequence preview"]">
         <line x1="0" y1="60" x2="400" y2="60" stroke="var(--border)" />
         <polyline class="line" points="@Preview()" />
     </svg>
 </div>
 
 <div class="card" style="margin-top:12px" id="seq-steps">
-    <div class="row"><h2 class="grow" style="margin:0">Steps</h2><button id="seq-add-step" @onclick="_draft.AddPoint"><Icon Name="plus" />Add step</button></div>
+    <div class="row"><h2 class="grow" style="margin:0">@L["Steps"]</h2><button id="seq-add-step" @onclick="_draft.AddPoint"><Icon Name="plus" />@L["Add step"]</button></div>
     @if (_draft.Points.Count == 0)
     {
-        <p class="muted">Add control points: each has an output value and how long it lasts.</p>
+        <p class="muted">@L["Add control points: each has an output value and how long it lasts."]</p>
     }
     @for (var i = 0; i < _draft.Points.Count; i++)
     {
@@ -56,9 +56,9 @@
             <label class="dur"><input id="@($"seq-dur-{i}")" type="number" min="@SequenceDraft.MinDurationMs" max="@SequenceDraft.MaxDurationMs" step="100" value="@point.DurationMs"
                    @onchange="e => point.DurationMs = int.TryParse(e.Value?.ToString(), out var ms) ? ms : point.DurationMs" /> ms</label>
             <span class="row" style="gap:2px">
-                <button class="icon ghost" title="Up" aria-label="Move up" disabled="@(i == 0)" @onclick="() => _draft.Move(index, -1)"><Icon Name="chevron-down" Class="flip" /></button>
-                <button class="icon ghost" title="Down" aria-label="Move down" disabled="@(i == _draft.Points.Count - 1)" @onclick="() => _draft.Move(index, 1)"><Icon Name="chevron-down" /></button>
-                <button class="icon danger" title="Remove" aria-label="Remove step" @onclick="() => _draft.Points.RemoveAt(index)"><Icon Name="delete" /></button>
+                <button class="icon ghost" title="@L["Up"]" aria-label="@L["Move up"]" disabled="@(i == 0)" @onclick="() => _draft.Move(index, -1)"><Icon Name="chevron-down" Class="flip" /></button>
+                <button class="icon ghost" title="@L["Down"]" aria-label="@L["Move down"]" disabled="@(i == _draft.Points.Count - 1)" @onclick="() => _draft.Move(index, 1)"><Icon Name="chevron-down" /></button>
+                <button class="icon danger" title="@L["Remove"]" aria-label="@L["Remove step"]" @onclick="() => _draft.Points.RemoveAt(index)"><Icon Name="delete" /></button>
             </span>
         </div>
     }
@@ -110,7 +110,7 @@
         }
 
         await _draft.SaveAsync(CreationManager);
-        Toasts.Show("Sequence saved.");
+        Toasts.Show(L["Sequence saved."]);
         Nav.NavigateTo("sequences");
     }
 
