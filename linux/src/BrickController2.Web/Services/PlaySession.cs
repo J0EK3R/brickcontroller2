@@ -125,9 +125,15 @@ public sealed class PlaySession : IAsyncDisposable
     public PlayState State => _state;
 
     /// <summary>
-    /// Last message for the user (error or reason the session ended); empty when none.
+    /// Last message for the user (error or reason the session ended); empty when none. It is the English source text; pages
+    /// show it with <c>L[Message, MessageArgs]</c> so every browser reads it in its own language.
     /// </summary>
     public string Message => _message;
+
+    /// <summary>
+    /// Arguments of the <see cref="Message"/> format string.
+    /// </summary>
+    public object[] MessageArgs { get; private set; } = [];
 
     /// <summary>
     /// Creation being played, or null.
@@ -166,7 +172,7 @@ public sealed class PlaySession : IAsyncDisposable
     {
         if (!await _gate.WaitAsync(0).ConfigureAwait(false))
         {
-            _message = "A play session is already starting or stopping.";
+            SetMessage(UiText.Key("A play session is already starting or stopping."));
             return false;
         }
 
@@ -174,11 +180,11 @@ public sealed class PlaySession : IAsyncDisposable
         {
             if (_state != PlayState.Idle)
             {
-                _message = "Another session is already playing; stop it first.";
+                SetMessage(UiText.Key("Another session is already playing; stop it first."));
                 return false;
             }
 
-            _message = string.Empty;
+            SetMessage(string.Empty);
             return await StartCoreAsync(ownerCircuit, creation, profile).ConfigureAwait(false);
         }
         finally
@@ -190,8 +196,9 @@ public sealed class PlaySession : IAsyncDisposable
     /// <summary>
     /// Stops the session: zero all outputs, stop the play logic, disconnect the devices. Safe to call at any time.
     /// </summary>
-    /// <param name="reason">Reason shown to the user; empty for a normal stop.</param>
-    public async Task StopAsync(string reason = "")
+    /// <param name="reason">Reason shown to the user (English source text, see <see cref="UiText.Key"/>); empty for a normal stop.</param>
+    /// <param name="args">Arguments of the reason format string.</param>
+    public async Task StopAsync(string reason = "", params object[] args)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
@@ -201,7 +208,7 @@ public sealed class PlaySession : IAsyncDisposable
                 return;
             }
 
-            await StopCoreAsync(reason).ConfigureAwait(false);
+            await StopCoreAsync(reason, args).ConfigureAwait(false);
         }
         finally
         {
@@ -228,14 +235,14 @@ public sealed class PlaySession : IAsyncDisposable
     private static string? DescribeProblem(CreationValidationResult result) => result switch
     {
         CreationValidationResult.Ok => null,
-        CreationValidationResult.MissingControllerAction => "The creation has no controller actions yet.",
-        CreationValidationResult.MissingDevice => "A device used by the creation does not exist (any more).",
-        CreationValidationResult.MissingSequence => "A sequence used by the creation is missing.",
-        _ => "A macro used by the creation is not available on its device.",
+        CreationValidationResult.MissingControllerAction => UiText.Key("The creation has no controller actions yet."),
+        CreationValidationResult.MissingDevice => UiText.Key("A device used by the creation does not exist (any more)."),
+        CreationValidationResult.MissingSequence => UiText.Key("A sequence used by the creation is missing."),
+        _ => UiText.Key("A macro used by the creation is not available on its device."),
     };
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync() => await StopAsync("The host is shutting down.").ConfigureAwait(false);
+    public async ValueTask DisposeAsync() => await StopAsync(UiText.Key("The host is shutting down.")).ConfigureAwait(false);
 
     /// <summary>
     /// Validates, connects and starts; on any failure everything that was opened is closed again.
@@ -246,14 +253,14 @@ public sealed class PlaySession : IAsyncDisposable
         var problem = DescribeProblem(playLogic.ValidateCreation(creation));
         if (problem is not null)
         {
-            _message = problem;
+            SetMessage(problem);
             return false;
         }
 
         var devices = creation.GetDeviceIds().Select(_deviceManager.GetDeviceById).OfType<Device>().ToList();
         if (devices.Any(d => d.DeviceType is not DeviceType.Infrared) && !await _deviceManager.IsBluetoothOnAsync().ConfigureAwait(false))
         {
-            _message = "Bluetooth is off or no adapter was found.";
+            SetMessage(UiText.Key("Bluetooth is off or no adapter was found."));
             return false;
         }
 
@@ -273,10 +280,9 @@ public sealed class PlaySession : IAsyncDisposable
             // power sources (for example BuWizz) first, like the Android player does
             foreach (var device in devices.OrderByDescending(d => d.CanBePowerSource))
             {
-                var failure = await ConnectDeviceAsync(device, creation, cts.Token).ConfigureAwait(false);
-                if (failure is not null)
+                if (!await ConnectDeviceAsync(device, creation, cts.Token).ConfigureAwait(false))
                 {
-                    _message = failure;
+                    SetMessage(UiText.Key("Could not connect to {0}."), device.Name);
                     await CleanUpAsync().ConfigureAwait(false);
                     return false;
                 }
@@ -294,7 +300,7 @@ public sealed class PlaySession : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Starting play failed");
-            _message = "Starting failed: " + ex.Message;
+            SetMessage(UiText.Key("Starting failed: {0}"), ex.Message);
             await CleanUpAsync().ConfigureAwait(false);
             return false;
         }
@@ -303,8 +309,8 @@ public sealed class PlaySession : IAsyncDisposable
     /// <summary>
     /// Connects one device with the channel configuration derived from the creation's actions.
     /// </summary>
-    /// <returns>An error text, or null on success.</returns>
-    private async Task<string?> ConnectDeviceAsync(Device device, Creation creation, CancellationToken token)
+    /// <returns>True when the device is connected.</returns>
+    private async Task<bool> ConnectDeviceAsync(Device device, Creation creation, CancellationToken token)
     {
         var channels = creation.ControllerProfiles
             .SelectMany(p => p.ControllerEvents.SelectMany(e => e.ControllerActions))
@@ -320,19 +326,19 @@ public sealed class PlaySession : IAsyncDisposable
             .ToList();
 
         var result = await device.ConnectAsync(false, OnDeviceDisconnected, channels, true, false, token).ConfigureAwait(false);
-        return result == DeviceConnectionResult.Ok ? null : $"Could not connect to {device.Name}.";
+        return result == DeviceConnectionResult.Ok;
     }
 
     /// <summary>
     /// Stop sequence of a running session (called under the gate).
     /// </summary>
-    private async Task StopCoreAsync(string reason)
+    private async Task StopCoreAsync(string reason, object[] args)
     {
         _state = PlayState.Stopping;
         if (reason.Length > 0)
         {
-            _message = reason;
-            _logger.LogWarning("Play stopped: {Reason}", reason);
+            SetMessage(reason, args);
+            _logger.LogWarning("Play stopped: {Reason}", string.Format(System.Globalization.CultureInfo.InvariantCulture, reason, args));
         }
 
         await CleanUpAsync().ConfigureAwait(false);
@@ -470,18 +476,20 @@ public sealed class PlaySession : IAsyncDisposable
                 await Task.Delay(_options.WatchdogInterval, token).ConfigureAwait(false);
 
                 string? reason = null;
+                object[] args = [];
                 if (!_circuits.IsAlive(_owner))
                 {
-                    reason = "The browser went away; play stopped for safety.";
+                    reason = UiText.Key("The browser went away; play stopped for safety.");
                 }
                 else if (_lostDevice is { } lost)
                 {
-                    reason = $"{lost} disconnected; play stopped.";
+                    reason = UiText.Key("{0} disconnected; play stopped.");
+                    args = [lost];
                 }
 
                 if (reason is not null)
                 {
-                    await StopAsync(reason).ConfigureAwait(false);
+                    await StopAsync(reason, args).ConfigureAwait(false);
                     return;
                 }
             }
@@ -489,5 +497,14 @@ public sealed class PlaySession : IAsyncDisposable
         catch (OperationCanceledException)
         {
         }
+    }
+
+    /// <summary>
+    /// Stores the message together with its format arguments (the arguments first: readers check the message).
+    /// </summary>
+    private void SetMessage(string message, params object[] args)
+    {
+        MessageArgs = args;
+        _message = message;
     }
 }
