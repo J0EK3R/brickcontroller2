@@ -32,6 +32,7 @@ public sealed class WebAuth : IWebAccess
 
     private volatile State _state;
     private volatile bool _required;
+    private volatile bool _blockEmbedding;
     private readonly TimeProvider _time;
     private readonly Dictionary<string, Queue<DateTimeOffset>> _failures = [];
     private readonly object _lock = new();
@@ -42,8 +43,10 @@ public sealed class WebAuth : IWebAccess
     /// <param name="token">The access token (kept ready even while it is not required).</param>
     /// <param name="required">True when the login is required.</param>
     /// <param name="time">Clock, replaceable in tests.</param>
-    public WebAuth(string token, bool required, TimeProvider? time = null)
+    /// <param name="blockEmbedding">True when responses forbid embedding the UI in foreign frames.</param>
+    public WebAuth(string token, bool required, TimeProvider? time = null, bool blockEmbedding = false)
     {
+        _blockEmbedding = blockEmbedding;
         _time = time ?? TimeProvider.System;
         _state = Make(token);
         _required = required;
@@ -63,6 +66,16 @@ public sealed class WebAuth : IWebAccess
     /// True when the token comes from the BC2_TOKEN environment variable.
     /// </summary>
     public bool TokenFromEnvironment => TokenStore.IsFromEnvironment;
+
+    /// <summary>
+    /// True when responses carry the anti-embedding headers.
+    /// </summary>
+    public bool BlockEmbedding => _blockEmbedding;
+
+    /// <summary>
+    /// Switches the anti-embedding headers on or off; the next response follows.
+    /// </summary>
+    public void SetBlockEmbedding(bool block) => _blockEmbedding = block;
 
     /// <summary>
     /// Switches the login requirement on or off.
