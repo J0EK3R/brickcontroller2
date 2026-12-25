@@ -5,6 +5,7 @@ using Autofac;
 using BrickController2.Linux.Ext.Mcp;
 using BrickController2.Linux.Ext.Mqtt;
 using BrickController2.Linux.Ext.Secrets;
+using BrickController2.Linux.Ext.UsbStick;
 using BrickController2.Linux.Extensions;
 using BrickController2.McpServer.Control;
 using BrickController2.McpServer.DI;
@@ -88,6 +89,14 @@ public sealed class LinuxExtension : ILinuxHostExtension
             if (!string.Equals(Environment.GetEnvironmentVariable("BC2_MCP_REQUEST_LOG"), "on", StringComparison.OrdinalIgnoreCase))
             {
                 SwanConsoleFilter.Install();
+            }
+
+            // the MCP tools of the optional USB advertiser stick (usb_stick_*)
+            builder.RegisterType<UsbStickToolSet>().AsSelf().SingleInstance();
+            for (var index = 0; index < UsbStickToolSet.ToolCount; index++)
+            {
+                var position = index;
+                builder.Register(c => c.Resolve<UsbStickToolSet>().All[position]).As<BrickController2.McpServer.Protocol.IMcpTool>().SingleInstance();
             }
 
             // thread pool / timer measurements for the advertising_shaper tool; started as soon as the container is built
