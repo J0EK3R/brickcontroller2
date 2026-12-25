@@ -367,6 +367,18 @@ public sealed class OutputLeaseManager : IDisposable
     }
 
     /// <summary>
+    /// The devices that have at least one running lease, whatever the connection registry says. Used by the emergency stop
+    /// as a safety net, so a lease can never be dropped without a zero write to its device.
+    /// </summary>
+    public IReadOnlyList<Device> LeaseDevices()
+    {
+        lock (_table)
+        {
+            return _leases.Values.Select(l => l.Device).DistinctBy(d => d.Id).ToList();
+        }
+    }
+
+    /// <summary>
     /// Number of running leases (all devices).
     /// </summary>
     public int LeaseCount
