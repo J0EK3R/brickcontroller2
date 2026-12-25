@@ -3,7 +3,9 @@
   <!-- The executable: Kestrel + Blazor Server + Autofac, command line verbs, auth. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <Version>0.1.0</Version>
+    <!-- File/assembly version "2026.3.51"; the informational version shows "2026.3 (51)" (+ git sha added by the SDK). -->
+    <Version>$(Bc2DisplayVersion).$(Bc2VersionCode)</Version>
+    <InformationalVersion>$(Bc2DisplayVersion) ($(Bc2VersionCode))</InformationalVersion>
     <RootNamespace>BrickController2.Host</RootNamespace>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
@@ -19,6 +21,20 @@
   <ItemGroup Condition="Exists('..\BrickController2.Linux.Ext\BrickController2.Linux.Ext.csproj')">
     <ProjectReference Include="..\BrickController2.Linux.Ext\BrickController2.Linux.Ext.csproj" />
   </ItemGroup>
+
+  <!--
+    Stamps the short git commit into the informational version ("2026.3 (51)+abcd1234"). Without git (tarball build,
+    git missing, not a checkout) the Exec fails silently and the version simply has no revision.
+  -->
+  <Target Name="StampGitRevision" BeforeTargets="InitializeSourceControlInformation" Condition="'$(SourceRevisionId)' == ''">
+    <Exec Command="git rev-parse --short=8 HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" ContinueOnError="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitShortSha" />
+      <Output TaskParameter="ExitCode" PropertyName="GitExitCode" />
+    </Exec>
+    <PropertyGroup Condition="'$(GitExitCode)' == '0' And '$(GitShortSha)' != ''">
+      <SourceRevisionId>$(GitShortSha)</SourceRevisionId>
+    </PropertyGroup>
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="BrickController2.Linux.Tests" />
