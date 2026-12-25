@@ -27,9 +27,10 @@ public sealed class ExtensionHost : IDisposable
         Environment.SetEnvironmentVariable("XDG_DATA_HOME", _dir);
         Extension = new LinuxExtension();
         Clipboard = new ClipboardRelay();
-        var context = new LinuxExtensionContext(_dir, true, Clipboard);
+        Qr = new QrRelay();
+        var context = new LinuxExtensionContext(_dir, true, Clipboard, Qr);
         var options = new LinuxHostOptions { DataDirectory = _dir, Simulate = true };
-        Container = HostComposition.Build(options, null, [new TestWebSeams(), new ExtensionsModule([Extension], context, Clipboard)]);
+        Container = HostComposition.Build(options, null, [new TestWebSeams(), new ExtensionsModule([Extension], context, Clipboard, Qr)]);
     }
 
     /// <summary>
@@ -41,6 +42,11 @@ public sealed class ExtensionHost : IDisposable
     /// The clipboard relay of the host.
     /// </summary>
     public ClipboardRelay Clipboard { get; }
+
+    /// <summary>
+    /// The QR code relay of the host.
+    /// </summary>
+    public QrRelay Qr { get; }
 
     /// <summary>
     /// The composed container.
