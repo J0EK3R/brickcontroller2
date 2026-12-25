@@ -77,14 +77,36 @@ public static class SettingsTopics
     /// </summary>
     public const string WebAccessId = "web-access";
 
+    // English source texts of the fixed topics: title and search words. They are also the keys of Strings.resx.
+    private static readonly (string Id, string Title, SettingsTopicKind Kind, string[] Keywords)[] Fixed =
+    [
+        ("appearance", "Appearance", SettingsTopicKind.Appearance, ["theme", "dark", "light", "system", "colour", "language", "deutsch", "english", "german"]),
+        (WebAccessId, "Web access", SettingsTopicKind.WebAccess, ["access token", "login", "password", "regenerate", "security"]),
+        ("host", "Host", SettingsTopicKind.Host, ["data folder", "listen url", "bluetooth adapter", "advertising", "simulation", "settings.json"]),
+    ];
+
+    /// <summary>
+    /// Titles of the parent topics (English source texts).
+    /// </summary>
+    private static readonly string[] ParentTitles = ["General", "Integrations"];
+
+    /// <summary>
+    /// Every English source text of the fixed topics (titles and search words) that the UI looks up in its resources.
+    /// </summary>
+    public static IEnumerable<string> SourceTexts => Fixed.Select(f => f.Title).Concat(Fixed.SelectMany(f => f.Keywords)).Concat(ParentTitles);
+
     /// <summary>
     /// Builds the tree: "General" (appearance, the rows of the General and Input groups), "Web access", "Integrations" (every
     /// other row group, for example MCP and MQTT of the extension) and "Host". Empty parents are left out.
     /// </summary>
     /// <param name="items">All generic settings rows (core, platform and block rows).</param>
     /// <param name="translation">Translates the group ids and row titles.</param>
-    public static IReadOnlyList<SettingsTopic> Build(IEnumerable<ISettingsItem> items, ITranslationService translation)
+    /// <param name="text">Translates the English source texts of the fixed topics (titles and search words) into the UI language;
+    /// null keeps English. The search words of a topic are the English and the translated ones, so both languages find it.</param>
+    public static IReadOnlyList<SettingsTopic> Build(IEnumerable<ISettingsItem> items, ITranslationService translation, Func<string, string>? text = null)
     {
+        text ??= source => source;
+
         // rows are sorted by Order first, then grouped; a group keeps the position of its first row (see ISettingsItem.Order)
         var groups = items.OrderBy(i => i.Order).GroupBy(i => i.GroupId).ToList();
 
@@ -96,19 +118,22 @@ public static class SettingsTopics
             [],
             group.ToList());
 
-        var general = new List<SettingsTopic> { Leaf("appearance", "Appearance", SettingsTopicKind.Appearance, "theme", "dark", "light", "system", "colour", "language", "sprache", "deutsch", "english", "german") };
+        SettingsTopic FixedTopic(string id) => Fixed.Where(f => f.Id == id).Select(f => Leaf(id, text(f.Title), f.Kind,
+            f.Keywords.Concat(f.Keywords.Select(text)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())).Single();
+
+        var general = new List<SettingsTopic> { FixedTopic("appearance") };
         general.AddRange(groups.Where(g => g.Key is SettingsGroupIds.General or SettingsGroupIds.Input).Select(RowsTopic));
 
         var integrations = groups.Where(g => g.Key is not (SettingsGroupIds.General or SettingsGroupIds.Input)).Select(RowsTopic).ToList();
 
-        var roots = new List<SettingsTopic> { Parent("general", "General", general) };
-        roots.Add(Leaf(WebAccessId, "Web access", SettingsTopicKind.WebAccess, "access token", "login", "password", "regenerate", "security"));
+        var roots = new List<SettingsTopic> { Parent("general", text("General"), general) };
+        roots.Add(FixedTopic(WebAccessId));
         if (integrations.Count > 0)
         {
-            roots.Add(Parent("integrations", "Integrations", integrations));
+            roots.Add(Parent("integrations", text("Integrations"), integrations));
         }
 
-        roots.Add(Leaf("host", "Host", SettingsTopicKind.Host, "data folder", "listen url", "bluetooth adapter", "advertising", "simulation", "settings.json"));
+        roots.Add(FixedTopic("host"));
         return roots;
     }
 

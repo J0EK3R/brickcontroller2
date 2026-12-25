@@ -4,21 +4,21 @@
 @inject NavigationManager Nav
 
 <div class="st-pane">
-    <input class="search" type="search" id="settings-search" placeholder="Search settings" aria-label="Search settings"
+    <input class="search" type="search" id="settings-search" placeholder="@L["Search settings"]" aria-label="@L["Search settings"]"
            value="@Search" @oninput="e => SearchChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)" />
 
     @* phones: a drop-down above the content replaces the tree *@
-    <select class="st-select" id="settings-topic-select" aria-label="Settings topic" @onchange="OnTopicSelected">
+    <select class="st-select" id="settings-topic-select" aria-label="@L["Settings topic"]" @onchange="OnTopicSelected">
         @foreach (var (topic, depth) in Leaves(Visible))
         {
             <option value="@topic.Id" selected="@(topic.Id == Selected.Id)">@(depth > 0 ? "\u2003" : "")@topic.Title</option>
         }
     </select>
 
-    <nav class="card st-tree" role="tree" aria-label="Settings topics" id="settings-tree">
+    <nav class="card st-tree" role="tree" aria-label="@L["Settings topics"]" id="settings-tree">
         @if (Visible.Count == 0)
         {
-            <div class="muted st-none">No topic matches.</div>
+            <div class="muted st-none">@L["No topic matches."]</div>
         }
         @foreach (var root in Visible)
         {

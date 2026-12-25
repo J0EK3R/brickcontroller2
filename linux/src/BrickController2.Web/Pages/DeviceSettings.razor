@@ -7,20 +7,20 @@
 
 @if (_device is null)
 {
-    <PageHeader Title="Device not found" BackHref="devices" />
+    <PageHeader Title="@L["Device not found"]" BackHref="devices" />
     return;
 }
 
 <PageHeader Title="@T.Translate("DeviceSettings")" Subtitle="@_device.Name" BackHref="@($"devices/{Uri.EscapeDataString(_device.Id)}")">
     <Actions>
         <button id="settings-reset" disabled="@(!_form!.HasNonDefaultValue)" @onclick="() => _form.ResetToDefaults()"><Icon Name="refresh" />@T.Translate("ResetToDefaults")</button>
-        <button id="settings-save" class="primary" disabled="@(!_form.HasChanges)" @onclick="SaveAsync"><Icon Name="check" />Save</button>
+        <button id="settings-save" class="primary" disabled="@(!_form.HasChanges)" @onclick="SaveAsync"><Icon Name="check" />@L["Save"]</button>
     </Actions>
 </PageHeader>
 
 @if (!_form.Fields.Any())
 {
-    <EmptyState Icon="sliders" Title="No settings" Text="This device type has no settings." />
+    <EmptyState Icon="sliders" Title="@L["No settings"]" Text="@L["This device type has no settings."]" />
 }
 
 <div class="stack">
@@ -34,7 +34,7 @@
             <div class="form-grid">
                 @foreach (var field in group.Fields)
                 {
-                    <label>@field.Label @if (field.HasChanged) {<span class="badge info">changed</span>}</label>
+                    <label>@field.Label @if (field.HasChanged) {<span class="badge info">@L["changed"]</span>}</label>
                     <SettingEditor Field="field" OnChanged="StateHasChanged" />
                 }
             </div>
@@ -62,7 +62,7 @@
     {
         var changed = _form!.ChangedSettings();
         await Dialogs.ShowProgressDialogAsync(false, (_, _) => _device!.UpdateDeviceSettingsAsync(changed), T.Translate("Saving"));
-        Toasts.Show("Settings saved");
+        Toasts.Show(L["Settings saved"]);
         Nav.NavigateTo($"devices/{Uri.EscapeDataString(_device!.Id)}");
     }
 }

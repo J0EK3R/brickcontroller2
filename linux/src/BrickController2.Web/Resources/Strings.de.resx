@@ -25,19 +25,385 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+      <data name="({0} add, {1} remove)" xml:space="preserve">
+    <value>({0} hinzufügen, {1} entfernen)</value>
+  </data>
+  <data name="A manual connection closes after 60 s without interaction or when this page is closed." xml:space="preserve">
+    <value>Eine manuelle Verbindung wird nach 60 s ohne Bedienung oder beim Schließen dieser Seite getrennt.</value>
+  </data>
+  <data name="A play session is running; stop it before connecting manually." xml:space="preserve">
+    <value>Es läuft eine Spielsitzung; beende sie, bevor du manuell verbindest.</value>
+  </data>
+  <data name="A play session is running; stop it before testing a channel." xml:space="preserve">
+    <value>Es läuft eine Spielsitzung; beende sie, bevor du einen Kanal testest.</value>
+  </data>
+  <data name="Actions" xml:space="preserve">
+    <value>Aktionen</value>
+  </data>
+  <data name="Add manually" xml:space="preserve">
+    <value>Manuell hinzufügen</value>
+  </data>
+  <data name="Added {0}, removed {1} device(s)" xml:space="preserve">
+    <value>{0} Gerät(e) hinzugefügt, {1} entfernt</value>
+  </data>
+  <data name="Address" xml:space="preserve">
+    <value>Adresse</value>
+  </data>
+  <data name="All" xml:space="preserve">
+    <value>Alle</value>
+  </data>
+  <data name="Appearance" xml:space="preserve">
+    <value>Darstellung</value>
+  </data>
   <data name="Apply" xml:space="preserve">
     <value>Übernehmen</value>
+  </data>
+  <data name="Back" xml:space="preserve">
+    <value>Zurück</value>
+  </data>
+  <data name="Back to devices" xml:space="preserve">
+    <value>Zurück zu den Geräten</value>
+  </data>
+  <data name="Battery" xml:space="preserve">
+    <value>Batterie</value>
+  </data>
+  <data name="Bluetooth is off or no adapter was found." xml:space="preserve">
+    <value>Bluetooth ist aus oder es wurde kein Adapter gefunden.</value>
+  </data>
+  <data name="Change the search text or the filter." xml:space="preserve">
+    <value>Ändere den Suchtext oder den Filter.</value>
+  </data>
+  <data name="Channel not available" xml:space="preserve">
+    <value>Kanal nicht verfügbar</value>
+  </data>
+  <data name="Collapse all" xml:space="preserve">
+    <value>Alle einklappen</value>
+  </data>
+  <data name="Connect" xml:space="preserve">
+    <value>Verbinden</value>
+  </data>
+  <data name="Connect the device to test its outputs." xml:space="preserve">
+    <value>Verbinde das Gerät, um seine Ausgänge zu testen.</value>
+  </data>
+  <data name="Connected" xml:space="preserve">
+    <value>Verbunden</value>
+  </data>
+  <data name="Content" xml:space="preserve">
+    <value>Inhalt</value>
+  </data>
+  <data name="Could not connect ({0})." xml:space="preserve">
+    <value>Verbindung nicht möglich ({0}).</value>
+  </data>
+  <data name="Could not connect ({0}). Is the device switched on and in range?" xml:space="preserve">
+    <value>Verbindung nicht möglich ({0}). Ist das Gerät eingeschaltet und in Reichweite?</value>
+  </data>
+  <data name="Creations that use them: {0}" xml:space="preserve">
+    <value>Kreationen, die sie verwenden: {0}</value>
+  </data>
+  <data name="Delete" xml:space="preserve">
+    <value>Löschen</value>
+  </data>
+  <data name="Deleted {0}" xml:space="preserve">
+    <value>{0} gelöscht</value>
+  </data>
+  <data name="Details" xml:space="preserve">
+    <value>Details</value>
+  </data>
+  <data name="Device not found" xml:space="preserve">
+    <value>Gerät nicht gefunden</value>
+  </data>
+  <data name="Disconnect" xml:space="preserve">
+    <value>Trennen</value>
+  </data>
+  <data name="Disconnected" xml:space="preserve">
+    <value>Getrennt</value>
+  </data>
+  <data name="Discovering" xml:space="preserve">
+    <value>Erkunde</value>
+  </data>
+  <data name="Expand all" xml:space="preserve">
+    <value>Alle ausklappen</value>
+  </data>
+  <data name="Extra large icons" xml:space="preserve">
+    <value>Extra große Symbole</value>
+  </data>
+  <data name="Filter" xml:space="preserve">
+    <value>Filter</value>
+  </data>
+  <data name="Firmware" xml:space="preserve">
+    <value>Firmware</value>
+  </data>
+  <data name="Help for {0}" xml:space="preserve">
+    <value>Hilfe für {0}</value>
+  </data>
+  <data name="Host" xml:space="preserve">
+    <value>Host</value>
+  </data>
+  <data name="Integrations" xml:space="preserve">
+    <value>Integrationen</value>
   </data>
   <data name="Language" xml:space="preserve">
     <value>Sprache</value>
   </data>
+  <data name="Large icons" xml:space="preserve">
+    <value>Große Symbole</value>
+  </data>
+  <data name="List" xml:space="preserve">
+    <value>Liste</value>
+  </data>
+  <data name="Log out" xml:space="preserve">
+    <value>Abmelden</value>
+  </data>
+  <data name="Main navigation" xml:space="preserve">
+    <value>Hauptnavigation</value>
+  </data>
+  <data name="Medium icons" xml:space="preserve">
+    <value>Mittelgroße Symbole</value>
+  </data>
+  <data name="More" xml:space="preserve">
+    <value>Mehr</value>
+  </data>
+  <data name="Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="No device matches" xml:space="preserve">
+    <value>Kein Gerät passt</value>
+  </data>
+  <data name="No devices yet" xml:space="preserve">
+    <value>Noch keine Geräte</value>
+  </data>
+  <data name="No manual devices available" xml:space="preserve">
+    <value>Keine manuellen Geräte verfügbar</value>
+  </data>
+  <data name="No real Bluetooth is used" xml:space="preserve">
+    <value>Es wird kein echtes Bluetooth verwendet</value>
+  </data>
+  <data name="No settings" xml:space="preserve">
+    <value>Keine Einstellungen</value>
+  </data>
+  <data name="No topic matches." xml:space="preserve">
+    <value>Kein Thema passt.</value>
+  </data>
+  <data name="Not connected" xml:space="preserve">
+    <value>Nicht verbunden</value>
+  </data>
+  <data name="Not found" xml:space="preserve">
+    <value>Nicht gefunden</value>
+  </data>
+  <data name="Open" xml:space="preserve">
+    <value>Öffnen</value>
+  </data>
+  <data name="Output {0} sent to channel {1}" xml:space="preserve">
+    <value>Ausgabe {0} an Kanal {1} gesendet</value>
+  </data>
+  <data name="Outputs" xml:space="preserve">
+    <value>Ausgänge</value>
+  </data>
+  <data name="Response curve" xml:space="preserve">
+    <value>Kennlinie</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Speichern</value>
+  </data>
+  <data name="Scan for devices" xml:space="preserve">
+    <value>Nach Geräten suchen</value>
+  </data>
+  <data name="Scanning for devices ..." xml:space="preserve">
+    <value>Suche nach Geräten ...</value>
+  </data>
+  <data name="Search by name, type or address" xml:space="preserve">
+    <value>Nach Name, Typ oder Adresse suchen</value>
+  </data>
+  <data name="Search settings" xml:space="preserve">
+    <value>Einstellungen durchsuchen</value>
+  </data>
+  <data name="Search vendor, type or name" xml:space="preserve">
+    <value>Nach Hersteller, Typ oder Name suchen</value>
+  </data>
+  <data name="Servo" xml:space="preserve">
+    <value>Servo</value>
+  </data>
+  <data name="Settings saved" xml:space="preserve">
+    <value>Einstellungen gespeichert</value>
+  </data>
+  <data name="Settings topic" xml:space="preserve">
+    <value>Einstellungsthema</value>
+  </data>
+  <data name="Settings topics" xml:space="preserve">
+    <value>Einstellungsthemen</value>
+  </data>
+  <data name="Small icons" xml:space="preserve">
+    <value>Kleine Symbole</value>
+  </data>
+  <data name="State" xml:space="preserve">
+    <value>Zustand</value>
+  </data>
+  <data name="Status" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="Stepper" xml:space="preserve">
+    <value>Schrittmotor</value>
+  </data>
+  <data name="Stop all outputs" xml:space="preserve">
+    <value>Alle Ausgänge stoppen</value>
+  </data>
+  <data name="Stop scan" xml:space="preserve">
+    <value>Suche beenden</value>
+  </data>
+  <data name="Switch the device on (pairing / advertising mode) and scan, or add devices that cannot be scanned manually." xml:space="preserve">
+    <value>Schalte das Gerät ein (Kopplungs- bzw. Advertising-Modus) und suche, oder füge Geräte, die sich nicht finden lassen, manuell hinzu.</value>
+  </data>
+  <data name="Switch the device on (pairing / advertising mode). New devices are added to the list below as soon as they are found." xml:space="preserve">
+    <value>Schalte das Gerät ein (Kopplungs- bzw. Advertising-Modus). Neue Geräte erscheinen in der Liste darunter, sobald sie gefunden werden.</value>
+  </data>
   <data name="System (browser language)" xml:space="preserve">
     <value>System (Browsersprache)</value>
+  </data>
+  <data name="The device is connecting automatically when you test." xml:space="preserve">
+    <value>Das Gerät verbindet sich automatisch, sobald du testest.</value>
+  </data>
+  <data name="The language was changed." xml:space="preserve">
+    <value>Die Sprache wurde geändert.</value>
+  </data>
+  <data name="The last scan added {0} device(s)." xml:space="preserve">
+    <value>Die letzte Suche hat {0} Gerät(e) hinzugefügt.</value>
+  </data>
+  <data name="The scan failed (see the status page log)." xml:space="preserve">
+    <value>Die Suche ist fehlgeschlagen (siehe Protokoll auf der Statusseite).</value>
+  </data>
+  <data name="The scan failed: {0}" xml:space="preserve">
+    <value>Die Suche ist fehlgeschlagen: {0}</value>
   </data>
   <data name="The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded." xml:space="preserve">
     <value>Die Auswahl „System (Browsersprache)“ verwendet die Sprache deines Browsers (Englisch, wenn das nicht Deutsch ist). Eine feste Auswahl gilt für die gesamte Weboberfläche und alle Browser und wirkt beim nächsten Laden einer Seite.</value>
   </data>
-  <data name="The language was changed." xml:space="preserve">
-    <value>Die Sprache wurde geändert.</value>
+  <data name="There is nothing at this address." xml:space="preserve">
+    <value>Unter dieser Adresse gibt es nichts.</value>
+  </data>
+  <data name="These devices will be deleted:" xml:space="preserve">
+    <value>Diese Geräte werden gelöscht:</value>
+  </data>
+  <data name="These values are only used for the test here. Set them in the controller action of a creation to keep them." xml:space="preserve">
+    <value>Diese Werte gelten nur für den Test hier. Stelle sie in der Controller-Aktion einer Kreation ein, um sie zu behalten.</value>
+  </data>
+  <data name="This channel has no servo or stepper setup" xml:space="preserve">
+    <value>Dieser Kanal hat keine Servo- oder Schrittmotor-Einrichtung</value>
+  </data>
+  <data name="This device does not exist (any more)" xml:space="preserve">
+    <value>Dieses Gerät gibt es nicht (mehr)</value>
+  </data>
+  <data name="This device type has no settings." xml:space="preserve">
+    <value>Dieser Gerätetyp hat keine Einstellungen.</value>
+  </data>
+  <data name="This host has no devices that can be added by hand." xml:space="preserve">
+    <value>Dieser Host hat keine Geräte, die sich von Hand hinzufügen lassen.</value>
+  </data>
+  <data name="Tick the devices you want to have, untick the ones you want to remove." xml:space="preserve">
+    <value>Hake die Geräte an, die du haben möchtest, und entferne den Haken bei denen, die weg sollen.</value>
+  </data>
+  <data name="Tiles" xml:space="preserve">
+    <value>Kacheln</value>
+  </data>
+  <data name="Type" xml:space="preserve">
+    <value>Typ</value>
+  </data>
+  <data name="Used by: {0}" xml:space="preserve">
+    <value>Verwendet von: {0}</value>
+  </data>
+  <data name="View" xml:space="preserve">
+    <value>Ansicht</value>
+  </data>
+  <data name="Web access" xml:space="preserve">
+    <value>Webzugriff</value>
+  </data>
+  <data name="access token" xml:space="preserve">
+    <value>Zugriffstoken</value>
+  </data>
+  <data name="added" xml:space="preserve">
+    <value>hinzugefügt</value>
+  </data>
+  <data name="advertising" xml:space="preserve">
+    <value>Advertising</value>
+  </data>
+  <data name="available" xml:space="preserve">
+    <value>verfügbar</value>
+  </data>
+  <data name="bluetooth adapter" xml:space="preserve">
+    <value>Bluetooth-Adapter</value>
+  </data>
+  <data name="changed" xml:space="preserve">
+    <value>geändert</value>
+  </data>
+  <data name="colour" xml:space="preserve">
+    <value>Farbe</value>
+  </data>
+  <data name="dark" xml:space="preserve">
+    <value>dunkel</value>
+  </data>
+  <data name="data folder" xml:space="preserve">
+    <value>Datenordner</value>
+  </data>
+  <data name="deutsch" xml:space="preserve">
+    <value>deutsch</value>
+  </data>
+  <data name="english" xml:space="preserve">
+    <value>englisch</value>
+  </data>
+  <data name="firmware {0}" xml:space="preserve">
+    <value>Firmware {0}</value>
+  </data>
+  <data name="fw {0}" xml:space="preserve">
+    <value>FW {0}</value>
+  </data>
+  <data name="german" xml:space="preserve">
+    <value>deutsch</value>
+  </data>
+  <data name="hardware {0}" xml:space="preserve">
+    <value>Hardware {0}</value>
+  </data>
+  <data name="language" xml:space="preserve">
+    <value>Sprache</value>
+  </data>
+  <data name="light" xml:space="preserve">
+    <value>hell</value>
+  </data>
+  <data name="listen url" xml:space="preserve">
+    <value>Listen-URL</value>
+  </data>
+  <data name="login" xml:space="preserve">
+    <value>Anmeldung</value>
+  </data>
+  <data name="password" xml:space="preserve">
+    <value>Passwort</value>
+  </data>
+  <data name="regenerate" xml:space="preserve">
+    <value>neu erzeugen</value>
+  </data>
+  <data name="release = 0" xml:space="preserve">
+    <value>Loslassen = 0</value>
+  </data>
+  <data name="security" xml:space="preserve">
+    <value>Sicherheit</value>
+  </data>
+  <data name="settings.json" xml:space="preserve">
+    <value>settings.json</value>
+  </data>
+  <data name="simulation" xml:space="preserve">
+    <value>Simulation</value>
+  </data>
+  <data name="stops by itself after {0} s" xml:space="preserve">
+    <value>endet von selbst nach {0} s</value>
+  </data>
+  <data name="system" xml:space="preserve">
+    <value>System</value>
+  </data>
+  <data name="theme" xml:space="preserve">
+    <value>Design</value>
+  </data>
+  <data name="{0} device(s), {1} connected" xml:space="preserve">
+    <value>{0} Gerät(e), {1} verbunden</value>
+  </data>
+  <data name="{0} output(s)" xml:space="preserve">
+    <value>{0} Ausgang/Ausgänge</value>
   </data>
 </root>
