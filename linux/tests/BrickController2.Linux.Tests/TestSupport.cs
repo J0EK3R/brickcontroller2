@@ -99,6 +99,7 @@ public sealed class Harness : IDisposable
             web.AddSingleton<NavigationManager, TestNavigationManager>();
             web.AddSingleton<Microsoft.JSInterop.IJSRuntime, NullJSRuntime>();
             web.AddScoped<ToastService>();
+            web.AddSingleton<BrickController2.Linux.Extensions.ClipboardRelay>();
             b.Populate(web);
         });
     }
@@ -164,7 +165,8 @@ public sealed class Harness : IDisposable
     public async Task<string> RenderAsync<T>(string language, IDictionary<string, object?>? parameters = null) where T : IComponent
     {
         var previous = (CultureInfo.CurrentCulture, CultureInfo.CurrentUICulture);
-        await using var provider = new AutofacServiceProvider(Container);
+        // the provider wraps the container of the harness: it must not be disposed with the renderer
+        var provider = new AutofacServiceProvider(Container);
         await using var renderer = new HtmlRenderer(provider, NullLoggerFactory.Instance);
         try
         {
