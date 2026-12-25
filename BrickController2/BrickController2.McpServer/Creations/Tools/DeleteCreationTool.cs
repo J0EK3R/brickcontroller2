@@ -58,7 +58,7 @@ public sealed class DeleteCreationTool : CreationToolBase
             }
             catch (System.Exception ex)
             {
-                throw ControlErrors.Make(ControlErrors.StoreFailed, $"The delete failed ({ex.Message}); check list_creations, the backup of the call is lost.");
+                throw ControlErrors.Make(ControlErrors.StoreFailed, $"The delete failed ({ex.Message}); check list_creations (the tree may be partly deleted). Backup taken before: {backup.ToJsonString()}");
             }
 
             return new JsonObject
