@@ -17,6 +17,20 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      USB advertiser stick: the platform neutral protocol and session code of the Windows block (featureblock/usb-stick) is compiled
+      into this assembly by link, not copied (the same way the Android advertising services above are reused). Nothing Windows
+      specific may be linked: the registry locator, the .NET SerialPort transport and the WinRT arrival watcher stay out, and so does
+      the settings row code that belongs to the Windows UI (this host has its own row, see UsbStickSettingsItem).
+      The linked files are internal-visible to this assembly, which is what the Linux serial transport and the MCP tools build on.
+    -->
+    <Compile Include="..\..\..\BrickController2\BrickController2.WinUI\PlatformServices\BluetoothLE\UsbStick\**\*.cs"
+             Exclude="..\..\..\BrickController2\BrickController2.WinUI\PlatformServices\BluetoothLE\UsbStick\RegistryStickLocator.cs;..\..\..\BrickController2\BrickController2.WinUI\PlatformServices\BluetoothLE\UsbStick\SerialStickTransport.cs;..\..\..\BrickController2\BrickController2.WinUI\PlatformServices\BluetoothLE\UsbStick\WinRtUsbArrivalWatcher.cs;..\..\..\BrickController2\BrickController2.WinUI\PlatformServices\BluetoothLE\UsbStick\Settings\**"
+             LinkBase="LinkedUsbStick" />
+    <Compile Include="..\..\..\BrickController2\BrickController2.WinUI\Diagnostics\UsbStickTrace.cs" LinkBase="LinkedUsbStick" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="BrickController2.Linux.Tests" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
