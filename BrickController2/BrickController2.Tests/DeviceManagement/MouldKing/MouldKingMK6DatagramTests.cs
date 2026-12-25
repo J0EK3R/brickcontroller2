@@ -1,6 +1,7 @@
 ﻿using BrickController2.DeviceManagement.MouldKing;
 using FluentAssertions;
 using System;
+using System.Reflection;
 using Xunit;
 
 namespace BrickController2.Tests.DeviceManagement.MouldKing;
@@ -187,4 +188,57 @@ public sealed class MouldKingMK6DatagramTests : MouldKingDatagramTestsBase
         payload2.Should().BeEquivalentTo(expectedPayload2);
         payload3.Should().BeEquivalentTo(expectedPayload3);
     }
+
+    /// <summary>
+    /// A fresh device sends the neutral value 0x80 on all channels (the group default of 0x00 must not leak).
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_FreshDevice_AllChannelsNeutral()
+    {
+        MK6 device = new MK6("MK6", MK6.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..9].Should().OnlyContain(b => b == 0x80);
+    }
+
+    /// <summary>
+    /// Repeated calls without a change keep returning true with the same payload.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_RepeatedCalls_SamePayload()
+    {
+        MK6 device = new MK6("MK6", MK6.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        device.SetOutput(5, 1.0f);
+
+        for (int i = 0; i < 10; i++)
+        {
+            device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+            payload[3..9].Should().Equal(0x80, 0x80, 0x80, 0x80, 0x80, 0xff);
+        }
+    }
+
+    /// <summary>
+    /// Disconnecting resets all channels to neutral.
+    /// </summary>
+    [Fact]
+    public void TryGetTelegram_AfterDisconnect_AllChannelsNeutral()
+    {
+        MK6 device = new MK6("MK6", MK6.Device1, _deviceRepository.Object, _bluetoothLEService.Object, _mkPlatformService, _manager.Object);
+        for (int i = 0; i < 6; i++)
+        {
+            device.SetOutput(i, -1.0f);
+        }
+
+        Disconnect(device);
+
+        device.TryGetTelegram(false, out byte[] payload).Should().BeTrue();
+        payload[3..9].Should().OnlyContain(b => b == 0x80);
+    }
+
+    /// <summary>
+    /// Calls the protected DisconnectDevice method, which resets all channels.
+    /// </summary>
+    private static void Disconnect(object device) =>
+        device.GetType().GetMethod("DisconnectDevice", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(device, null);
+
 }
