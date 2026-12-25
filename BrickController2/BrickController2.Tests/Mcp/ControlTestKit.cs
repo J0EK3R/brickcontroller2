@@ -609,8 +609,21 @@ public sealed class FakeProbe : IUiUsageProbe
 
     public bool IsAvailable => true;
 
+    /// <summary>
+    /// The creations and sequences the pages "have open" (default: none).
+    /// </summary>
+    public UiOpenItems Open { get; set; } = UiOpenItems.None;
+
+    /// <summary>
+    /// When true, reading the open items throws (a probe that cannot read the page stack).
+    /// </summary>
+    public bool OpenThrows { get; set; }
+
     public Task<IReadOnlySet<string>?> GetDeviceIdsInUseAsync(CancellationToken token)
         => Throws ? throw new InvalidOperationException("probe failed") : Task.FromResult<IReadOnlySet<string>?>(InUse);
+
+    public Task<UiOpenItems> GetOpenItemsAsync(CancellationToken token)
+        => OpenThrows ? throw new InvalidOperationException("probe failed") : Task.FromResult(Open);
 }
 
 /// <summary>

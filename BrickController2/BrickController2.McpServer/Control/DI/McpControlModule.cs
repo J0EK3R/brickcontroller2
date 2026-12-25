@@ -6,6 +6,8 @@ using BrickController2.McpServer.Control;
 using BrickController2.McpServer.Control.Ble;
 using BrickController2.McpServer.Control.Settings;
 using BrickController2.McpServer.Control.Tools;
+using BrickController2.McpServer.Creations;
+using BrickController2.McpServer.Creations.Tools;
 using BrickController2.McpServer.Protocol;
 using BrickController2.McpServer.Tools;
 using BrickController2.PlatformServices.BluetoothLE;
@@ -98,10 +100,29 @@ public sealed class McpControlModule : Module
         builder.RegisterType<ListManualDevicesTool>().As<IMcpTool>().SingleInstance();
         builder.RegisterType<AddManualDevicesTool>().As<IMcpTool>().SingleInstance();
 
+        RegisterCreationTools(builder);
+
         builder.RegisterDecorator<ControlAppInfoToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(AppInfoTool));
         builder.RegisterDecorator<ControlStopAllToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(StopAllTool));
         builder.RegisterDecorator<ControlOutputsToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(GetOutputsTool));
         builder.RegisterDecorator<ControlGetDeviceToolDecorator, IMcpTool>(ctx => ctx.ImplementationType == typeof(GetDeviceTool));
+    }
+
+    /// <summary>
+    /// The tools that manage creations and sequences and the services behind them.
+    /// </summary>
+    private static void RegisterCreationTools(ContainerBuilder builder)
+    {
+        builder.RegisterType<CreationGateway>().AsSelf().SingleInstance();
+        builder.RegisterType<CreationValidator>().AsSelf().SingleInstance();
+        builder.RegisterType<ImportEngine>().AsSelf().SingleInstance();
+
+        builder.RegisterType<ListCreationsTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ExportCreationsTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ImportCreationsTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<RenameCreationTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<DeleteCreationTool>().As<IMcpTool>().SingleInstance();
+        builder.RegisterType<ValidateCreationTool>().As<IMcpTool>().SingleInstance();
     }
 
     /// <summary>
