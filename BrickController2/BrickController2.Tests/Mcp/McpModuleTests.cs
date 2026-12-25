@@ -113,9 +113,9 @@ public class McpModuleTests
     {
         using var container = BuildContainer(out _);
 
-        var source = ((McpServerHostService)container.Resolve<IMcpServerService>()).Addresses;
+        var source = ((McpServerHostService)container.Resolve<IMcpServerService>()).AddressScanner;
 
-        source.Method.Name.Should().Be(nameof(NetworkAddressProvider.GetCandidates));
+        source.Method.Name.Should().Be(nameof(NetworkAddressProvider.Scan));
     }
 
     [Fact]
