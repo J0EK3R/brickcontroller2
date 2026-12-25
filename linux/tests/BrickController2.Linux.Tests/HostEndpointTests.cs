@@ -127,6 +127,8 @@ public sealed class RunningHost : IAsyncDisposable
         await _run;
         Client.Dispose();
         Environment.SetEnvironmentVariable("XDG_DATA_HOME", _oldXdg);
+        // the host sets the process default UI culture (explicit language choice); do not leak it into other tests
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = null;
         _dir.Dispose();
     }
 }
