@@ -32,6 +32,35 @@ public class NetworkAddressPickTests
         NetworkAddressProvider.PickBest([new LanCandidate(address, NetworkInterfaceType.Ethernet, name, true)]).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("rmnet_data0")]
+    [InlineData("ccmni1")]
+    [InlineData("pdp_ip0")]
+    public void MobileDataInterfaces_AreDropped_EvenWithUnknownType(string name)
+    {
+        NetworkAddressProvider.PickBest([new LanCandidate("10.20.30.40", NetworkInterfaceType.Unknown, name, true)]).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(NetworkInterfaceType.Wwanpp)]
+    [InlineData(NetworkInterfaceType.Wwanpp2)]
+    public void CellularTypes_AreDropped(NetworkInterfaceType type)
+    {
+        NetworkAddressProvider.PickBest([new LanCandidate("10.20.30.40", type, "net0", true)]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void WifiWithoutGateway_BeatsAnUnknownTypeWithGateway()
+    {
+        var picked = NetworkAddressProvider.PickBest(
+        [
+            new LanCandidate("10.1.1.1", NetworkInterfaceType.Unknown, "net1", true),
+            Wifi("192.168.1.20", gateway: false),
+        ]);
+
+        picked.Select(c => c.Address).Should().Equal("192.168.1.20", "10.1.1.1"); // Android often reports no gateway for Wi-Fi
+    }
+
     [Fact]
     public void TunnelInterface_IsDropped()
     {
