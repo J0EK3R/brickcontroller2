@@ -339,7 +339,12 @@ public sealed class SequenceRunner : IDisposable
         return _leases.GetLeases(run.Device.Id).Any(l => l.Channel == run.Channel) ? "interrupted" : "stopped";
     }
 
-    private static float Signed(SequenceRun run, float value) => run.Invert ? -value : value;
+    // Stored values are not range checked by the app, so the value is clamped to -1..1 here (NaN counts as 0).
+    private static float Signed(SequenceRun run, float value)
+    {
+        var safe = float.IsNaN(value) ? 0F : Math.Clamp(value, -1F, 1F);
+        return run.Invert ? -safe : safe;
+    }
 
     // ---- timer ------------------------------------------------------------------------------------------------------------
 
