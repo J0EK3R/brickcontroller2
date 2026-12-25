@@ -23,14 +23,20 @@
 .cards.wide { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); }
 
+/* Content stacking: up to 899 px the main column (viewport - 208 px menu) is too narrow for two columns. */
 @media (max-width: 899px) {
-  .app { grid-template-columns: minmax(0, 1fr); }
-  .sidebar { display: none; }
-  .content { padding: 12px 12px calc(var(--tabbar-h) + 24px); }
-  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabbar-h); background: var(--panel); border-top: 1px solid var(--border); z-index: 20; padding-bottom: env(safe-area-inset-bottom); }
-  .tabbar a { flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; padding: 4px 2px; border-radius: 0; }
-  .tabbar a.active { color: var(--accent); font-weight: 600; }
+  .content { padding: 12px 12px 24px; }
   .split { grid-template-columns: minmax(0, 1fr); }
   .cards.wide { grid-template-columns: minmax(0, 1fr); }
   h1 { font-size: 21px; }
+}
+
+/* Shell switch: only below 600 px the menu gives way to the bottom tab bar (the UI is often embedded in a ~600-900 px frame). */
+@media (max-width: 599px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .content { padding-bottom: calc(var(--tabbar-h) + 24px); }
+  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabbar-h); background: var(--panel); border-top: 1px solid var(--border); z-index: 20; padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar a { flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; padding: 4px 2px; border-radius: 0; }
+  .tabbar a.active { color: var(--accent); font-weight: 600; }
 }
