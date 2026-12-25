@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement.Macros;
 using BrickController2.McpServer.Control;
+using BrickController2.McpServer.Control.Sequences;
 using BrickController2.McpServer.Creations;
 using BrickController2.McpServer.Creations.Tools;
 using BrickController2.McpServer.Protocol;
@@ -99,7 +100,8 @@ public sealed class CreationRig : IDisposable
         H = new ControlHarness(control);
         Repo = new FaultyRepository(new CreationRepository(Connect));
         Manager = new CreationManager(Repo);
-        Gateway = new CreationGateway(new Lazy<ICreationManager>(() => Manager), H.DeviceManager.Object, H.Session, H.Clock, H.Audit);
+        Runner = new SequenceRunner(H.Clock, H.Leases, H.Session, H.Audit);
+        Gateway = new CreationGateway(new Lazy<ICreationManager>(() => Manager), H.DeviceManager.Object, H.Session, Runner, H.Clock, H.Audit);
         Validator = new CreationValidator(H.DeviceManager.Object);
         Engine = new ImportEngine(Validator, H.Audit);
         List = new ListCreationsTool(H.Gate, Gateway);
@@ -116,6 +118,8 @@ public sealed class CreationRig : IDisposable
         UpdateSeq = new UpdateSequenceTool(H.Gate, Gateway);
         DuplicateSeq = new DuplicateSequenceTool(H.Gate, Gateway);
         DeleteSeq = new DeleteSequenceTool(H.Gate, Gateway);
+        StartSeq = new StartSequenceTool(H.Gate, H.DeviceManager.Object, H.Session, Gateway, H.Leases, H.Guard, H.Audit);
+        StopSeq = new StopSequenceTool(H.Gate, H.DeviceManager.Object, H.Session, Runner, H.Audit);
     }
 
     public ControlHarness H { get; }
@@ -138,6 +142,9 @@ public sealed class CreationRig : IDisposable
     public UpdateSequenceTool UpdateSeq { get; }
     public DuplicateSequenceTool DuplicateSeq { get; }
     public DeleteSequenceTool DeleteSeq { get; }
+    public StartSequenceTool StartSeq { get; }
+    public StopSequenceTool StopSeq { get; }
+    public SequenceRunner Runner { get; }
 
     private SQLiteAsyncConnection Connect(string name)
     {
@@ -205,6 +212,7 @@ public sealed class CreationRig : IDisposable
 
     public void Dispose()
     {
+        Runner.Dispose();
         H.Dispose();
         foreach (var connection in _connections)
         {
