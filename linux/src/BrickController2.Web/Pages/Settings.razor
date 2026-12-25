@@ -162,7 +162,7 @@
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        _roots = SettingsTopics.Build(Items, Translation);
+        _roots = SettingsTopics.Build(Items, Translation, source => C.Of(source));
         _visible = _roots;
         foreach (var item in Items)
         {

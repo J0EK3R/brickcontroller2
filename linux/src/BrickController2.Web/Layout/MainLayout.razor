@@ -7,9 +7,9 @@
 @inject NavigationManager Nav
 
 <div class="app">
-    <aside class="sidebar" aria-label="Main navigation">
+    <aside class="sidebar" aria-label="@L["Main navigation"]">
         <div class="brand"><Icon Name="plug" />BrickController2</div>
-        <div class="version">v@(Info.Version) @if (Info.Simulate) {<span class="badge sim" title="No real Bluetooth is used">simulation</span>}</div>
+        <div class="version">v@(Info.Version) @if (Info.Simulate) {<span class="badge sim" title="@L["No real Bluetooth is used"]">@L["simulation"]</span>}</div>
         @foreach (var item in Items)
         {
             <NavLink href="@item.Href" Match="@item.Match"><Icon Name="@item.Icon" />@item.Label</NavLink>
@@ -19,12 +19,12 @@
             <ThemeSwitch ShowLabels="false" />
             @if (Access.Required)
             {
-                <form method="post" action="/logout"><button type="submit" class="ghost"><Icon Name="logout" />Log out</button></form>
+                <form method="post" action="/logout"><button type="submit" class="ghost"><Icon Name="logout" />@L["Log out"]</button></form>
             }
         </div>
     </aside>
     <main class="content">@Body</main>
-    <nav class="tabbar" aria-label="Main navigation">
+    <nav class="tabbar" aria-label="@L["Main navigation"]">
         @foreach (var item in TabItems)
         {
             <NavLink href="@item.Href" Match="@item.Match"><Icon Name="@item.Icon" />@item.Label</NavLink>
@@ -37,21 +37,22 @@
 @code {
     private sealed record NavItem(string Href, string Label, string Icon, NavLinkMatch Match = NavLinkMatch.Prefix);
 
-    private static readonly NavItem[] Items =
+    // built per render: the labels follow the language of the circuit
+    private NavItem[] Items =>
     [
-        new("devices", "Devices", "device"),
-        new("creations", "Creations", "creation"),
-        new("play", "Play", "play"),
-        new("sequences", "Sequences", "sequence"),
-        new("input", "Input", "gamepad"),
-        new("help", "Help", "help"),
-        new("settings", "Settings", "gear"),
-        new("status", "Status", "status"),
-        new("more", "More", "more"),
+        new("devices", C["Devices"], "device"),
+        new("creations", C["Creations"], "creation"),
+        new("play", C["Play"], "play"),
+        new("sequences", C["Sequences"], "sequence"),
+        new("input", C["Input"], "gamepad"),
+        new("help", C["Help"], "help"),
+        new("settings", C["Settings"], "gear"),
+        new("status", L["Status"], "status"),
+        new("more", L["More"], "more"),
     ];
 
     // The phone tab bar has five slots: Status moves into "More".
-    private static readonly NavItem[] TabItems = Items.Where(i => i.Href is not ("status" or "sequences" or "help" or "input")).ToArray();
+    private NavItem[] TabItems => Items.Where(i => i.Href is not ("status" or "sequences" or "help" or "input")).ToArray();
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
