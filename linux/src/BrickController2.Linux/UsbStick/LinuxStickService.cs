@@ -1,0 +1,689 @@
+// LinuxStickService: owns the connection to the USB advertiser stick on the Linux host (mode, hot plug, tuning, statistics, status).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BrickController2.PlatformServices.BluetoothLE;
+using BrickController2.PlatformServices.BluetoothLE.UsbStick;
+using BrickController2.UI.Services.Preferences;
+using Microsoft.Extensions.Logging;
+
+namespace BrickController2.Linux.UsbStick;
+
+/// <summary>
+/// What the firmware of the stick reported about itself in its HELLO answer.
+/// </summary>
+/// <param name="MaxSets">Advertising sets that can run in parallel.</param>
+/// <param name="MinIntervalUnits">Smallest interval in 0.625 ms units.</param>
+/// <param name="MaxIntervalUnits">Largest interval in 0.625 ms units.</param>
+/// <param name="KeepAliveMs">Effective keep-alive timeout: the stick stops advertising when the host is silent for that long.</param>
+/// <param name="MaxDataWithFlags">Longest manufacturer data with the AD flags field.</param>
+/// <param name="MaxDataNoFlags">Longest manufacturer data without it.</param>
+public sealed record StickCapabilities(int MaxSets, int MinIntervalUnits, int MaxIntervalUnits, int KeepAliveMs, int MaxDataWithFlags, int MaxDataNoFlags);
+
+/// <summary>
+/// One consistent description of the stick for the web settings, the MCP tool and the status page.
+/// </summary>
+/// <param name="Mode">The setting.</param>
+/// <param name="State">not_found, connected, idle, lost or incompatible.</param>
+/// <param name="Port">Device node of the stick when known.</param>
+/// <param name="ById">Name of its link in /dev/serial/by-id when known.</param>
+/// <param name="Firmware">Firmware version.</param>
+/// <param name="Protocol">Protocol version as major.minor.</param>
+/// <param name="DeviceId">Bluetooth address of the stick.</param>
+/// <param name="Capabilities">Limits of the firmware, null while no stick answered.</param>
+/// <param name="Sets">Sets in use (devices and test sets).</param>
+/// <param name="Candidates">Serial devices with the USB identity of the stick that exist now.</param>
+public sealed record StickStatusSnapshot(
+    LinuxUsbAdvertiserMode Mode,
+    string State,
+    string? Port,
+    string? ById,
+    string? Firmware,
+    string? Protocol,
+    string? DeviceId,
+    StickCapabilities? Capabilities,
+    IReadOnlyList<StickSetInfo> Sets,
+    IReadOnlyList<StickCandidate> Candidates);
+
+/// <summary>
+/// What the stick answered to a status request (PONG).
+/// </summary>
+/// <param name="Advertising">True when at least one set runs.</param>
+/// <param name="ActiveMask">Bit n set = set n runs.</param>
+/// <param name="ParseErrors">Frames the stick could not parse since its session started.</param>
+/// <param name="UptimeMs">Milliseconds since the stick booted.</param>
+public sealed record StickSample(bool Advertising, int ActiveMask, int ParseErrors, long UptimeMs);
+
+/// <summary>
+/// The stick part of the Linux host. It
+/// <list type="bullet">
+/// <item>keeps the setting <c>UsbAdvertiser</c> (Off, Auto, Only; default Off),</item>
+/// <item>owns the shared <see cref="UsbStickConnection"/> (protocol, keep-alive, resume after unplugging), which is compiled in from the
+/// Windows block, and finds the stick again after it was plugged in (a poll of the sysfs listing once per second while the mode is not Off),</item>
+/// <item>keeps the port open while the mode is not Off, so that no port is opened and closed over and over (every open can raise DTR / RTS),</item>
+/// <item>hands out sets to the advertising devices and keeps the tuning, the statistics and the status.</item>
+/// </list>
+/// With the mode Off nothing is opened by this class on its own; only an explicit request (an MCP tool) connects, and the connection
+/// closes again after its idle time.
+/// </summary>
+public sealed class LinuxStickService : IDisposable
+{
+    // After this many polls without a change an unanswered candidate is probed again (the chip may still be booting).
+    private const int RetryTicks = 5;
+
+    // The longest a device creation waits for the probe of the stick (device creation is synchronous in BrickController2).
+    private static readonly TimeSpan CreateProbeTimeout = TimeSpan.FromSeconds(1);
+
+    private readonly IStickLocator _locator;
+    private readonly IPreferencesService _preferences;
+    private readonly StickTuningStore _tuningStore;
+    private readonly ILoggerFactory _loggers;
+    private readonly ILogger _logger;
+    private readonly TimeProvider _clock;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly TimeSpan _pollInterval;
+    private readonly object _lock = new();
+    private readonly List<LinuxStickAdvertiserDevice> _devices = new();
+    private UsbStickConnection _connection;
+    private StickTuning _tuning;
+    private CancellationTokenSource? _loop;
+    private string[] _lastProbed = [];
+    private int _ticksSinceProbe = RetryTicks;
+    private UsbStickState _lastState = UsbStickState.NotFound;
+    private int _exclusive;
+    private bool _disposed;
+
+    /// <summary>
+    /// Creates the service. Nothing is opened and no task is started.
+    /// </summary>
+    /// <param name="locator">Finds the serial devices of the stick (sysfs on a real host).</param>
+    /// <param name="preferences">Preferences of the host (setting and tuning).</param>
+    /// <param name="loggers">Logger factory.</param>
+    /// <param name="clock">Clock of the connection (tests pass a fake clock).</param>
+    /// <param name="delay">Waits between two polls (tests pass a fake that does not sleep).</param>
+    /// <param name="pollInterval">Time between two polls; default one second.</param>
+    public LinuxStickService(
+        IStickLocator locator,
+        IPreferencesService preferences,
+        ILoggerFactory loggers,
+        TimeProvider? clock = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null,
+        TimeSpan? pollInterval = null)
+    {
+        _locator = locator;
+        _preferences = preferences;
+        _tuningStore = new StickTuningStore(preferences);
+        _loggers = loggers;
+        _logger = loggers.CreateLogger<LinuxStickService>();
+        _clock = clock ?? TimeProvider.System;
+        _delay = delay ?? Task.Delay;
+        _pollInterval = pollInterval ?? TimeSpan.FromSeconds(1);
+        _tuning = _tuningStore.Load();
+        _connection = CreateConnection();
+        TestAdvertiser = new StickTestAdvertiser(this);
+    }
+
+    /// <summary>
+    /// Raised (on any thread) when the mode, the state of the stick, the sets or the tuning changed.
+    /// </summary>
+    public event EventHandler? Changed;
+
+    /// <summary>
+    /// Host side counters and latencies.
+    /// </summary>
+    public StickStatistics Statistics { get; } = new();
+
+    /// <summary>
+    /// Runs the test advertisements of the MCP tool (independent of the devices of the host).
+    /// </summary>
+    public StickTestAdvertiser TestAdvertiser { get; }
+
+    /// <summary>
+    /// The shared connection. A different object after <see cref="ReplaceConnectionAsync"/> (a flash), so do not keep it.
+    /// </summary>
+    internal UsbStickConnection Connection
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _connection;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The setting. A change is stored, starts or stops the hot plug poll and applies to devices created afterwards.
+    /// </summary>
+    public LinuxUsbAdvertiserMode Mode
+    {
+        get => ReadMode();
+        set
+        {
+            if (Mode == value)
+            {
+                return;
+            }
+
+            _preferences.Set(LinuxUsbAdvertiserModes.PreferenceKey, value);
+            _logger.LogInformation("USB advertiser mode set to {Mode}", value);
+            if (value == LinuxUsbAdvertiserMode.Off)
+            {
+                StopPolling();
+            }
+            else
+            {
+                StartPolling();
+            }
+
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>
+    /// The tuning overrides that apply to every set a device starts.
+    /// </summary>
+    public StickTuning Tuning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _tuning;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Number of sets held by the devices of the host (not by test advertisements).
+    /// </summary>
+    public int DeviceCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _devices.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True while a stick is connected (a session is open).
+    /// </summary>
+    public bool IsConnected => Connection.IsConnected;
+
+    /// <summary>
+    /// Starts the hot plug poll when the mode asks for the stick. Called once when the host starts.
+    /// </summary>
+    public void Start()
+    {
+        if (Mode != LinuxUsbAdvertiserMode.Off)
+        {
+            StartPolling();
+        }
+    }
+
+    /// <summary>
+    /// Takes the stick away from everybody else while it is flashed: the hot plug poll, the creation of devices and
+    /// <see cref="EnsureConnectedAsync"/> leave the port alone until the returned handle is disposed.
+    /// </summary>
+    internal IDisposable BeginExclusive()
+    {
+        Interlocked.Increment(ref _exclusive);
+        return new ExclusiveHandle(this);
+    }
+
+    /// <summary>
+    /// True while the stick is flashed.
+    /// </summary>
+    public bool IsExclusive => Volatile.Read(ref _exclusive) > 0;
+
+    /// <summary>
+    /// Stops the poll, stops the sets of the host on the stick and closes the connection. Called when the host ends.
+    /// </summary>
+    public async Task ShutdownAsync()
+    {
+        StopPolling();
+        await TestAdvertiser.StopAllAsync().ConfigureAwait(false);
+        await StopAllOnStickAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Makes sure a session is open and probes when none is (an explicit request: it also works with the mode Off).
+    /// </summary>
+    /// <param name="forceProbe">Ignore the memory of an earlier failed probe.</param>
+    /// <param name="cancellationToken">Cancels the probe.</param>
+    /// <returns>True when a session is open afterwards.</returns>
+    public async Task<bool> EnsureConnectedAsync(bool forceProbe, CancellationToken cancellationToken = default)
+    {
+        if (IsExclusive)
+        {
+            return false;
+        }
+
+        var connection = Connection;
+        if (connection.IsConnected)
+        {
+            return await connection.TryConnectAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        return connection.Status.State == UsbStickState.Lost
+            ? await connection.ProbeAfterArrivalAsync(cancellationToken).ConfigureAwait(false)
+            : await connection.TryConnectAsync(forceProbe, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reserves a set of the stick and wraps it into an advertiser device; null when no stick is connected (a short probe is
+    /// tried first) or all sets are in use. The caller decides what happens then (kernel advertiser or nothing).
+    /// </summary>
+    public IBluetoothLEAdvertiserDevice? TryCreateAdvertiserDevice()
+    {
+        var connection = Connection;
+        if (IsExclusive || (!connection.IsConnected && !ProbeBlocking(connection)))
+        {
+            return null;
+        }
+
+        var lease = connection.TryAcquireLease();
+        if (lease is null)
+        {
+            _logger.LogInformation("USB stick: no free set for another device");
+            return null;
+        }
+
+        var device = new LinuxStickAdvertiserDevice(lease, () => Tuning, Statistics, Release, _loggers.CreateLogger<LinuxStickAdvertiserDevice>());
+        lock (_lock)
+        {
+            _devices.Add(device);
+        }
+
+        _logger.LogInformation("Advertising through USB stick set {SetId}", lease.SetId);
+        RaiseChanged();
+        return device;
+    }
+
+    /// <summary>
+    /// Changes the tuning and stores it.
+    /// </summary>
+    /// <param name="tuning">The new overrides.</param>
+    /// <param name="persist">True to keep them over a restart.</param>
+    /// <returns>A message when the values are not valid (nothing was changed), otherwise null.</returns>
+    public string? SetTuning(StickTuning tuning, bool persist)
+    {
+        var problem = tuning.Validate(Connection.Info);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        lock (_lock)
+        {
+            _tuning = tuning;
+        }
+
+        if (persist)
+        {
+            _tuningStore.Save(tuning);
+        }
+
+        RaiseChanged();
+        return null;
+    }
+
+    /// <summary>
+    /// Stops and starts every running device set so that a new interval or TX power takes effect.
+    /// </summary>
+    /// <returns>Number of sets that were restarted.</returns>
+    public async Task<int> RestartDevicesAsync()
+    {
+        LinuxStickAdvertiserDevice[] devices;
+        lock (_lock)
+        {
+            devices = _devices.ToArray();
+        }
+
+        foreach (var device in devices)
+        {
+            await device.RestartAsync().ConfigureAwait(false);
+        }
+
+        RaiseChanged();
+        return devices.Length;
+    }
+
+    /// <summary>
+    /// Asks the stick for its status with a PING (the answer is the PONG): which sets run, parse errors, uptime.
+    /// </summary>
+    /// <returns>The answer, or null when no stick is connected or it did not answer.</returns>
+    public async Task<StickSample?> SampleAsync()
+    {
+        try
+        {
+            var frame = await Connection.RequestOnceAsync(StickProtocol.TypePing, [], TimeSpan.FromMilliseconds(500), CancellationToken.None).ConfigureAwait(false);
+            if (!StickResponseDecoder.TryDecodePong(frame, out var pong))
+            {
+                return null;
+            }
+
+            Statistics.RecordSample(pong.ParseErrors, pong.UptimeMs, pong.ActiveMask);
+            return new StickSample(pong.Advertising, pong.ActiveMask, pong.ParseErrors, pong.UptimeMs);
+        }
+        catch (StickException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Describes the stick.
+    /// </summary>
+    public StickStatusSnapshot GetStatus()
+    {
+        var connection = Connection;
+        var status = connection.Status;
+        var info = connection.Info;
+        var candidates = FindCandidates();
+        var port = status.State == UsbStickState.Connected ? status.PortName : null;
+        var byId = port is null ? null : candidates.FirstOrDefault(c => c.Port == port)?.ById;
+
+        List<StickSetInfo> sets;
+        lock (_lock)
+        {
+            sets = _devices.Select(d => d.Describe()).ToList();
+        }
+
+        sets.AddRange(TestAdvertiser.Describe());
+        return new StickStatusSnapshot(
+            Mode,
+            StateName(status.State),
+            port,
+            byId,
+            status.State == UsbStickState.Connected ? info?.FirmwareVersion : null,
+            status.State == UsbStickState.Connected && info is not null ? $"{info.ProtoMajor}.{info.ProtoMinor}" : null,
+            status.State == UsbStickState.Connected ? info?.DeviceId : null,
+            info is null || status.State != UsbStickState.Connected
+                ? null
+                : new StickCapabilities(info.MaxSets, info.MinInterval, info.MaxInterval, info.KeepAliveMs, info.MaxDataWithFlags, info.MaxDataNoFlags),
+            sets.OrderBy(s => s.SetId).ToList(),
+            candidates);
+    }
+
+    /// <summary>
+    /// Disposes the connection (every set stops, the port closes) and creates a fresh one. Used by the flasher so that nothing
+    /// holds the port while it is written. Fails when devices of the host hold sets: they would be left without a lease.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Devices of the host use the stick.</exception>
+    public async Task ReplaceConnectionAsync()
+    {
+        if (DeviceCount > 0)
+        {
+            throw new InvalidOperationException("Devices of the host advertise through the stick.");
+        }
+
+        await TestAdvertiser.StopAllAsync().ConfigureAwait(false);
+        UsbStickConnection old;
+        lock (_lock)
+        {
+            old = _connection;
+            _connection = CreateConnection();
+            _lastProbed = [];
+            _ticksSinceProbe = RetryTicks;
+        }
+
+        old.StatusChanged -= OnConnectionStatusChanged;
+        old.Dispose();
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// One step of the hot plug poll (the loop calls it once per interval; tests call it directly).
+    /// </summary>
+    internal async Task PollOnceAsync()
+    {
+        if (Mode == LinuxUsbAdvertiserMode.Off || IsExclusive)
+        {
+            return;
+        }
+
+        var connection = Connection;
+        var state = connection.Status.State;
+        if (state == UsbStickState.Connected)
+        {
+            // a call while connected restarts the idle timer of the connection: the port stays open
+            await connection.TryConnectAsync().ConfigureAwait(false);
+            return;
+        }
+
+        var ports = connection.ListCandidatePortNames().OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        if (ports.Length == 0)
+        {
+            _lastProbed = [];
+            return;
+        }
+
+        var changed = !ports.SequenceEqual(_lastProbed, StringComparer.Ordinal);
+        if (changed || state == UsbStickState.Idle || _ticksSinceProbe >= RetryTicks)
+        {
+            _lastProbed = ports;
+            _ticksSinceProbe = 0;
+            _logger.LogDebug("USB stick: candidate port(s) {Ports}, probing", string.Join(",", ports));
+            await connection.ProbeAfterArrivalAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            _ticksSinceProbe++;
+        }
+    }
+
+    /// <summary>
+    /// Stops the poll and releases the connection.
+    /// </summary>
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
+        StopPolling();
+        _connection.StatusChanged -= OnConnectionStatusChanged;
+        _connection.Dispose();
+    }
+
+    /// <summary>
+    /// Reads the stored mode; anything that is not one of the three names means Off.
+    /// </summary>
+    private LinuxUsbAdvertiserMode ReadMode()
+    {
+        try
+        {
+            return _preferences.Get(LinuxUsbAdvertiserModes.PreferenceKey, LinuxUsbAdvertiserMode.Off);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or InvalidCastException)
+        {
+            _logger.LogWarning("Invalid USB advertiser preference, using Off: {Message}", ex.Message);
+            return LinuxUsbAdvertiserMode.Off;
+        }
+    }
+
+    private UsbStickConnection CreateConnection()
+    {
+        var connection = new UsbStickConnection(_locator, _loggers.CreateLogger<UsbStickConnection>(), _clock);
+        connection.StatusChanged += OnConnectionStatusChanged;
+        return connection;
+    }
+
+    /// <summary>
+    /// Counts losses and returns, drops the test sets of a lost session and passes the change on.
+    /// </summary>
+    private void OnConnectionStatusChanged(object? sender, EventArgs e)
+    {
+        var state = ((UsbStickConnection)sender!).Status.State;
+        var previous = Interlocked.Exchange(ref _lastState, state);
+        if (previous != state)
+        {
+            if (state == UsbStickState.Lost)
+            {
+                Statistics.RecordLoss();
+            }
+            else if (state == UsbStickState.Connected && previous == UsbStickState.Lost)
+            {
+                Statistics.RecordReconnect();
+            }
+
+            if (state is UsbStickState.Lost or UsbStickState.NotFound or UsbStickState.Idle)
+            {
+                TestAdvertiser.Forget();
+            }
+        }
+
+        RaiseChanged();
+    }
+
+    private void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Lets the test advertiser report that its sets changed.
+    /// </summary>
+    internal void RaiseChangedFromTest() => RaiseChanged();
+
+    private void Release(LinuxStickAdvertiserDevice device)
+    {
+        lock (_lock)
+        {
+            _devices.Remove(device);
+        }
+
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Runs the probe from the synchronous device creation on the pool and waits at most one second for it.
+    /// </summary>
+    private bool ProbeBlocking(UsbStickConnection connection)
+    {
+        try
+        {
+            var probe = Task.Run(() => connection.TryConnectAsync());
+            return probe.Wait(CreateProbeTimeout) && probe.Result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("USB stick probe failed: {Message}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Best effort STOP_ALL (nothing must stay on air when the host ends); the stick stops by itself after its keep-alive anyway.
+    /// </summary>
+    private async Task StopAllOnStickAsync()
+    {
+        if (!Connection.IsConnected)
+        {
+            return;
+        }
+
+        try
+        {
+            await Connection.RequestAckAsync(StickProtocol.TypeStopAll, []).ConfigureAwait(false);
+        }
+        catch (StickException ex)
+        {
+            _logger.LogDebug("USB stick: STOP_ALL not confirmed: {Message}", ex.Message);
+        }
+    }
+
+    private IReadOnlyList<StickCandidate> FindCandidates()
+        => _locator is LinuxStickLocator locator
+            ? locator.FindCandidates()
+            : _locator.ListCandidatePortNames().Select(p => new StickCandidate(p, null, LinuxStickLocator.StickVid, LinuxStickLocator.StickPid, null)).ToList();
+
+    private void StartPolling()
+    {
+        lock (_lock)
+        {
+            if (_loop is not null || _disposed)
+            {
+                return;
+            }
+
+            _loop = new CancellationTokenSource();
+            var token = _loop.Token;
+            _ = Task.Run(() => PollLoopAsync(token));
+        }
+    }
+
+    private void StopPolling()
+    {
+        CancellationTokenSource? loop;
+        lock (_lock)
+        {
+            loop = _loop;
+            _loop = null;
+        }
+
+        loop?.Cancel();
+    }
+
+    private async Task PollLoopAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await PollOnceAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug("USB stick poll failed: {Message}", ex.Message);
+                }
+
+                await _delay(_pollInterval, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the mode went to Off or the host ends
+        }
+    }
+
+    /// <summary>
+    /// Handle of <see cref="BeginExclusive"/>.
+    /// </summary>
+    private sealed class ExclusiveHandle(LinuxStickService owner) : IDisposable
+    {
+        private LinuxStickService? _owner = owner;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _owner, null) is { } service)
+            {
+                Interlocked.Decrement(ref service._exclusive);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The state as the lower case name the status output uses.
+    /// </summary>
+    internal static string StateName(UsbStickState state) => state switch
+    {
+        UsbStickState.NotFound => "not_found",
+        UsbStickState.Connected => "connected",
+        UsbStickState.Idle => "idle",
+        UsbStickState.Lost => "lost",
+        UsbStickState.Incompatible => "incompatible",
+        _ => state.ToString().ToLowerInvariant(),
+    };
+}

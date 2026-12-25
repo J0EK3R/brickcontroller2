@@ -4,6 +4,7 @@ using System.Linq;
 using Autofac;
 using BrickController2.Linux.BlueZ;
 using BrickController2.Linux.Composition;
+using BrickController2.Linux.UsbStick;
 using BrickController2.PlatformServices.BluetoothLE;
 using Microsoft.Extensions.Logging;
 
@@ -37,7 +38,8 @@ public static class LinuxBluetooth
                 logger,
                 options.AdvertisingShaper,
                 options.AdvertisingSets,
-                options.AdvertisingDwellMs);
+                options.AdvertisingDwellMs,
+                c.ResolveOptional<IStickAdvertiserSelector>());
         }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: lifecycle service and diagnostics need the real service
 
         // the shaper diagnostics (MCP tool advertising_shaper) come from the undecorated service

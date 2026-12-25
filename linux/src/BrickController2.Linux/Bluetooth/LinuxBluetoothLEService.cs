@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.Linux.BlueZ;
+using BrickController2.Linux.UsbStick;
 using BrickController2.PlatformServices.BluetoothLE;
 using Microsoft.Extensions.Logging;
 
@@ -26,6 +27,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     private readonly AdvertisingInstancePool _instances = new();
     private readonly AdvertisingShaper _shaper;
     private readonly AdvertisingShaperOptions _shaperOptions;
+    private readonly IStickAdvertiserSelector? _stick;
     private IAdvertisingTransport? _transport;
     private bool _transportResolved;
 
@@ -39,6 +41,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// <param name="useShaper">True: advertising devices share the hardware sets through the advertising shaper; false: one instance per device.</param>
     /// <param name="advertisingSets">Number of hardware advertising sets the shaper may use (see <see cref="ClampSets"/>).</param>
     /// <param name="advertisingDwellMs">Dwell of a telegram on a set in milliseconds (see <see cref="ClampDwell"/>).</param>
+    /// <param name="stick">Optional USB advertiser stick; asked before the kernel advertiser is used (null = no stick support).</param>
     public LinuxBluetoothLEService(
         IBlueZClient client,
         string adapter,
@@ -46,8 +49,10 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         ILogger<LinuxBluetoothLEService> logger,
         bool useShaper = false,
         int advertisingSets = 1,
-        int advertisingDwellMs = DefaultDwellMs)
+        int advertisingDwellMs = DefaultDwellMs,
+        IStickAdvertiserSelector? stick = null)
     {
+        _stick = stick;
         _client = client;
         _adapter = adapter;
         _transportFactory = transportFactory;
@@ -101,7 +106,15 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
 
     /// <inheritdoc />
     public async Task<bool> IsBluetoothLEAdvertisingSupportedAsync()
-        => await _client.AdapterExistsAsync().ConfigureAwait(false) && await GetTransportAsync().ConfigureAwait(false) is not null;
+    {
+        var stickUsable = _stick is { Mode: not LinuxUsbAdvertiserMode.Off } stick && stick.IsAdvertisingAvailable;
+        if (_stick?.Mode == LinuxUsbAdvertiserMode.Only || stickUsable)
+        {
+            return stickUsable; // with the mode Only the kernel advertiser does not count, with Auto the stick is enough
+        }
+
+        return await _client.AdapterExistsAsync().ConfigureAwait(false) && await GetTransportAsync().ConfigureAwait(false) is not null;
+    }
 
     /// <inheritdoc />
     public async Task<bool> IsBluetoothOnAsync()
@@ -163,6 +176,16 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// <inheritdoc />
     public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice()
     {
+        // the USB stick first (mode Auto and Only); the kernel advertiser is the fallback of Auto and never used with Only
+        if (_stick is { Mode: not LinuxUsbAdvertiserMode.Off } stick)
+        {
+            var onStick = stick.TryCreateAdvertiserDevice();
+            if (onStick is not null || stick.Mode == LinuxUsbAdvertiserMode.Only)
+            {
+                return onStick;
+            }
+        }
+
         // the transport is resolved lazily and synchronously here: the core calls this from synchronous code
         var transport = GetTransportAsync().GetAwaiter().GetResult();
         if (transport is null)
@@ -256,6 +279,11 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// </summary>
     public async Task ShutdownAdvertisingAsync()
     {
+        if (_stick is not null)
+        {
+            await _stick.ShutdownAsync().ConfigureAwait(false);
+        }
+
         _shaper.Dispose();
         if (await GetTransportAsync().ConfigureAwait(false) is null)
         {
