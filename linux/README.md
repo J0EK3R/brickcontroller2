@@ -46,7 +46,7 @@ list), the action editor (every field of a controller action: device, scope, cha
 type, characteristic, maximum output, active / dead zone, servo and stepper angles, sequence, macro and option, with a live
 response curve), Sequences (list, step editor with value / duration, loop, interpolate, preview, copy), Import / export
 (JSON files and pasted text; a taken name gets a numeric suffix), Play (full screen), Input (read-only live view of every controller event: axis bars, button lamps, filterable event log with pause, clear and export), Help (the embedded help documents of
-the app, language follows the browser, device manuals from the device page), Settings (a tree of topics on the left, the selected topic on the right: appearance,
+the app, language follows the UI language, device manuals from the device page), Settings (a tree of topics on the left, the selected topic on the right: appearance,
 the generic settings rows of the core and the blocks, web access / token, with the extension MCP and MQTT, host; search box,
 the topic is in the URL `/settings/<topic>`, a drop-down replaces the tree on phones), Status (host, Bluetooth, devices, play session, integrations, filterable log) and About.
 The Settings page renders the generic settings rows of the core (`ISettingsItem`) with the same dialogs as the app.
@@ -75,9 +75,21 @@ without it the host builds and runs as before. `scripts/run-tests-ext.sh` runs a
 ## Data folder
 
 `creations.db3`, `devices.db3` (owned by the core), `preferences.json` (replaces the MAUI preferences, contains the
-app identifier), `settings.json` (`Web:Url`, `Web:RequireToken`, `Web:BlockEmbedding`, `Bluetooth:Adapter`, `Bluetooth:Advertiser`), `token` (mode 0600).
+app identifier), `settings.json` (`Web:Url`, `Web:RequireToken`, `Web:BlockEmbedding`, `Web:Language`, `Bluetooth:Adapter`, `Bluetooth:Advertiser`), `token` (mode 0600).
 The host sets `XDG_DATA_HOME` to the data folder because the core derives its database paths from it, and refuses to
 start if that did not take effect.
+
+## Language
+
+The web UI is available in English and German. Settings > General > Appearance has a **Language** choice: `system`
+(default: the language the browser asks for in `Accept-Language`, English when that is not German), `en` or `de`. It is
+stored as `"Web": { "Language": "system" | "en" | "de" }` in `settings.json`; a missing key or an unknown value means
+`system`, so old files keep working. An explicit choice applies to every browser and wins over the browser language; with
+`system` each browser gets its own language. The choice is stored before it is applied and takes effect when the next
+page is loaded (a page reload, no restart). It also selects the help pages (German documents where they exist, English
+otherwise) and the language of the core texts (device settings rows). The MCP tools, MQTT topics, log output and exports
+stay English. Texts are in `src/BrickController2.Web/Resources/Strings.resx` (English) and `Strings.de.resx` (German); the
+resource tests check that both files match and that every text used in the source exists.
 
 ## Security
 
