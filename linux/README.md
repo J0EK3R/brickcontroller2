@@ -75,7 +75,7 @@ without it the host builds and runs as before. `scripts/run-tests-ext.sh` runs a
 ## Data folder
 
 `creations.db3`, `devices.db3` (owned by the core), `preferences.json` (replaces the MAUI preferences, contains the
-app identifier), `settings.json` (`Web:Url`, `Web:RequireToken`, `Bluetooth:Adapter`, `Bluetooth:Advertiser`), `token` (mode 0600).
+app identifier), `settings.json` (`Web:Url`, `Web:RequireToken`, `Web:BlockEmbedding`, `Bluetooth:Adapter`, `Bluetooth:Advertiser`), `token` (mode 0600).
 The host sets `XDG_DATA_HOME` to the data folder because the core derives its database paths from it, and refuses to
 start if that did not take effect.
 
@@ -87,6 +87,17 @@ the UI asks for a random token (`token` file or `BC2_TOKEN`) that is exchanged f
 limited to 5 per minute and address. Switching it on from the settings page keeps that browser logged in. The token file is
 created either way. The same-origin checks stay active when the token is off. The MCP token is separate and always required.
 The connection is **plain HTTP**.
+
+### Embedding in other sites
+
+Embedding the UI in an iframe of another page is **allowed by default** (`Web:BlockEmbedding` is `false`, also when the key
+is missing), so no response carries `X-Frame-Options` or a CSP `frame-ancestors` directive. While it is allowed, a malicious
+page could overlay or frame the UI and trick you into clicking in it (clickjacking). Switch it on under Settings > Web
+access (or `"Web": { "BlockEmbedding": true }` in `settings.json`); every response, the login page included, then carries
+`X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'`. The switch takes effect at once, no
+restart. Two limits of embedding: with the access token on, the session cookie is `SameSite=Strict` and is not sent inside an
+iframe on another site, so the login does not work there; and a page served over HTTPS cannot embed the plain HTTP UI (mixed
+content).
 
 ## Play and safety
 

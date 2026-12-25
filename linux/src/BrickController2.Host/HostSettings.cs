@@ -41,6 +41,12 @@ public sealed class HostSettings
         /// True when the web UI asks for the access token. Off by default, also when the key is missing.
         /// </summary>
         public bool RequireToken { get; set; }
+
+        /// <summary>
+        /// True when every response forbids embedding the UI in a frame of another site (clickjacking protection).
+        /// Off by default, also when the key is missing: any page may then show the UI in an iframe.
+        /// </summary>
+        public bool BlockEmbedding { get; set; }
     }
 
     /// <summary>
