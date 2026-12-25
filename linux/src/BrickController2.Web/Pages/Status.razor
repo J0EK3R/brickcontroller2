@@ -6,6 +6,7 @@
 @inject PlaySession Play
 @inject CircuitRegistry Circuits
 @inject IServiceProvider Services
+@inject BrickController2.Linux.UsbStick.LinuxStickService Stick
 
 <PageHeader Title="@L["Status"]" Subtitle="@L["What this host is doing right now"]" />
 
@@ -30,6 +31,7 @@
             <dt>@L["State"]</dt><dd id="st-bt"><span class="badge @(_bluetoothOn ? "ok" : "bad")">@(_bluetoothOn ? C["On"] : L["off / no adapter"])</span>@(Info.Simulate ? " " + L["(simulated)"] : "")</dd>
             <dt>@L["Adapter"]</dt><dd>@Info.Adapter</dd>
             <dt>@L["Advertiser"]</dt><dd>@Info.Advertiser</dd>
+            <dt>@C["UsbStick"]</dt><dd id="st-usb">@UsbStickText.Describe(L, Stick.GetStatus())</dd>
         </dl>
     </div>
     <div class="card">

@@ -1102,4 +1102,28 @@
   <data name="{0} steps, {1} s" xml:space="preserve">
     <value>{0} steps, {1} s</value>
   </data>
+  <data name="Not used: the kernel advertiser is used" xml:space="preserve">
+    <value>Not used: the kernel advertiser is used</value>
+  </data>
+  <data name="Stick connected: firmware {0} on {1} ({2} of {3} sets in use)" xml:space="preserve">
+    <value>Stick connected: firmware {0} on {1} ({2} of {3} sets in use)</value>
+  </data>
+  <data name="Stick connection lost, trying to reconnect" xml:space="preserve">
+    <value>Stick connection lost, trying to reconnect</value>
+  </data>
+  <data name="The stick speaks an incompatible protocol version" xml:space="preserve">
+    <value>The stick speaks an incompatible protocol version</value>
+  </data>
+  <data name="Stick required but not found" xml:space="preserve">
+    <value>Stick required but not found</value>
+  </data>
+  <data name="No stick found (using the kernel advertiser)" xml:space="preserve">
+    <value>No stick found (using the kernel advertiser)</value>
+  </data>
+  <data name="Automatic: stick if present" xml:space="preserve">
+    <value>Automatic: stick if present</value>
+  </data>
+  <data name="Stick only" xml:space="preserve">
+    <value>Stick only</value>
+  </data>
 </root>

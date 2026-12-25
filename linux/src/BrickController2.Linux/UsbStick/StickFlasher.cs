@@ -251,7 +251,7 @@ public sealed class StickFlasher
     /// <param name="runner">Runs esptool (tests pass a fake).</param>
     /// <param name="esptoolResolver">Finds esptool; null = <see cref="FindEsptool"/>.</param>
     /// <param name="delay">Waits while the stick re-enumerates (tests pass a fast fake).</param>
-    internal StickFlasher(
+    public StickFlasher(
         LinuxStickService service,
         IStickLocator locator,
         string dataDirectory,
@@ -286,7 +286,7 @@ public sealed class StickFlasher
             return File.Exists(configured) ? configured : null;
         }
 
-        const string installed = "/opt/brickcontroller2/tools/venv/bin/esptool";
+        const string installed = "/opt/brickcontroller2-tools/venv/bin/esptool";
         if (File.Exists(installed))
         {
             return installed;

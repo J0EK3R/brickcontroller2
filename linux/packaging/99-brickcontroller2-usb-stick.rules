@@ -1,0 +1,4 @@
+# udev rule of the BrickController2 USB advertiser stick (ESP32-S3 USB Serial/JTAG, 303A:1001), installed by
+# install-linux.sh --with-stick-tools. The device is readable for the group "dialout" (the service user is a member) and
+# ModemManager must not probe it (it would send AT commands to the stick).
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", MODE="0660", GROUP="dialout", ENV{ID_MM_DEVICE_IGNORE}="1"
