@@ -44,9 +44,24 @@ namespace BrickController2.DeviceManagement
         protected readonly IBluetoothLEService _bleService;
 
         /// <summary>
-        /// timespan to wait after each output loop
+        /// minimum spacing between two updates when no advertiser device is available
+        /// (same as the default of <see cref="IBluetoothLEAdvertiserDevice.MinUpdateInterval"/>)
         /// </summary>
-        private readonly TimeSpan _cyclicLoopWaitTimeSpan = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan DefaultMinUpdateInterval = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// Time the last telegram is kept on air after the flush on stop. An advertising event comes only every
+        /// 100 ms plus up to 10 ms random delay, so a little more than that gives the telegram a realistic chance
+        /// to be sent at least once before the advertising sets are stopped.
+        /// </summary>
+        private static readonly TimeSpan FlushHoldTimeSpan = TimeSpan.FromMilliseconds(120);
+
+        /// <summary>
+        /// Upper limit for the flush on stop (update call and hold) only. It does not cover the wait for the
+        /// update call that the output loop may still be running when the stop begins; that wait is bounded
+        /// by the callback timeouts of the platform advertiser.
+        /// </summary>
+        private static readonly TimeSpan FlushTimeout = TimeSpan.FromMilliseconds(500);
 
         /// <summary>
         /// timespan after TryGetTelegram is called from output loop to refresh data
@@ -89,6 +104,11 @@ namespace BrickController2.DeviceManagement
         /// CancellationToken to stop the output task
         /// </summary>
         private CancellationTokenSource? _outputTaskTokenSource;
+
+        /// <summary>
+        /// The telegram that was handed to the advertiser last, used to find out whether a change is still pending on stop
+        /// </summary>
+        private volatile byte[]? _lastSentData;
 
         /// <summary>
         /// BluetoothLEAdvertiserDevice created in ConnectAsync
@@ -301,6 +321,7 @@ namespace BrickController2.DeviceManagement
                        _tryGetTelegram(true, out byte[] currentData))
                     {
                         await _bleAdvertiserDevice.StartAdvertiseAsync(AdvertisingInterval, TxPowerLevel, _manufacturerId, currentData);
+                        _lastSentData = currentData;
 
                         _waitForNewData = new(false);
                         startupCompletionSource.TrySetResult(true);
@@ -348,12 +369,71 @@ namespace BrickController2.DeviceManagement
                 _waitForNewData = null;
 
                 _outputTask = null;
+
+                // the loop has ended, so no update call is in flight any more
+                await FlushPendingDataAsync();
             }
 
             if (_bleAdvertiserDevice != null)
             {
                 await _bleAdvertiserDevice.StopAdvertiseAsync();
             }
+        }
+
+        /// <summary>
+        /// Sends a change that is still pending when the output loop was stopped and keeps it on air for a short time.
+        /// Without this the neutral telegram written on disconnect would never leave the device, because the loop
+        /// is cancelled before it picks the change up and the receiver would have to rely on its own timeout.
+        /// The flush itself is bounded by <see cref="FlushTimeout"/> and never throws, so it can neither block nor
+        /// break the disconnect path. The wait for the output loop (a running update call) before the flush is not
+        /// covered by that limit.
+        /// </summary>
+        private async Task FlushPendingDataAsync()
+        {
+            IBluetoothLEAdvertiserDevice? advertiserDevice = _bleAdvertiserDevice;
+            if (advertiserDevice == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await FlushCoreAsync(advertiserDevice).WaitAsync(FlushTimeout).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // a failing or hanging update must not prevent the advertising from being stopped
+            }
+        }
+
+        /// <summary>
+        /// Updates the advertiser with the current telegram if it differs from the last sent one, then waits
+        /// <see cref="FlushHoldTimeSpan"/> so the telegram can be on air before the advertising is stopped.
+        /// </summary>
+        private async Task FlushCoreAsync(IBluetoothLEAdvertiserDevice advertiserDevice)
+        {
+            // the connect telegram is not wanted when the device is going away: ask for the normal (neutral) telegram
+            if (!_tryGetTelegram(false, out byte[] currentData) ||
+                (_lastSentData?.AsSpan().SequenceEqual(currentData) ?? false))
+            {
+                return; // nothing pending
+            }
+
+            await advertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData).ConfigureAwait(false);
+            _lastSentData = currentData;
+
+            await Task.Delay(FlushHoldTimeSpan).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Gets the minimum spacing between two updates from the advertiser device.
+        /// Negative values of a misbehaving implementation are treated as zero.
+        /// </summary>
+        /// <returns>the minimum update interval, never negative</returns>
+        private TimeSpan GetMinUpdateInterval()
+        {
+            TimeSpan interval = _bleAdvertiserDevice?.MinUpdateInterval ?? DefaultMinUpdateInterval;
+            return interval > TimeSpan.Zero ? interval : TimeSpan.Zero;
         }
 
         /// <summary>
@@ -368,15 +448,24 @@ namespace BrickController2.DeviceManagement
 
             while (!token.IsCancellationRequested)
             {
+                // measure how long this round takes so the pacing below only waits for the remaining time
+                long roundStart = Stopwatch.GetTimestamp();
+
                 if (_bleAdvertiserDevice != null &&
                     newDataSignalled && // different data is needed
                     _tryGetTelegram(inConnectMode, out byte[] currentData))
                 {
                     await _bleAdvertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData);
+                    _lastSentData = currentData;
                     inConnectModePrevious = inConnectMode;
                 }
 
-                await Task.Delay(_cyclicLoopWaitTimeSpan, token).ConfigureAwait(false); // prevent loop without sleep
+                // prevent loop without sleep: keep the minimum spacing the platform asks for between two updates
+                TimeSpan remainingPause = GetMinUpdateInterval() - Stopwatch.GetElapsedTime(roundStart);
+                if (remainingPause > TimeSpan.Zero)
+                {
+                    await Task.Delay(remainingPause, token).ConfigureAwait(false);
+                }
 
                 // wait till _newData is signalled or _cyclicDataRefreshTimeSpan has passed
                 newDataSignalled = _waitForNewData?.WaitOne(_cyclicDataRefreshTimeSpan) ?? false;

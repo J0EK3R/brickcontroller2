@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Android.Bluetooth;
@@ -6,6 +7,7 @@ using Android.Bluetooth.LE;
 using Android.Content;
 using Android.Content.PM;
 using BrickController2.PlatformServices.BluetoothLE;
+using Microsoft.Extensions.Logging;
 
 namespace BrickController2.Droid.PlatformServices.BluetoothLE
 {
@@ -13,12 +15,14 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
     {
         private readonly Context _context;
         private readonly BluetoothAdapter? _bluetoothAdapter;
+        private readonly ILogger<BluetoothLEService> _logger;
 
         private bool _isScanning = false;
 
-        public BluetoothLEService(Context context)
+        public BluetoothLEService(Context context, ILogger<BluetoothLEService> logger)
         {
             _context = context;
+            _logger = logger;
 
             if (context.PackageManager?.HasSystemFeature(PackageManager.FeatureBluetoothLe) ?? false)
             {
@@ -102,7 +106,21 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 
             if (advertiser != null)
             {
-                return new BluetoothLEAdvertiserDevice(advertiser);
+                // The flag is informative only: on newer Android versions it does not prove that only one set
+                // works, so it must not decide whether extra sets are tried. A failing start is the real guard.
+                int setCount = BluetoothLEAdvertiserSettings.SetCount;
+                _logger.LogInformation("BluetoothAdapter.IsMultipleAdvertisementSupported = {Supported}, trying {SetCount} advertising sets",
+                    _bluetoothAdapter?.IsMultipleAdvertisementSupported, setCount);
+
+                var slots = Enumerable.Range(0, setCount)
+                    .Select(index => new AdvertisingSetSlot(advertiser, _logger, index))
+                    .ToList();
+
+                return new AdvertisingSetGroup(
+                    slots,
+                    BluetoothLEAdvertiserSettings.StaggerDelay,
+                    BluetoothLEAdvertiserSettings.UpdatePacing,
+                    _logger);
             }
             else
             {
