@@ -7,6 +7,10 @@
     <h2>BrickController2</h2>
     <dl class="kv">
         <dt>@C["Version"]</dt><dd id="about-version">@Info.Version</dd>
+        @if (Info.Revision.Length > 0)
+        {
+            <dt>@L["Commit"]</dt><dd id="about-commit">@Info.Revision</dd>
+        }
         <dt>@L["Host"]</dt><dd>@L["Linux / Raspberry Pi web host"]</dd>
         <dt>@L["Project"]</dt><dd><a href="https://github.com/vicocz/brickcontroller2" target="_blank" rel="noopener">github.com/vicocz/brickcontroller2</a></dd>
     </dl>
