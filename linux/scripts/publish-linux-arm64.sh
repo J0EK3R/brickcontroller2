@@ -17,7 +17,7 @@ rm -rf "$out" "$tarball"
 
 # Installer + unit travel inside the tarball next to the application files.
 mkdir -p "$out/install"
-cp "$here/install-linux.sh" "$linux/packaging/brickcontroller2.service" "$out/install/"
+cp "$here/install-linux.sh" "$linux/packaging/brickcontroller2.service" "$linux/packaging/99-brickcontroller2-usb-stick.rules" "$out/install/"
 # The assembly cannot be called "brickcontroller2" (clashes with the core project name), so the executable the
 # service and the /usr/local/bin link use is a tiny launcher for the real apphost.
 cat > "$out/brickcontroller2" <<'LAUNCHER'

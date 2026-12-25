@@ -361,3 +361,24 @@ public sealed class LinuxStickServiceTests
         (await rig.Service.EnsureConnectedAsync(true)).Should().BeTrue();
     }
 }
+
+public sealed class UsbStickLifecycleServiceTests
+{
+    [Fact]
+    public async Task HostStartBeginsThePollOnlyWhenTheModeIsNotOff()
+    {
+        using var rig = new StickRig();
+        var lifecycle = new BrickController2.Host.UsbStickLifecycleService(rig.Service);
+
+        await lifecycle.StartAsync(default);
+        await Task.Delay(100);
+        rig.Locator.ListCalls.Should().Be(0);
+
+        rig.Service.Mode = LinuxUsbAdvertiserMode.Auto;
+        (await StickRig.UntilAsync(() => rig.Service.IsConnected)).Should().BeTrue();
+        await StickRig.StartDeviceAsync(rig.Service);
+
+        await lifecycle.StopAsync(default);
+        rig.Stick!.Sets.Should().BeEmpty("the host end stops what the host started on the stick");
+    }
+}
