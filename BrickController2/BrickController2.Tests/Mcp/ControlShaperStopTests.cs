@@ -158,6 +158,73 @@ public class ControlShaperStopTests : IDisposable
     }
 
     [Fact]
+    public async Task SetOutput_StartingDuringTheEmergencyStop_IsRefused_AndTheLastTelegramOnAirIsTheZero()
+    {
+        var first = await ConnectAsync(1, DeviceType.MK4);
+        var second = await ConnectAsync(2, DeviceType.MK6);
+        foreach (var device in new[] { first, second })
+        {
+            await ControlHarness.Run(_h.Set, $$"""{"deviceId":"{{device.Id}}","outputs":[{"channel":0,"value":0.5}],"ttlMs":10000}""");
+        }
+
+        await WaitUntil(() => Aired().Any(a => a.Id == 1 && a.Value == 50) && Aired().Any(a => a.Id == 2 && a.Value == 50));
+
+        // Forced interleaving (task 201): when the stop reaches its SECOND device, the first one is already zeroed; a set_output
+        // for the first device arrives exactly then. It must be refused instead of being dropped without a zero.
+        var zeroed = new List<ControlTestDevice>();
+        var fired = false;
+        string? refusal = null;
+        foreach (var device in new[] { first, second })
+        {
+            var self = device;
+            self.OnSetOutput = () =>
+            {
+                if (fired)
+                {
+                    return;
+                }
+
+                if (zeroed.Count > 0 && !zeroed.Contains(self))
+                {
+                    fired = true;
+                    var target = zeroed[0];
+                    var work = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await ControlHarness.Run(_h.Set, $$"""{"deviceId":"{{target.Id}}","channel":0,"value":0.8,"ttlMs":10000}""");
+                        }
+                        catch (Exception ex)
+                        {
+                            refusal = ex.Message;
+                        }
+                    });
+                    work.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+                }
+                else if (!zeroed.Contains(self))
+                {
+                    zeroed.Add(self);
+                }
+            };
+        }
+
+        _h.Session.EmergencyStop("stop_all");
+        await ControlHarness.Run(_h.Disconnect, $$"""{"deviceId":"{{first.Id}}"}""");
+        await ControlHarness.Run(_h.Disconnect, $$"""{"deviceId":"{{second.Id}}"}""");
+        await WaitUntil(() => _slots.All(s => !s.IsActive));
+
+        refusal.Should().StartWith("device_busy");
+        _h.Leases.LeaseCount.Should().Be(0);
+        foreach (byte id in new byte[] { 1, 2 })
+        {
+            var own = Aired().Where(a => a.Id == id).ToList();
+            own.Last().Value.Should().Be(0, $"device {id} must end with the stop telegram");
+            own.Should().NotContain(a => a.Value == 80, $"the refused request of device {id} never reached the air");
+            TimeOnAir(id, 0).Should().BeGreaterThanOrEqualTo(300, $"the zero telegram of device {id} must stay on air for the full hold");
+        }
+    }
+
+    [Fact]
     public async Task Disconnect_OfOneDevice_HoldsItsZeroWhileTheSiblingKeepsDriving()
     {
         var first = await ConnectAsync(1, DeviceType.MK4);
