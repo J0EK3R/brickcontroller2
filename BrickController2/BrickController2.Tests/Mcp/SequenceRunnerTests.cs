@@ -491,7 +491,7 @@ public sealed class SequenceRunnerTests : IDisposable
         Step(50, 2);
 
         Writes(device).Select(w => w.Item2).Should().OnlyContain(v => v == 0.5f, "later edits cannot reach a running run");
-        McpServerVersion.Current.Should().Be("1.10.0");
+        McpServerVersion.Current.Should().Be("1.10.1");
         _rig.StartSeq.IsReadOnly.Should().BeFalse();
     }
 }

@@ -133,11 +133,12 @@ MCP only drives connections it created itself. Connections of the app (device pa
 `connect_device` is refused (`device_in_use`) while a page or a creation uses the device or the app has it connected. If the user opens a page for an MCP-owned device,
 MCP stops it, releases it and disconnects, so the page connects with its own configuration (one extra connecting dialog); the next MCP call answers `not_owned`/`not_connected`.
 Ownership is kept per device id (device type + address), not per address: several virtual devices (e.g. MK6, SCM8, MK4) can share one address
-and are connected, stopped, released and taken over independently of each other (serverVersion 1.9.1).
+and are connected, stopped, released and taken over independently of each other (serverVersion 1.9.2).
 Page detection reads the public view-model members of the page stack on the UI thread (best effort, checked every 500 ms).
 
 ### Safety
 The emergency stop (sleep, control off, server stop, dispose, `stop_all`) also zeroes every device that still has a lease when its connection entry is missing.
+While an emergency stop runs, every new non-zero `set_output`, sequence start, `send_raw` drive and `advertise_raw` is refused with `device_busy` (nothing is written; retry in a moment), so no output can start between the zero of its device and the drop of the leases. Requests after the stop work again.
 Motors stop when: the lease ends, `set_output 0`, `stop_all`, *allow control* is switched off, the server stops/restarts/fails, the app goes to sleep, the container is disposed, the connection is lost,
 a page takes the device over, or the stop of a lease fails repeatedly (then the device is disconnected; a raw stop that cannot be written is retried 3 times and then the device is disconnected as well; it is also written once more after a raw send that still held the device). A connect that completes after control was switched off or the server stopped is undone at once (`control_disabled`). All stop paths run on the calling or timer thread and never wait for the UI thread.
 This is **not an emergency stop** in the safety sense: a lost BLE write, a broken link or a frozen app cannot be covered. Keep the hand near the power switch. A raw stop can take up to about 7.5 s before the device is disconnected (up to about 12 s when a raw send is still writing); `disconnect_device` (and every release of an MCP connection) waits up to 10 s for raw stops that are still pending before it closes the link; if it cannot be written at all a motor can keep running, because no hub failsafe is known (the disconnect is only a last resort).
