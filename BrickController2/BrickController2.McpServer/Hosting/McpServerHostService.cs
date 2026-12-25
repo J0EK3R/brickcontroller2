@@ -114,6 +114,12 @@ public interface IMcpServerService
     /// The complete access for another device (LAN address chosen now, token) for the QR code; no access while the server is not running.
     /// </summary>
     McpAccess GetAccess();
+
+    /// <summary>
+    /// Re-reads the LAN address of a running server and updates the status URL when it changed (the address may change after the start,
+    /// e.g. Wi-Fi connected later).
+    /// </summary>
+    void RefreshAddress();
 }
 
 /// <summary>
@@ -169,10 +175,10 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     }
 
     /// <summary>
-    /// Source of the addresses of this device: the network interfaces; tests replace it. Deliberately not a constructor parameter:
+    /// Reads the addresses of this device: the network interfaces; tests replace it. Deliberately not a constructor parameter:
     /// Autofac would fill an optional <c>Func&lt;T&gt;</c> parameter with a factory of its own (an empty list) instead of the default.
     /// </summary>
-    internal Func<IReadOnlyList<LanCandidate>> Addresses { get; set; } = NetworkAddressProvider.GetCandidates;
+    internal Func<AddressScan> AddressScanner { get; set; } = NetworkAddressProvider.Scan;
 
     /// <inheritdoc />
     public event EventHandler? StatusChanged;
@@ -236,6 +242,35 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     }
 
     /// <inheritdoc />
+    public void RefreshAddress()
+    {
+        // A start/stop in progress owns the status: skip instead of racing with it.
+        if (!_gate.Wait(0))
+        {
+            return;
+        }
+
+        try
+        {
+            var current = Status;
+            if (current.State != McpServerState.Running)
+            {
+                return;
+            }
+
+            var url = EndpointUrl(FirstAddress());
+            if (url != current.Url)
+            {
+                SetStatus(current with { Url = url });
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
     public McpAccess GetAccess()
     {
         if (!_settings.Enabled || Status.State != McpServerState.Running)
@@ -243,7 +278,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
             return McpAccess.Unavailable(McpAccessState.ServerOff);
         }
 
-        var urls = NetworkAddressProvider.PickBest(Addresses()).Select(c => EndpointUrl(c.Address)).ToList();
+        var urls = RankedAddresses(log: true).Select(c => EndpointUrl(c.Address)).ToList();
         if (urls.Count == 0)
         {
             return McpAccess.Unavailable(McpAccessState.NoAddress);
@@ -312,7 +347,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         StartCapture();
         await _host.StartAsync(_settings.Port, _endpoint.Value.HandleAsync);
 
-        var url = EndpointUrl(FirstAddress());
+        var url = EndpointUrl(FirstAddress(log: true));
         _trace.Add(LogLevel.Information, "mcp", $"server listening on port {_settings.Port}");
         SetStatus(new McpServerStatus(McpServerState.Running, url, null));
     }
@@ -359,7 +394,22 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         _ble.Clear();
     }
 
-    private string FirstAddress() => NetworkAddressProvider.PickBest(Addresses()).FirstOrDefault()?.Address ?? "localhost";
+    private string FirstAddress(bool log = false) => RankedAddresses(log).FirstOrDefault()?.Address ?? "localhost";
+
+    /// <summary>
+    /// The usable addresses, best first. With <paramref name="log"/> one trace line tells how every interface was read (only when
+    /// an address is really needed: server start, QR access), so a missing address can be diagnosed over MCP.
+    /// </summary>
+    private IReadOnlyList<LanCandidate> RankedAddresses(bool log)
+    {
+        var scan = AddressScanner();
+        if (log)
+        {
+            _trace.Add(LogLevel.Information, "mcp", scan.Diagnostics);
+        }
+
+        return NetworkAddressProvider.PickBest(scan.Candidates);
+    }
 
     private string EndpointUrl(string address) => $"http://{address}:{_settings.Port}{McpHttpEndpoint.Path}";
 
