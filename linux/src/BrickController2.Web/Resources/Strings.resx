@@ -25,8 +25,11 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-          <data name="(paused)" xml:space="preserve">
+            <data name="(paused)" xml:space="preserve">
     <value>(paused)</value>
+  </data>
+  <data name="(simulated)" xml:space="preserve">
+    <value>(simulated)</value>
   </data>
   <data name="({0} add, {1} remove)" xml:space="preserve">
     <value>({0} add, {1} remove)</value>
@@ -103,6 +106,9 @@
   <data name="Active zone must be 10-100 % and dead zone 0-100 %." xml:space="preserve">
     <value>Active zone must be 10-100 % and dead zone 0-100 %.</value>
   </data>
+  <data name="Adapter" xml:space="preserve">
+    <value>Adapter</value>
+  </data>
   <data name="Add action" xml:space="preserve">
     <value>Add action</value>
   </data>
@@ -111,6 +117,9 @@
   </data>
   <data name="Add control points: each has an output value and how long it lasts." xml:space="preserve">
     <value>Add control points: each has an output value and how long it lasts.</value>
+  </data>
+  <data name="Add devices that cannot be scanned" xml:space="preserve">
+    <value>Add devices that cannot be scanned</value>
   </data>
   <data name="Add input" xml:space="preserve">
     <value>Add input</value>
@@ -133,17 +142,32 @@
   <data name="Address" xml:space="preserve">
     <value>Address</value>
   </data>
+  <data name="Advertiser" xml:space="preserve">
+    <value>Advertiser</value>
+  </data>
+  <data name="Advertising shaper" xml:space="preserve">
+    <value>Advertising shaper</value>
+  </data>
+  <data name="Advertising backend" xml:space="preserve">
+    <value>Advertising backend</value>
+  </data>
   <data name="All" xml:space="preserve">
     <value>All</value>
   </data>
   <data name="All controllers" xml:space="preserve">
     <value>All controllers</value>
   </data>
+  <data name="Allow embedding" xml:space="preserve">
+    <value>Allow embedding</value>
+  </data>
   <data name="Another session is already playing; stop it first." xml:space="preserve">
     <value>Another session is already playing; stop it first.</value>
   </data>
   <data name="Any controller" xml:space="preserve">
     <value>Any controller</value>
+  </data>
+  <data name="Any page can show this UI in an iframe, and a malicious page could trick you into clicking in it (clickjacking). Block embedding unless you need it. With the access token on, the login does not work in a frame on another site, and a page served over HTTPS cannot embed this plain HTTP UI." xml:space="preserve">
+    <value>Any page can show this UI in an iframe, and a malicious page could trick you into clicking in it (clickjacking). Block embedding unless you need it. With the access token on, the login does not work in a frame on another site, and a page served over HTTPS cannot embed this plain HTTP UI.</value>
   </data>
   <data name="Appearance" xml:space="preserve">
     <value>Appearance</value>
@@ -166,8 +190,20 @@
   <data name="Behaviour" xml:space="preserve">
     <value>Behaviour</value>
   </data>
+  <data name="Block embedding" xml:space="preserve">
+    <value>Block embedding</value>
+  </data>
+  <data name="Bluetooth adapter" xml:space="preserve">
+    <value>Bluetooth adapter</value>
+  </data>
   <data name="Bluetooth is off or no adapter was found." xml:space="preserve">
     <value>Bluetooth is off or no adapter was found.</value>
+  </data>
+  <data name="BrickController2 is open source software; the licence terms are in the repository. The web UI uses ASP.NET Core Blazor (MIT), Autofac (MIT), Markdig (BSD-2-Clause), Newtonsoft.Json (MIT) and, where MCP / MQTT are enabled, EmbedIO (MIT) and MQTTnet (MIT)." xml:space="preserve">
+    <value>BrickController2 is open source software; the licence terms are in the repository. The web UI uses ASP.NET Core Blazor (MIT), Autofac (MIT), Markdig (BSD-2-Clause), Newtonsoft.Json (MIT) and, where MCP / MQTT are enabled, EmbedIO (MIT) and MQTTnet (MIT).</value>
+  </data>
+  <data name="Browsers" xml:space="preserve">
+    <value>Browsers</value>
   </data>
   <data name="Buttons" xml:space="preserve">
     <value>Buttons</value>
@@ -198,6 +234,9 @@
   </data>
   <data name="Choose a macro." xml:space="preserve">
     <value>Choose a macro.</value>
+  </data>
+  <data name="Choose a topic on the left." xml:space="preserve">
+    <value>Choose a topic on the left.</value>
   </data>
   <data name="Choose an existing sequence." xml:space="preserve">
     <value>Choose an existing sequence.</value>
@@ -261,6 +300,9 @@
   </data>
   <data name="Creations that use them: {0}" xml:space="preserve">
     <value>Creations that use them: {0}</value>
+  </data>
+  <data name="Data folder" xml:space="preserve">
+    <value>Data folder</value>
   </data>
   <data name="Dead zone" xml:space="preserve">
     <value>Dead zone</value>
@@ -328,6 +370,15 @@
   <data name="Edit sequence" xml:space="preserve">
     <value>Edit sequence</value>
   </data>
+  <data name="Embedding in other sites is now allowed." xml:space="preserve">
+    <value>Embedding in other sites is now allowed.</value>
+  </data>
+  <data name="Embedding in other sites is now blocked." xml:space="preserve">
+    <value>Embedding in other sites is now blocked.</value>
+  </data>
+  <data name="Embedding in other sites:" xml:space="preserve">
+    <value>Embedding in other sites:</value>
+  </data>
   <data name="Event log" xml:space="preserve">
     <value>Event log</value>
   </data>
@@ -336,6 +387,9 @@
   </data>
   <data name="Every controller event of this host, live. Read-only: nothing is sent to a device." xml:space="preserve">
     <value>Every controller event of this host, live. Read-only: nothing is sent to a device.</value>
+  </data>
+  <data name="Everything the simulated devices received." xml:space="preserve">
+    <value>Everything the simulated devices received.</value>
   </data>
   <data name="Expand all" xml:space="preserve">
     <value>Expand all</value>
@@ -352,6 +406,9 @@
   <data name="Filter" xml:space="preserve">
     <value>Filter</value>
   </data>
+  <data name="Filter the log" xml:space="preserve">
+    <value>Filter the log</value>
+  </data>
   <data name="Firmware" xml:space="preserve">
     <value>Firmware</value>
   </data>
@@ -361,11 +418,20 @@
   <data name="Gamepad: {0}" xml:space="preserve">
     <value>Gamepad: {0}</value>
   </data>
+  <data name="Generate a new token" xml:space="preserve">
+    <value>Generate a new token</value>
+  </data>
   <data name="Help for {0}" xml:space="preserve">
     <value>Help for {0}</value>
   </data>
+  <data name="Help topics" xml:space="preserve">
+    <value>Help topics</value>
+  </data>
   <data name="Host" xml:space="preserve">
     <value>Host</value>
+  </data>
+  <data name="Host, adapter, integrations and the log" xml:space="preserve">
+    <value>Host, adapter, integrations and the log</value>
   </data>
   <data name="Idle" xml:space="preserve">
     <value>Idle</value>
@@ -403,17 +469,38 @@
   <data name="Into creation" xml:space="preserve">
     <value>Into creation</value>
   </data>
+  <data name="Keyboard" xml:space="preserve">
+    <value>Keyboard</value>
+  </data>
   <data name="Language" xml:space="preserve">
     <value>Language</value>
   </data>
   <data name="Large icons" xml:space="preserve">
     <value>Large icons</value>
   </data>
+  <data name="Licences" xml:space="preserve">
+    <value>Licences</value>
+  </data>
+  <data name="Linux / Raspberry Pi web host" xml:space="preserve">
+    <value>Linux / Raspberry Pi web host</value>
+  </data>
   <data name="List" xml:space="preserve">
     <value>List</value>
   </data>
+  <data name="Listen URL" xml:space="preserve">
+    <value>Listen URL</value>
+  </data>
+  <data name="Listening on" xml:space="preserve">
+    <value>Listening on</value>
+  </data>
+  <data name="Live controller events and the event log" xml:space="preserve">
+    <value>Live controller events and the event log</value>
+  </data>
   <data name="Load a creation, a controller profile or a sequence that was exported from BrickController2." xml:space="preserve">
     <value>Load a creation, a controller profile or a sequence that was exported from BrickController2.</value>
+  </data>
+  <data name="Load an exported creation, profile or sequence" xml:space="preserve">
+    <value>Load an exported creation, profile or sequence</value>
   </data>
   <data name="Log out" xml:space="preserve">
     <value>Log out</value>
@@ -423,6 +510,9 @@
   </data>
   <data name="Main navigation" xml:space="preserve">
     <value>Main navigation</value>
+  </data>
+  <data name="Manual devices" xml:space="preserve">
+    <value>Manual devices</value>
   </data>
   <data name="Maximum output" xml:space="preserve">
     <value>Maximum output</value>
@@ -547,8 +637,14 @@
   <data name="Outputs" xml:space="preserve">
     <value>Outputs</value>
   </data>
+  <data name="Pages and device manuals" xml:space="preserve">
+    <value>Pages and device manuals</value>
+  </data>
   <data name="Pause" xml:space="preserve">
     <value>Pause</value>
+  </data>
+  <data name="Play session" xml:space="preserve">
+    <value>Play session</value>
   </data>
   <data name="Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button." xml:space="preserve">
     <value>Press a button or move a stick on your controller now. The browser needs focus; a gamepad must be woken by pressing a button.</value>
@@ -562,6 +658,12 @@
   <data name="Profiles" xml:space="preserve">
     <value>Profiles</value>
   </data>
+  <data name="Project" xml:space="preserve">
+    <value>Project</value>
+  </data>
+  <data name="Recent log" xml:space="preserve">
+    <value>Recent log</value>
+  </data>
   <data name="Remove" xml:space="preserve">
     <value>Remove</value>
   </data>
@@ -573,6 +675,9 @@
   </data>
   <data name="Remove {0} with all its actions?" xml:space="preserve">
     <value>Remove {0} with all its actions?</value>
+  </data>
+  <data name="Require the access token" xml:space="preserve">
+    <value>Require the access token</value>
   </data>
   <data name="Response curve" xml:space="preserve">
     <value>Response curve</value>
@@ -625,6 +730,12 @@
   <data name="Settings topics" xml:space="preserve">
     <value>Settings topics</value>
   </data>
+  <data name="Show the token" xml:space="preserve">
+    <value>Show the token</value>
+  </data>
+  <data name="Simulation" xml:space="preserve">
+    <value>Simulation</value>
+  </data>
   <data name="Small icons" xml:space="preserve">
     <value>Small icons</value>
   </data>
@@ -639,6 +750,9 @@
   </data>
   <data name="Status" xml:space="preserve">
     <value>Status</value>
+  </data>
+  <data name="Status:" xml:space="preserve">
+    <value>Status:</value>
   </data>
   <data name="Stepper" xml:space="preserve">
     <value>Stepper</value>
@@ -667,8 +781,26 @@
   <data name="System (browser language)" xml:space="preserve">
     <value>System (browser language)</value>
   </data>
+  <data name="System follows the dark / light setting of your device. The choice is remembered by this browser." xml:space="preserve">
+    <value>System follows the dark / light setting of your device. The choice is remembered by this browser.</value>
+  </data>
   <data name="Target" xml:space="preserve">
     <value>Target</value>
+  </data>
+  <data name="The UI refuses to be shown in a frame of another site (clickjacking protection)." xml:space="preserve">
+    <value>The UI refuses to be shown in a frame of another site (clickjacking protection).</value>
+  </data>
+  <data name="The access token is no longer required." xml:space="preserve">
+    <value>The access token is no longer required.</value>
+  </data>
+  <data name="The access token is now required. This browser stays logged in, all others must log in." xml:space="preserve">
+    <value>The access token is now required. This browser stays logged in, all others must log in.</value>
+  </data>
+  <data name="The access token is off: everybody who can reach this address can use the web UI and drive the motors. Turn it on unless the network is trusted. The MCP token is not affected by this setting." xml:space="preserve">
+    <value>The access token is off: everybody who can reach this address can use the web UI and drive the motors. Turn it on unless the network is trusted. The MCP token is not affected by this setting.</value>
+  </data>
+  <data name="The access token was replaced. All other browsers must log in again." xml:space="preserve">
+    <value>The access token was replaced. All other browsers must log in again.</value>
   </data>
   <data name="The browser went away; play stopped for safety." xml:space="preserve">
     <value>The browser went away; play stopped for safety.</value>
@@ -712,6 +844,9 @@
   <data name="The name must not be empty." xml:space="preserve">
     <value>The name must not be empty.</value>
   </data>
+  <data name="The same help texts as the app." xml:space="preserve">
+    <value>The same help texts as the app.</value>
+  </data>
   <data name="The scan failed (see the status page log)." xml:space="preserve">
     <value>The scan failed (see the status page log).</value>
   </data>
@@ -720,6 +855,9 @@
   </data>
   <data name="The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded." xml:space="preserve">
     <value>The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded.</value>
+  </data>
+  <data name="The web UI asks for the access token (stored in the data folder). The connection is plain HTTP: use it in a trusted network only." xml:space="preserve">
+    <value>The web UI asks for the access token (stored in the data folder). The connection is plain HTTP: use it in a trusted network only.</value>
   </data>
   <data name="There are no sequences yet." xml:space="preserve">
     <value>There are no sequences yet.</value>
@@ -733,8 +871,17 @@
   <data name="These values are only used for the test here. Set them in the controller action of a creation to keep them." xml:space="preserve">
     <value>These values are only used for the test here. Set them in the controller action of a creation to keep them.</value>
   </data>
+  <data name="These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt, Bluetooth:AdvertisingShaper = true | false, Bluetooth:AdvertisingSets = 1..32). Edit the file and restart the service to change them." xml:space="preserve">
+    <value>These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt, Bluetooth:AdvertisingShaper = true | false, Bluetooth:AdvertisingSets = 1..32). Edit the file and restart the service to change them.</value>
+  </data>
   <data name="This browser as a controller" xml:space="preserve">
     <value>This browser as a controller</value>
+  </data>
+  <data name="This browser stays logged in, all others are logged out." xml:space="preserve">
+    <value>This browser stays logged in, all others are logged out.</value>
+  </data>
+  <data name="This browser stays logged in." xml:space="preserve">
+    <value>This browser stays logged in.</value>
   </data>
   <data name="This channel has no servo or stepper setup" xml:space="preserve">
     <value>This channel has no servo or stepper setup</value>
@@ -748,20 +895,32 @@
   <data name="This host has no devices that can be added by hand." xml:space="preserve">
     <value>This host has no devices that can be added by hand.</value>
   </data>
+  <data name="This topic has no help text." xml:space="preserve">
+    <value>This topic has no help text.</value>
+  </data>
   <data name="Tick the devices you want to have, untick the ones you want to remove." xml:space="preserve">
     <value>Tick the devices you want to have, untick the ones you want to remove.</value>
   </data>
   <data name="Tiles" xml:space="preserve">
     <value>Tiles</value>
   </data>
+  <data name="Timed value series for buttons and axes" xml:space="preserve">
+    <value>Timed value series for buttons and axes</value>
+  </data>
   <data name="Timed value series that a button or axis can play." xml:space="preserve">
     <value>Timed value series that a button or axis can play.</value>
+  </data>
+  <data name="Turn the access token off" xml:space="preserve">
+    <value>Turn the access token off</value>
   </data>
   <data name="Type" xml:space="preserve">
     <value>Type</value>
   </data>
   <data name="Up" xml:space="preserve">
     <value>Up</value>
+  </data>
+  <data name="Uptime" xml:space="preserve">
+    <value>Uptime</value>
   </data>
   <data name="Used by: {0}" xml:space="preserve">
     <value>Used by: {0}</value>
@@ -775,17 +934,29 @@
   <data name="Web access" xml:space="preserve">
     <value>Web access</value>
   </data>
+  <data name="What this host is doing right now" xml:space="preserve">
+    <value>What this host is doing right now</value>
+  </data>
   <data name="access token" xml:space="preserve">
     <value>access token</value>
   </data>
   <data name="added" xml:space="preserve">
     <value>added</value>
   </data>
+  <data name="advertiser ({0}), {1} update(s):" xml:space="preserve">
+    <value>advertiser ({0}), {1} update(s):</value>
+  </data>
   <data name="advertising" xml:space="preserve">
     <value>advertising</value>
   </data>
+  <data name="allowed" xml:space="preserve">
+    <value>allowed</value>
+  </data>
   <data name="available" xml:space="preserve">
     <value>available</value>
+  </data>
+  <data name="blocked" xml:space="preserve">
+    <value>blocked</value>
   </data>
   <data name="bluetooth adapter" xml:space="preserve">
     <value>bluetooth adapter</value>
@@ -796,8 +967,14 @@
   <data name="channel {0}" xml:space="preserve">
     <value>channel {0}</value>
   </data>
+  <data name="closes the open dialog" xml:space="preserve">
+    <value>closes the open dialog</value>
+  </data>
   <data name="colour" xml:space="preserve">
     <value>colour</value>
+  </data>
+  <data name="confirms a dialog with a text field" xml:space="preserve">
+    <value>confirms a dialog with a text field</value>
   </data>
   <data name="copy" xml:space="preserve">
     <value>copy</value>
@@ -868,6 +1045,9 @@
   <data name="not recognised" xml:space="preserve">
     <value>not recognised</value>
   </data>
+  <data name="off / no adapter" xml:space="preserve">
+    <value>off / no adapter</value>
+  </data>
   <data name="password" xml:space="preserve">
     <value>password</value>
   </data>
@@ -876,6 +1056,9 @@
   </data>
   <data name="release = 0" xml:space="preserve">
     <value>release = 0</value>
+  </data>
+  <data name="required" xml:space="preserve">
+    <value>required</value>
   </data>
   <data name="security" xml:space="preserve">
     <value>security</value>
@@ -901,11 +1084,17 @@
   <data name="theme" xml:space="preserve">
     <value>theme</value>
   </data>
+  <data name="write(s), state {0}" xml:space="preserve">
+    <value>write(s), state {0}</value>
+  </data>
   <data name="{0} (missing)" xml:space="preserve">
     <value>{0} (missing)</value>
   </data>
   <data name="{0} actions" xml:space="preserve">
     <value>{0} actions</value>
+  </data>
+  <data name="{0} connected" xml:space="preserve">
+    <value>{0} connected</value>
   </data>
   <data name="{0} device(s), {1} connected" xml:space="preserve">
     <value>{0} device(s), {1} connected</value>
@@ -921,6 +1110,9 @@
   </data>
   <data name="{0} profiles" xml:space="preserve">
     <value>{0} profiles</value>
+  </data>
+  <data name="{0} saved, {1} connected" xml:space="preserve">
+    <value>{0} saved, {1} connected</value>
   </data>
   <data name="{0} steps" xml:space="preserve">
     <value>{0} steps</value>

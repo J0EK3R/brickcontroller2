@@ -7,7 +7,7 @@
 @inject IEnumerable<ISettingsItem> Items
 @inject ITranslationService Translation
 
-<PageHeader Title="Settings" />
+<PageHeader Title="@C["Settings"]" />
 
 <div class="settings-layout">
     <SettingsTree Visible="_visible" Selected="_selected" Collapsed="_collapsed" Search="@_search" SearchChanged="OnSearch" />
@@ -19,7 +19,7 @@
             case SettingsTopicKind.Appearance:
                 <div class="card">
                     <ThemeSwitch />
-                    <p class="hint" style="margin-top:8px">"System" follows the dark / light setting of your device. The choice is remembered by this browser.</p>
+                    <p class="hint" style="margin-top:8px">@L["System follows the dark / light setting of your device. The choice is remembered by this browser."]</p>
                 </div>
                 @if (Nav.Uri.Contains("language=changed", StringComparison.Ordinal))
                 {
@@ -68,16 +68,14 @@
     private RenderFragment HostInfoCard => @<div>
     <div class="card">
         <dl class="kv">
-            <dt>Data folder</dt><dd>@Info.DataDirectory</dd>
-            <dt>Listen URL</dt><dd>@Info.Url</dd>
-            <dt>Bluetooth adapter</dt><dd>@Info.Adapter</dd>
-            <dt>Advertising backend</dt><dd>@Info.Advertiser</dd>
-            <dt>Advertising shaper</dt><dd>@Info.Shaper</dd>
-            <dt>Simulation</dt><dd>@(Info.Simulate ? "yes" : "no")</dd>
+            <dt>@L["Data folder"]</dt><dd>@Info.DataDirectory</dd>
+            <dt>@L["Listen URL"]</dt><dd>@Info.Url</dd>
+            <dt>@L["Bluetooth adapter"]</dt><dd>@Info.Adapter</dd>
+            <dt>@L["Advertising backend"]</dt><dd>@Info.Advertiser</dd>
+            <dt>@L["Advertising shaper"]</dt><dd>@Info.Shaper</dd>
+            <dt>@L["Simulation"]</dt><dd>@(Info.Simulate ? C["Yes"] : C["No"])</dd>
         </dl>
-        <p class="hint" style="margin-top:8px">These values come from the command line and <code>settings.json</code> in the data folder
-            (<code>Web:Url</code>, <code>Bluetooth:Adapter</code>, <code>Bluetooth:Advertiser</code> = auto | bluez | mgmt, <code>Bluetooth:AdvertisingShaper</code> = true | false, <code>Bluetooth:AdvertisingSets</code> = 1..32).
-            Edit the file and restart the service to change them.</p>
+        <p class="hint" style="margin-top:8px">@L["These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt, Bluetooth:AdvertisingShaper = true | false, Bluetooth:AdvertisingSets = 1..32). Edit the file and restart the service to change them."]</p>
     </div>
     </div>;
 
@@ -85,74 +83,71 @@
     private RenderFragment WebAccess => @<div>
     @if (Nav.Uri.Contains("regenerated=1", StringComparison.Ordinal))
     {
-        <div class="msg info" id="token-regenerated">The access token was replaced. All other browsers must log in again.</div>
+        <div class="msg info" id="token-regenerated">@L["The access token was replaced. All other browsers must log in again."]</div>
     }
     @if (Nav.Uri.Contains("access=on", StringComparison.Ordinal))
     {
-        <div class="msg info" id="access-switched">The access token is now required. This browser stays logged in, all others must log in.</div>
+        <div class="msg info" id="access-switched">@L["The access token is now required. This browser stays logged in, all others must log in."]</div>
     }
     @if (Nav.Uri.Contains("access=off", StringComparison.Ordinal))
     {
-        <div class="msg info" id="access-switched">The access token is no longer required.</div>
+        <div class="msg info" id="access-switched">@L["The access token is no longer required."]</div>
     }
     <div class="card">
-        <p>Status: <strong id="access-state">@(Access.Required ? "required" : "off")</strong></p>
+        <p>@L["Status:"] <strong id="access-state">@(Access.Required ? L["required"] : C["Off"])</strong></p>
         @if (Access.Required)
         {
-            <p>The web UI asks for the access token (stored in the data folder). The connection is plain HTTP: use it in a trusted network only.</p>
+            <p>@L["The web UI asks for the access token (stored in the data folder). The connection is plain HTTP: use it in a trusted network only."]</p>
             <details>
-                <summary>Show the token</summary>
+                <summary>@L["Show the token"]</summary>
                 <p><code id="access-token">@Access.Token</code></p>
             </details>
             <form method="post" action="/settings/access" class="row">
                 <input type="hidden" name="required" value="false">
-                <button type="submit" id="access-toggle">Turn the access token off</button>
+                <button type="submit" id="access-toggle">@L["Turn the access token off"]</button>
             </form>
             @if (!Access.TokenFromEnvironment)
             {
                 <form method="post" action="/settings/token/regenerate" class="row">
-                    <button type="submit" id="regenerate" class="danger">Generate a new token</button>
-                    <span class="muted">This browser stays logged in, all others are logged out.</span>
+                    <button type="submit" id="regenerate" class="danger">@L["Generate a new token"]</button>
+                    <span class="muted">@L["This browser stays logged in, all others are logged out."]</span>
                 </form>
             }
         }
         else
         {
-            <p>The access token is off: everybody who can reach this address can use the web UI and drive the motors. Turn it on
-                unless the network is trusted. The MCP token is not affected by this setting.</p>
+            <p>@L["The access token is off: everybody who can reach this address can use the web UI and drive the motors. Turn it on unless the network is trusted. The MCP token is not affected by this setting."]</p>
             <form method="post" action="/settings/access" class="row">
                 <input type="hidden" name="required" value="true">
-                <button type="submit" id="access-toggle">Require the access token</button>
-                <span class="muted">This browser stays logged in.</span>
+                <button type="submit" id="access-toggle">@L["Require the access token"]</button>
+                <span class="muted">@L["This browser stays logged in."]</span>
             </form>
         }
     </div>
     @if (Nav.Uri.Contains("embedding=on", StringComparison.Ordinal))
     {
-        <div class="msg info" id="embedding-switched">Embedding in other sites is now blocked.</div>
+        <div class="msg info" id="embedding-switched">@L["Embedding in other sites is now blocked."]</div>
     }
     @if (Nav.Uri.Contains("embedding=off", StringComparison.Ordinal))
     {
-        <div class="msg info" id="embedding-switched">Embedding in other sites is now allowed.</div>
+        <div class="msg info" id="embedding-switched">@L["Embedding in other sites is now allowed."]</div>
     }
     <div class="card">
-        <p>Embedding in other sites: <strong id="embedding-state">@(Access.BlockEmbedding ? "blocked" : "allowed")</strong></p>
+        <p>@L["Embedding in other sites:"] <strong id="embedding-state">@(Access.BlockEmbedding ? L["blocked"] : L["allowed"])</strong></p>
         @if (Access.BlockEmbedding)
         {
-            <p>The UI refuses to be shown in a frame of another site (clickjacking protection).</p>
+            <p>@L["The UI refuses to be shown in a frame of another site (clickjacking protection)."]</p>
             <form method="post" action="/settings/embedding" class="row">
                 <input type="hidden" name="block" value="false">
-                <button type="submit" id="embedding-toggle">Allow embedding</button>
+                <button type="submit" id="embedding-toggle">@L["Allow embedding"]</button>
             </form>
         }
         else
         {
-            <p>Any page can show this UI in an iframe, and a malicious page could trick you into clicking in it (clickjacking). Block
-                embedding unless you need it. With the access token on, the login does not work in a frame on another site, and a page
-                served over HTTPS cannot embed this plain HTTP UI.</p>
+            <p>@L["Any page can show this UI in an iframe, and a malicious page could trick you into clicking in it (clickjacking). Block embedding unless you need it. With the access token on, the login does not work in a frame on another site, and a page served over HTTPS cannot embed this plain HTTP UI."]</p>
             <form method="post" action="/settings/embedding" class="row">
                 <input type="hidden" name="block" value="true">
-                <button type="submit" id="embedding-toggle">Block embedding</button>
+                <button type="submit" id="embedding-toggle">@L["Block embedding"]</button>
             </form>
         }
     </div>

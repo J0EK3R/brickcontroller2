@@ -7,42 +7,42 @@
 @inject CircuitRegistry Circuits
 @inject IServiceProvider Services
 
-<PageHeader Title="Status" Subtitle="What this host is doing right now" />
+<PageHeader Title="@L["Status"]" Subtitle="@L["What this host is doing right now"]" />
 
 <div class="cards">
     <div class="card">
-        <h2>Host</h2>
+        <h2>@L["Host"]</h2>
         <dl class="kv">
-            <dt>Version</dt><dd id="st-version">@Info.Version</dd>
-            <dt>Uptime</dt><dd>@Uptime</dd>
-            <dt>Listening on</dt><dd>@Info.Url</dd>
-            <dt>Data folder</dt><dd>@Info.DataDirectory</dd>
-            <dt>Browsers</dt><dd>@Circuits.ConnectedCount connected</dd>
+            <dt>@C["Version"]</dt><dd id="st-version">@Info.Version</dd>
+            <dt>@L["Uptime"]</dt><dd>@Uptime</dd>
+            <dt>@L["Listening on"]</dt><dd>@Info.Url</dd>
+            <dt>@L["Data folder"]</dt><dd>@Info.DataDirectory</dd>
+            <dt>@L["Browsers"]</dt><dd>@L["{0} connected", Circuits.ConnectedCount]</dd>
         </dl>
     </div>
     <div class="card">
         <h2>Bluetooth</h2>
         <dl class="kv">
-            <dt>State</dt><dd id="st-bt"><span class="badge @(_bluetoothOn ? "ok" : "bad")">@(_bluetoothOn ? "on" : "off / no adapter")</span>@(Info.Simulate ? " (simulated)" : "")</dd>
-            <dt>Adapter</dt><dd>@Info.Adapter</dd>
-            <dt>Advertiser</dt><dd>@Info.Advertiser</dd>
-            <dt>Advertising shaper</dt><dd id="st-shaper">@Info.Shaper</dd>
+            <dt>@L["State"]</dt><dd id="st-bt"><span class="badge @(_bluetoothOn ? "ok" : "bad")">@(_bluetoothOn ? C["On"] : L["off / no adapter"])</span>@(Info.Simulate ? " " + L["(simulated)"] : "")</dd>
+            <dt>@L["Adapter"]</dt><dd>@Info.Adapter</dd>
+            <dt>@L["Advertiser"]</dt><dd>@Info.Advertiser</dd>
+            <dt>@L["Advertising shaper"]</dt><dd id="st-shaper">@Info.Shaper</dd>
         </dl>
     </div>
     <div class="card">
-        <h2>Devices</h2>
+        <h2>@C["Devices"]</h2>
         @{
             var devices = Snapshots.Take(DeviceManager.Devices);
         }
-        <div class="muted">@devices.Count saved, @devices.Count(d => d.DeviceState == DeviceState.Connected) connected</div>
+        <div class="muted">@L["{0} saved, {1} connected", devices.Count, devices.Count(d => d.DeviceState == DeviceState.Connected)]</div>
         @foreach (var device in devices.Where(d => d.DeviceState != DeviceState.Disconnected))
         {
             <div class="row" style="margin-top:6px"><strong class="grow">@device.Name</strong><StateBadge State="device.DeviceState" /></div>
         }
     </div>
     <div class="card">
-        <h2>Play session</h2>
-        <div id="st-play"><span class="badge @(Play.State == PlayState.Playing ? "ok" : "")">@Play.State</span></div>
+        <h2>@L["Play session"]</h2>
+        <div id="st-play"><span class="badge @(Play.State == PlayState.Playing ? "ok" : "")">@PlayStateText(Play.State)</span></div>
         @if (Play.State != PlayState.Idle)
         {
             <div class="muted">@Play.Creation?.Name &ndash; @Play.Profile?.Name</div>
@@ -52,7 +52,7 @@
 
 @if (Extensions is { Names.Count: > 0 } extensions)
 {
-    <h2>Integrations</h2>
+    <h2>@L["Integrations"]</h2>
     <div class="card" id="st-integrations">
         @foreach (var line in extensions.StatusLines())
         {
@@ -63,31 +63,39 @@
 
 @if (Info.Simulate && Services.GetService(typeof(BrickController2.Linux.Simulation.SimulatedBluetoothLEService)) is BrickController2.Linux.Simulation.SimulatedBluetoothLEService sim)
 {
-    <h2>Simulation</h2>
+    <h2>@L["Simulation"]</h2>
     <div class="card" id="sim">
-        <div class="muted">Everything the simulated devices received.</div>
+        <div class="muted">@L["Everything the simulated devices received."]</div>
         @foreach (var pair in sim.Devices)
         {
             <div class="sim-device" data-address="@pair.Key">
-                <strong>@pair.Key</strong>: <span class="sim-count">@pair.Value.Writes.Count</span> write(s), state @pair.Value.State
+                <strong>@pair.Key</strong>: <span class="sim-count">@pair.Value.Writes.Count</span> @L["write(s), state {0}", pair.Value.State]
                 <code class="sim-last">@string.Join(" | ", pair.Value.Writes.TakeLast(6).Select(w => $"{w.Characteristic.ToString()[..8]}:{Convert.ToHexString(w.Data)}"))</code>
             </div>
         }
         @foreach (var advertiser in sim.Advertisers)
         {
-            <div class="sim-advertiser">advertiser (@(advertiser.IsAdvertising ? "on" : "off")), @advertiser.Log.Count update(s):
+            <div class="sim-advertiser">@L["advertiser ({0}), {1} update(s):", advertiser.IsAdvertising ? C["On"] : C["Off"], advertiser.Log.Count]
                 <code class="sim-last">@string.Join(" | ", advertiser.Log.TakeLast(3).Select(a => $"{a.ManufacturerId:X4}:{Convert.ToHexString(a.Data)}"))</code></div>
         }
     </div>
 }
 
-<h2>Recent log</h2>
+<h2>@L["Recent log"]</h2>
 <div class="toolbar">
-    <input class="search" type="search" id="log-filter" placeholder="Filter the log" @bind="_filter" @bind:event="oninput" />
+    <input class="search" type="search" id="log-filter" placeholder="@L["Filter the log"]" @bind="_filter" @bind:event="oninput" />
 </div>
 <pre class="log" id="st-log">@string.Join("\n", Log.Last(300).Where(l => _filter.Length == 0 || l.Contains(_filter, StringComparison.OrdinalIgnoreCase)).TakeLast(120))</pre>
 
 @code {
+    private string PlayStateText(PlayState state) => state switch
+    {
+        PlayState.Idle => L["Idle"],
+        PlayState.Connecting => C["Connecting"],
+        PlayState.Playing => C["Play"],
+        _ => L["Stopping"],
+    };
+
     private bool _bluetoothOn;
     private string _filter = string.Empty;
 
