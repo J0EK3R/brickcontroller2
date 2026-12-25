@@ -21,6 +21,14 @@
                     <ThemeSwitch />
                     <p class="hint" style="margin-top:8px">"System" follows the dark / light setting of your device. The choice is remembered by this browser.</p>
                 </div>
+                @if (Nav.Uri.Contains("language=changed", StringComparison.Ordinal))
+                {
+                    <div class="msg info" id="language-changed">@L["The language was changed."]</div>
+                }
+                <div class="card">
+                    <LanguageSwitch />
+                    <p class="hint" style="margin-top:8px">@L["The system choice uses the language your browser asks for (English when that is not German). An explicit choice applies to the whole web UI for every browser and takes effect when a page is loaded."]</p>
+                </div>
                 break;
             case SettingsTopicKind.Rows:
                 <div class="setting-group" data-group="@_selected.Items[0].GroupId">
