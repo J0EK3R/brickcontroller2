@@ -395,6 +395,34 @@ public sealed class ControlTestDevice : Device
         }
     }
 
+    // Optional real advertising path (see UseAdvertiser): the same handler the virtual devices of the app use.
+    private BrickController2.DeviceManagement.BluetoothAdvertisingDeviceHandler? _handler;
+    private BrickController2.DeviceManagement.BluetoothAdvertisingDevice? _handlerKey;
+    private readonly int[] _telegramValue = new int[1];
+    private byte _telegramId;
+
+    /// <summary>
+    /// Sends the outputs of channel 0 the way a virtual advertising device does: through the real
+    /// <c>BluetoothAdvertisingDeviceHandler</c> into <paramref name="advertiser"/> (for example a stream of the advertising shaper).
+    /// The telegram is two bytes: <paramref name="id"/> and the absolute value of channel 0 in percent.
+    /// </summary>
+    internal void UseAdvertiser(IBluetoothLEAdvertiserDevice advertiser, byte id)
+    {
+        var service = new Mock<IBluetoothLEService>();
+        service.Setup(x => x.CreateBluetoothLEAdvertiserDevice()).Returns(advertiser);
+        _telegramId = id;
+        _handler = new BrickController2.DeviceManagement.BluetoothAdvertisingDeviceHandler(
+            service.Object,
+            0xFFF0,
+            (bool connect, out byte[] data) =>
+            {
+                data = [_telegramId, (byte)Volatile.Read(ref _telegramValue[0])];
+                return true;
+            },
+            TimeSpan.FromHours(1));
+        _handlerKey = new Mock<BrickController2.DeviceManagement.BluetoothAdvertisingDevice>("adv", Address, new Mock<IDeviceRepository>().Object, service.Object).Object;
+    }
+
     public const string MoveSpeed = "TestMoveSpeed";
     public const string StallProtection = "TestStallProtection";
     public const string Mode = "TestMode";
@@ -497,6 +525,12 @@ public sealed class ControlTestDevice : Device
                 await ble!.ConnectAndDiscoverServicesAsync(false, (_, _) => { }, _ => onDeviceDisconnected(this), token);
             }
 
+            if (_handler is not null)
+            {
+                await _handler.TryConnectAsync(_handlerKey!);
+                await _handler.StartOutputTaskAsync(_handlerKey!);
+            }
+
             if (Hang)
             {
                 await Task.Delay(Timeout.Infinite, token);
@@ -522,6 +556,11 @@ public sealed class ControlTestDevice : Device
     {
         DisconnectCalls++;
         Force(DeviceState.Disconnecting);
+        if (_handler is not null)
+        {
+            await _handler.StopOutputTaskAsync(_handlerKey!);
+        }
+
         if (_bleDevice is not null)
         {
             await _bleDevice.DisconnectAsync();
@@ -547,6 +586,12 @@ public sealed class ControlTestDevice : Device
         lock (Outputs)
         {
             Outputs.Add((channel, value));
+        }
+
+        if (_handler is not null && channel == 0)
+        {
+            Volatile.Write(ref _telegramValue[0], (int)Math.Round(Math.Abs(value) * 100));
+            _handler.NotifyDataChanged();
         }
     }
 
