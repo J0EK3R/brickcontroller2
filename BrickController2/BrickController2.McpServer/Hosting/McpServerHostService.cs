@@ -134,7 +134,6 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     private readonly UnhandledExceptionObserver _exceptions;
     private readonly McpLogSink _logSink;
     private readonly DebugTraceListener _debugListener;
-    private readonly Func<IReadOnlyList<LanCandidate>> _addresses;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private McpServerStatus _status = new(McpServerState.Stopped, null, null);
@@ -143,7 +142,6 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
     /// <summary>
     /// Creates the service.
     /// </summary>
-    /// <param name="addresses">Source of the addresses of this device (default: the network interfaces; tests pass a fake).</param>
     public McpServerHostService(
         IMcpSettings settings,
         IMcpTokenStore tokens,
@@ -155,10 +153,8 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         Lazy<DeviceEventsObserver> deviceEvents,
         UnhandledExceptionObserver exceptions,
         McpLogSink logSink,
-        DebugTraceListener debugListener,
-        Func<IReadOnlyList<LanCandidate>>? addresses = null)
+        DebugTraceListener debugListener)
     {
-        _addresses = addresses ?? NetworkAddressProvider.GetCandidates;
         _settings = settings;
         _tokens = tokens;
         _host = host;
@@ -171,6 +167,12 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         _logSink = logSink;
         _debugListener = debugListener;
     }
+
+    /// <summary>
+    /// Source of the addresses of this device: the network interfaces; tests replace it. Deliberately not a constructor parameter:
+    /// Autofac would fill an optional <c>Func&lt;T&gt;</c> parameter with a factory of its own (an empty list) instead of the default.
+    /// </summary>
+    internal Func<IReadOnlyList<LanCandidate>> Addresses { get; set; } = NetworkAddressProvider.GetCandidates;
 
     /// <inheritdoc />
     public event EventHandler? StatusChanged;
@@ -241,7 +243,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
             return McpAccess.Unavailable(McpAccessState.ServerOff);
         }
 
-        var urls = NetworkAddressProvider.PickBest(_addresses()).Select(c => EndpointUrl(c.Address)).ToList();
+        var urls = NetworkAddressProvider.PickBest(Addresses()).Select(c => EndpointUrl(c.Address)).ToList();
         if (urls.Count == 0)
         {
             return McpAccess.Unavailable(McpAccessState.NoAddress);
@@ -357,7 +359,7 @@ public sealed class McpServerHostService : IMcpServerService, IStartable, IDispo
         _ble.Clear();
     }
 
-    private string FirstAddress() => NetworkAddressProvider.PickBest(_addresses()).FirstOrDefault()?.Address ?? "localhost";
+    private string FirstAddress() => NetworkAddressProvider.PickBest(Addresses()).FirstOrDefault()?.Address ?? "localhost";
 
     private string EndpointUrl(string address) => $"http://{address}:{_settings.Port}{McpHttpEndpoint.Path}";
 
