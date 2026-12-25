@@ -185,6 +185,9 @@ public class StickKeepAliveTests
         lock (unhandled) { unhandled.Should().BeEmpty(); }
     }
 
+    // UsbStickTrace.Write is [Conditional("DEBUG")]: in Release builds no line is ever queued, so this test can only
+    // observe the trace in Debug builds.
+#if DEBUG
     /// <summary>
     /// The trace never blocks its callers, however slow the debugger output is, keeps the newest lines and
     /// reports how many were dropped.
@@ -255,4 +258,5 @@ public class StickKeepAliveTests
             UsbStickTrace.Sink = old;
         }
     }
+#endif
 }
