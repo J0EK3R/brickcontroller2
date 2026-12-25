@@ -21,4 +21,9 @@ public interface IWebAccess
     /// True when the token comes from the BC2_TOKEN environment variable (it cannot be regenerated then).
     /// </summary>
     bool TokenFromEnvironment { get; }
+
+    /// <summary>
+    /// True when the responses forbid embedding the UI in a frame of another site (switchable at run time).
+    /// </summary>
+    bool BlockEmbedding { get; }
 }

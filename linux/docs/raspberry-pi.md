@@ -5,6 +5,8 @@ See the "Install on a Raspberry Pi (systemd)" and "Tested on hardware" sections 
 Requirements: Raspberry Pi OS / Debian 12 (aarch64), `bluez` running (`systemctl status bluetooth`), `libicu`.
 Open `http://<pi>:8790`. The access token is off by default (anyone on the LAN can drive the motors); switch it on under
 Settings > Access token, then log in with the token shown there (or the one the installer printed).
+Embedding the UI in an iframe of another site is allowed by default; Settings > Web access can block it (clickjacking
+protection), see the Security section of the README for the limits.
 
 - The Bluetooth radio must not be rfkill-blocked (`rfkill list`); the installer runs `rfkill unblock bluetooth`.
 - A single legacy advertising set is shared: several advertising vendors in parallel are time-sliced.
