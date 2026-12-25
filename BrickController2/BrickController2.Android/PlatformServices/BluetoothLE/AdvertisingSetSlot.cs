@@ -257,30 +257,44 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// <summary>
     /// Stops the set if it is still running and ignores all callbacks afterwards.
     /// </summary>
-    protected override void Dispose(bool disposing)
+    /// <remarks>
+    /// This hides <c>Java.Lang.Object.Dispose()</c> on purpose and never calls it. That base method is what releases
+    /// the Java peer (it removes the peer, deletes the global reference and suppresses finalization), while
+    /// <c>Dispose(bool)</c> of the base class is empty. Android keeps the callback registered until the stop callback
+    /// was delivered, and that is posted to the main looper, so it arrives AFTER Dispose returned. A released peer
+    /// makes the late callback fail with "Unable to activate instance ... from native handle" or an
+    /// ObjectDisposedException in the base call.
+    /// Instead the peer is left to the garbage collector: as long as Java still references the callback the managed
+    /// object is kept alive, afterwards it is collected normally. Late callbacks (stop, a start answered after
+    /// Dispose, a data update) therefore always find a valid peer and are ignored through <see cref="_disposed"/>.
+    /// The class implements <see cref="IAdvertisingSlot"/> (an <see cref="IDisposable"/>), so this method also
+    /// re-implements <see cref="IDisposable.Dispose"/> and is what calls through the interface reach.
+    /// Nothing is overridden for the finalizer: it has nothing to clean up and must not touch the advertiser.
+    /// </remarks>
+    public new void Dispose()
     {
-        if (!_disposed)
+        if (_disposed)
         {
-            // Publish the flag BEFORE reading _startPending: a start issued concurrently either sees _disposed
-            // (and stops its own set, see StopIfDisposedDuringStart) or is seen here as pending.
-            _stopRequested = true;
-            _disposed = true;
-            Interlocked.MemoryBarrier();
-
-            try
-            {
-                if (_advertisingSet != null || _startPending)
-                {
-                    _advertiser.StopAdvertisingSet(this);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Advertising set {Index}: stopping on dispose failed", _index);
-            }
+            return;
         }
 
-        base.Dispose(disposing);
+        // Publish the flag BEFORE reading _startPending: a start issued concurrently either sees _disposed
+        // (and stops its own set, see StopIfDisposedDuringStart) or is seen here as pending.
+        _stopRequested = true;
+        _disposed = true;
+        Interlocked.MemoryBarrier();
+
+        try
+        {
+            if (_advertisingSet != null || _startPending)
+            {
+                _advertiser.StopAdvertisingSet(this);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Advertising set {Index}: stopping on dispose failed", _index);
+        }
     }
 
     /// <summary>
