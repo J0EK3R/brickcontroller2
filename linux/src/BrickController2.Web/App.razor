@@ -1,6 +1,7 @@
 @* Root document of the web UI: a static shell that boots the interactive Blazor Server router (no prerendering). *@
+@using System.Globalization
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@CultureInfo.CurrentUICulture.TwoLetterISOLanguageName">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
