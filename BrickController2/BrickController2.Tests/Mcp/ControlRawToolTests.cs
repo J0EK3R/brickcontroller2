@@ -424,24 +424,18 @@ public class ControlRawToolTests : IDisposable
     }
 
     [Fact]
-    public async Task RawDrive_ArmedWhileAnEmergencyStopZeroesTheDevice_IsStillFollowedByTheStopTelegram()
+    public async Task RawDrive_InFlightWhenAnEmergencyStopStarts_IsStillFollowedByTheStopTelegram()
     {
         var (device, ble) = await ReadyAsync();
         var release = new TaskCompletionSource<bool>();
-        ble.OnWrite = (_, _) => release.Task; // the drive stays in flight
-        Task<System.Text.Json.Nodes.JsonObject>? drive = null;
-        // Deterministic interleaving: the drive starts (check passed, hold armed, first chunk in flight) exactly while the
-        // emergency stop is zeroing the device, i.e. after the stop looked at the holds and before it dropped them.
-        device.OnSetOutput = () =>
-        {
-            device.OnSetOutput = null;
-            drive = ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Drive, ",\"holdMs\":5000"));
-        };
+        ble.OnWrite = (_, _) => release.Task; // the drive stays in flight (check passed, hold armed, first chunk blocked)
+        var drive = ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Drive, ",\"holdMs\":5000"));
+        await WaitFor(() => _h.Leases.HoldCount == 1);
 
         _h.Session.EmergencyStop("stop_all", waitForRawStop: false);
         ble.OnWrite = null;
         release.SetResult(true);
-        await _h.Pump(drive!.ContinueWith(_ => { }), 20);
+        await _h.Pump(drive.ContinueWith(_ => { }), 20);
         await WaitFor(() => ble.Snapshot().Length >= 4);
 
         ble.Snapshot().TakeLast(2).Should().Equal(Stop[..20], Stop[20..]);

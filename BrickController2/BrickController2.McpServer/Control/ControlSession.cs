@@ -210,14 +210,17 @@ public sealed class ControlSession : IStartable, IDisposable
             return new OutputRefusal(ControlErrors.RawDisabled, "Raw sending was switched off.");
         }
 
-        return CheckOwned(device);
+        // A raw drive that starts while an emergency stop runs could finish after the stop looked at the raw locks and holds.
+        return _leases.IsStopping ? OutputLeaseManager.StoppingRefusal : CheckOwned(device);
     }
 
     /// <summary>
     /// Why a raw advertisement is not possible right now (control off, server not running or raw switch off), or null.
     /// </summary>
     public OutputRefusal? CheckAdvertiseAllowed()
-        => CheckActive() ?? (_settings.EffectiveRaw ? null : new OutputRefusal(ControlErrors.RawDisabled, "Raw sending was switched off."));
+        => CheckActive()
+            ?? (_settings.EffectiveRaw ? null : new OutputRefusal(ControlErrors.RawDisabled, "Raw sending was switched off."))
+            ?? (_leases.IsStopping ? OutputLeaseManager.StoppingRefusal : null);
 
     // Guard of the lease manager: runs under the device lock before every non-zero output.
     private OutputRefusal? CheckOutputAllowed(Device device) => CheckActive() ?? CheckOwned(device);
@@ -272,6 +275,9 @@ public sealed class ControlSession : IStartable, IDisposable
     /// <summary>
     /// Zeroes every channel of every MCP-owned device and drops all leases and raw holds. Synchronous on the calling
     /// thread, never needs the UI thread, each device and channel in its own try/catch, never throws.
+    /// The stop gate of the lease manager is closed for the whole call: an output, raw drive or raw advertisement that
+    /// arrives meanwhile is refused (<c>device_busy</c>, retry shortly) instead of being started and then dropped without a
+    /// zero. A request after the call works again.
     /// </summary>
     /// <param name="reason">Reason for the audit line.</param>
     /// <param name="waitForRawStop">Whether to wait (bounded) for the raw stop telegram; the zero writes are done in any case.</param>
@@ -281,18 +287,14 @@ public sealed class ControlSession : IStartable, IDisposable
         var dropped = 0;
         try
         {
+            // Gate first: everything below only has to deal with writers that were already past their check.
+            using var gate = _leases.BeginStop();
             var entries = _registry.McpEntries();
             var needStop = new Dictionary<string, Device>();
-            foreach (var (device, _) in _leases.RawHolds())
-            {
-                needStop[device.Id] = device;
-            }
-
             dropped = _leases.LeaseCount;
             foreach (var entry in entries)
             {
-                // Under the device lock: a concurrent set_output is either zeroed here or refused by the guard. The drop of
-                // the raw hold is part of it, so a hold that a concurrent send_raw armed in the meantime is seen here too.
+                // Under the device lock: a concurrent set_output is either finished (and zeroed here) or refused by the gate.
                 _leases.ZeroDevice(entry.Device!, out var droppedHold);
                 if (droppedHold)
                 {
@@ -313,17 +315,26 @@ public sealed class ControlSession : IStartable, IDisposable
                 }
             }
 
-            _leases.DropAll(out var lateHolds);
+            // A raw drive that is still being written is followed by the stop as well (it holds the raw lock, which a drive keeps
+            // from its check until its last chunk). A drive that starts from now on is refused by the gate. These stops leave
+            // the switches on, so the guards do not help here.
+            foreach (var entry in entries.Where(e => _raw.IsBusy(e.Device!)))
+            {
+                needStop[entry.Device!.Id] = entry.Device!;
+            }
+
+            // Last, after the busy check: a drive that finished writing since the zero sweep has its hold in the table and is
+            // caught here; a lease that is still left (defence in depth, the gate should have made this impossible) gets its zero.
+            _leases.DropAll(out var lateHolds, out var lateLeases);
             foreach (var device in lateHolds)
             {
                 needStop[device.Id] = device;
             }
 
-            // A raw drive that is still being written (hold not yet armed) is followed by the stop as well. These stops leave
-            // the switches on, so the guards do not help here.
-            foreach (var entry in entries.Where(e => _raw.IsBusy(e.Device!)))
+            foreach (var device in lateLeases)
             {
-                needStop[entry.Device!.Id] = entry.Device!;
+                _audit.Warning($"emergency stop: lease on dev={device.Id} appeared late, zeroing it");
+                _leases.ZeroDevice(device);
             }
 
             // A running raw advertisement is ended too (its stop data goes out first); it counts like a lease.
