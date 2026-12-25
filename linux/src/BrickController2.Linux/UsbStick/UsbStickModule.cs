@@ -20,6 +20,7 @@ public sealed class UsbStickModule : Module
         // explicit factory: the optional constructor parameters (clock, delay) must stay at their defaults
         builder.Register(c => new LinuxStickService(c.Resolve<IStickLocator>(), c.Resolve<IPreferencesService>(), c.Resolve<ILoggerFactory>())).AsSelf().SingleInstance();
         builder.RegisterType<StickAdvertiserSelector>().As<IStickAdvertiserSelector>().SingleInstance();
+        builder.RegisterType<StickFirmwareFeatures>().AsSelf().SingleInstance();
         builder.Register(c => new StickFlasher(c.Resolve<LinuxStickService>(), c.Resolve<IStickLocator>(), c.Resolve<LinuxHostOptions>().DataDirectory, c.Resolve<ILoggerFactory>()))
             .AsSelf().SingleInstance();
     }
