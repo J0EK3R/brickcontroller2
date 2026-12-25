@@ -29,7 +29,7 @@ public sealed class StickAdvertiserSelectorTests
         }
 
         return new LinuxBluetoothLEService(new FakeBlueZClient(), "hci0", () => Task.FromResult<IAdvertisingTransport?>(new KernelTransport()),
-            NullLogger<LinuxBluetoothLEService>.Instance, selector);
+            NullLogger<LinuxBluetoothLEService>.Instance, stick: selector);
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class StickAdvertiserSelectorTests
     {
         using var rig = new StickRig();
         var service = new LinuxBluetoothLEService(new FakeBlueZClient(), "hci0", () => Task.FromResult<IAdvertisingTransport?>(null),
-            NullLogger<LinuxBluetoothLEService>.Instance, new StickAdvertiserSelector(rig.Service, NullLogger<StickAdvertiserSelector>.Instance));
+            NullLogger<LinuxBluetoothLEService>.Instance, stick: new StickAdvertiserSelector(rig.Service, NullLogger<StickAdvertiserSelector>.Instance));
         rig.Service.Mode = LinuxUsbAdvertiserMode.Auto;
 
         (await service.IsBluetoothLEAdvertisingSupportedAsync()).Should().BeTrue();
