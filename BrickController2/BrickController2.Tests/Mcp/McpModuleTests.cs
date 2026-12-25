@@ -109,6 +109,16 @@ public class McpModuleTests
     }
 
     [Fact]
+    public void Module_ServerServiceUsesTheRealNetworkInterfaces_NotAnEmptyAutofacFactory()
+    {
+        using var container = BuildContainer(out _);
+
+        var source = ((McpServerHostService)container.Resolve<IMcpServerService>()).Addresses;
+
+        source.Method.Name.Should().Be(nameof(NetworkAddressProvider.GetCandidates));
+    }
+
+    [Fact]
     public void Module_RegistersLoggerProvider()
     {
         using var container = BuildContainer(out _);
