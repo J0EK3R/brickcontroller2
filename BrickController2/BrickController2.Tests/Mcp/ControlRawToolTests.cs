@@ -356,7 +356,7 @@ public class ControlRawToolTests : IDisposable
         _h.Raw.StopFailed += _ => failed++;
 
         var stop = _h.Raw.SendStopAsync(device, "test");
-        await _h.Pump(stop, 100);
+        await _h.PumpWithRealTime(stop, 100);
         await WaitFor(() => device.OutputSnapshot().Length >= before + 4);
 
         device.OutputSnapshot().Skip(before).Select(o => o.Channel).Distinct().Should().BeEquivalentTo([0, 1, 2, 3]);
@@ -391,7 +391,7 @@ public class ControlRawToolTests : IDisposable
 
         hang.SetResult(true);
         await blocked;
-        await _h.Pump(stop, 50);
+        await _h.PumpWithRealTime(stop, 50);
 
         ble.Snapshot().Should().Contain(Stop[..20]);
         device.DisconnectCalls.Should().Be(0);
@@ -414,7 +414,7 @@ public class ControlRawToolTests : IDisposable
         };
 
         var run = ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Drive, ",\"holdMs\":5000"));
-        await _h.Pump(run.ContinueWith(_ => { }), 20);
+        await _h.PumpWithRealTime(run.ContinueWith(_ => { }), 20);
         await _h.PumpUntil(() => ble.Snapshot().Length >= 4);
         ble.Snapshot().Length.Should().BeGreaterThanOrEqualTo(4);
 
@@ -436,7 +436,7 @@ public class ControlRawToolTests : IDisposable
         _h.Session.EmergencyStop("stop_all", waitForRawStop: false);
         ble.OnWrite = null;
         release.SetResult(true);
-        await _h.Pump(drive.ContinueWith(_ => { }), 20);
+        await _h.PumpWithRealTime(drive.ContinueWith(_ => { }), 20);
         await _h.PumpUntil(() => ble.Snapshot().Length >= 4);
         ble.Snapshot().Length.Should().BeGreaterThanOrEqualTo(4);
 
@@ -457,7 +457,7 @@ public class ControlRawToolTests : IDisposable
         var wrapper = _h.Registry.Get(TestIds.Of("AA"))!.Wrapper!;
         await wrapper.WriteRawAsync([Encoding.ASCII.GetBytes(Drive)], TimeSpan.FromSeconds(1), default); // the late drive
         driveLock!.Dispose();
-        await _h.Pump(stop, 20);
+        await _h.PumpWithRealTime(stop, 20);
 
         ble.Snapshot().TakeLast(2).Should().Equal(Stop[..20], Stop[20..]);
     }
@@ -483,7 +483,7 @@ public class ControlRawToolTests : IDisposable
         device.DisconnectCalls.Should().Be(0, "the stop of the expired hold is still in flight");
         ble.OnWrite = null;
         hang.SetResult(true);
-        await _h.Pump(release, 20);
+        await _h.PumpWithRealTime(release, 20);
 
         device.DisconnectCalls.Should().Be(1);
         ble.Snapshot().Length.Should().BeGreaterThan(writesBefore);
