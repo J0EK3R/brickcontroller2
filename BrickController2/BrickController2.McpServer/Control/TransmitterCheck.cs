@@ -11,7 +11,7 @@ namespace BrickController2.McpServer.Control;
 /// available (on Windows: no radio that is on and no usable advertiser stick). The check cannot see whether the operating
 /// system radio really sends an advertisement, so a missing warning is no proof that a telegram was sent. An unknown state
 /// (the check throws or does not answer in time) gives no warning.
-/// The answer is cached for <see cref="CacheTime"/> and a slow check never delays a tool by more than <see cref="Budget"/>:
+/// The answer is cached for <see cref="CacheTime"/> and the first uncached call can wait up to <see cref="DefaultBudget"/> for a slow check:
 /// the tool then answers with the last known state while the check finishes in the background.
 /// </summary>
 public sealed class TransmitterCheck
