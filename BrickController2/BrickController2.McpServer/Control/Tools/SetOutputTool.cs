@@ -23,16 +23,18 @@ public sealed class SetOutputTool : ControlToolBase
     private readonly OutputLeaseManager _leases;
     private readonly TimeProvider _time;
     private readonly CalibrationGuard _guard;
+    private readonly TransmitterCheck _transmitter;
 
     /// <summary>
     /// Creates the tool.
     /// </summary>
-    public SetOutputTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, TimeProvider time, CalibrationGuard guard)
+    public SetOutputTool(ControlGate gate, IDeviceManager devices, ControlSession session, OutputLeaseManager leases, TimeProvider time, CalibrationGuard guard, TransmitterCheck transmitter)
         : base(gate, devices, session)
     {
         _leases = leases;
         _time = time;
         _guard = guard;
+        _transmitter = transmitter;
     }
 
     /// <inheritdoc />
@@ -42,7 +44,8 @@ public sealed class SetOutputTool : ControlToolBase
     public override string Description =>
         "Drives output channels of a device connected with connect_device (needs 'allow control'). Every value is a lease: it runs for ttlMs (100..10000, default 1000) "
         + "and the channel then returns to 0 by itself; servo channels return to their centre. Repeat the call to keep driving, use ttlMs <= 2000 so the motor stops quickly "
-        + "when you stop calling. value 0 stops the channel at once. Either channel+value or outputs (up to 8 channels). Not an emergency stop: use stop_all for that.";
+        + "when you stop calling. value 0 stops the channel at once. Either channel+value or outputs (up to 8 channels). Not an emergency stop: use stop_all for that. "
+        + "The answer carries 'warnings' when Bluetooth is off or not available (telegrams are then recorded but may not leave the device); no warning does not prove that a telegram was sent.";
 
     /// <inheritdoc />
     public override JsonObject CreateInputSchema() => ControlSchema.Object(
@@ -61,7 +64,7 @@ public sealed class SetOutputTool : ControlToolBase
         ("ttlMs", ControlSchema.Integer("Run time. Repeat the call to keep driving; the channel returns to 0 by itself.", OutputLeaseManager.MinTtlMs, OutputLeaseManager.MaxTtlMs, OutputLeaseManager.DefaultTtlMs)));
 
     /// <inheritdoc />
-    public override Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
+    public override async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         Gate.RequireControl();
         // Read before anything is checked: a stop that begins or ends after this point refuses the request (see StopGeneration).
@@ -104,7 +107,15 @@ public sealed class SetOutputTool : ControlToolBase
             applied.Add(Describe(channel, value, servo, ttlMs, lease));
         }
 
-        return Task.FromResult(new JsonObject { ["deviceId"] = device.Id, ["applied"] = applied, ["serverTime"] = ToolJson.Timestamp(_time.GetUtcNow()) });
+        var result = new JsonObject { ["deviceId"] = device.Id, ["applied"] = applied, ["serverTime"] = ToolJson.Timestamp(_time.GetUtcNow()) };
+
+        // After the leases are applied: a slow or failing check can never hold back or fail a drive.
+        if (await _transmitter.GetWarningAsync() is { } warning)
+        {
+            result["warnings"] = new JsonArray(warning);
+        }
+
+        return result;
     }
 
     // Reads and validates channel/value or outputs.
