@@ -34,7 +34,7 @@ Only 3 bytes (the service's minimum) are requested, so reading never writes pref
 
 **`warnings` (set_output, get_ble_traffic):** both answers carry `"warnings": ["bluetooth_unavailable: ..."]` while the app reports Bluetooth as off or not available
 (`IDeviceManager.IsBluetoothOnAsync()`, the same value as `app_info.bluetoothOn`; on Windows "no radio that is on and no usable advertiser stick"). The telegrams are still recorded, but may not leave the device.
-The field is absent when Bluetooth is usable **or when the state is unknown** (the check throws or does not answer within 250 ms). The result is cached for 5 s, so a call is never noticeably slower or refused because of it.
+The field is absent when Bluetooth is usable **or when the state is unknown** (the check throws or does not answer within 250 ms). The result is cached for 5 s; only the first call after start or after the cache expired can take up to 250 ms longer (after the lease is applied), and the check never makes a call fail.
 Limit: the operating system advertiser of Windows cannot report a failure, so a missing warning does not prove that a telegram was sent.
 
 ## Versioning
