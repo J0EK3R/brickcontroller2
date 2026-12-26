@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.DeviceManagement;
 using BrickController2.McpServer.Ble;
+using BrickController2.McpServer.Control;
 using BrickController2.McpServer.Protocol;
 
 namespace BrickController2.McpServer.Tools;
@@ -19,16 +20,19 @@ public sealed class GetBleTrafficTool : IMcpTool
 
     private readonly BleTrafficBuffer _ble;
     private readonly IDeviceManager _deviceManager;
+    private readonly TransmitterCheck _transmitter;
 
     /// <summary>
     /// Creates the tool.
     /// </summary>
     /// <param name="ble">The buffer to read.</param>
     /// <param name="deviceManager">Resolves device ids and addresses.</param>
-    public GetBleTrafficTool(BleTrafficBuffer ble, IDeviceManager deviceManager)
+    /// <param name="transmitter">Tells whether Bluetooth is known to be unusable.</param>
+    public GetBleTrafficTool(BleTrafficBuffer ble, IDeviceManager deviceManager, TransmitterCheck transmitter)
     {
         _ble = ble;
         _deviceManager = deviceManager;
+        _transmitter = transmitter;
     }
 
     /// <inheritdoc />
@@ -37,7 +41,8 @@ public sealed class GetBleTrafficTool : IMcpTool
     /// <inheritdoc />
     public string Description =>
         "Reads captured raw BLE traffic as hex (tx = app to device, rx = device to app). Poll with since=nextCursor. "
-        + "Advertiser telegrams (e.g. MouldKing, CaDA) have no device id. Capture runs only while the MCP server is enabled.";
+        + "Advertiser telegrams (e.g. MouldKing, CaDA) have no device id. Capture runs only while the MCP server is enabled. "
+        + "The answer carries 'warnings' when Bluetooth is off or not available: the entries are then recorded but may not have left the device.";
 
     /// <inheritdoc />
     public bool IsReadOnly => true;
@@ -56,7 +61,7 @@ public sealed class GetBleTrafficTool : IMcpTool
         ("kind", Schema.String("Only this kind of entry.", KindNames)));
 
     /// <inheritdoc />
-    public Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
+    public async Task<JsonObject> ExecuteAsync(ToolArguments arguments, CancellationToken cancellationToken)
     {
         var since = arguments.GetInt("since", 0, 0);
         var max = (int)arguments.GetInt("max", 200, 1, 500);
@@ -78,6 +83,12 @@ public sealed class GetBleTrafficTool : IMcpTool
 
         var ids = devices.GroupBy(d => d.Address, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult(ToolJson.Page(result, e => ToolJson.Describe(e, ids)));
+        var page = ToolJson.Page(result, e => ToolJson.Describe(e, ids));
+        if (await _transmitter.GetWarningAsync() is { } warning)
+        {
+            page["warnings"] = new JsonArray(warning);
+        }
+
+        return page;
     }
 }

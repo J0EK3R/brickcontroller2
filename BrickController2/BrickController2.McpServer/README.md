@@ -32,6 +32,11 @@ MouldKing, JieStar and PowerBox use the first 2 bytes, CaDA the first 3 (`AppIde
 Only 3 bytes (the service's minimum) are requested, so reading never writes preferences. The field is `null` if the service cannot be read.
 `get_trace` / `get_ble_traffic` are cursor based: pass `nextCursor` of the last answer as `since`.
 
+**`warnings` (set_output, get_ble_traffic):** both answers carry `"warnings": ["bluetooth_unavailable: ..."]` while the app reports Bluetooth as off or not available
+(`IDeviceManager.IsBluetoothOnAsync()`, the same value as `app_info.bluetoothOn`; on Windows "no radio that is on and no usable advertiser stick"). The telegrams are still recorded, but may not leave the device.
+The field is absent when Bluetooth is usable **or when the state is unknown** (the check throws or does not answer within 250 ms). The result is cached for 5 s, so a call is never noticeably slower or refused because of it.
+Limit: the operating system advertiser of Windows cannot report a failure, so a missing warning does not prove that a telegram was sent.
+
 ## Versioning
 `serverVersion` (`initialize` -> `serverInfo.version`, `app_info` -> `mcp.serverVersion`) is the manually maintained version of the
 tool interface; the single place is `Protocol/McpServerVersion.cs`. It is not a build stamp (the app version stays the same for every rebuild).
