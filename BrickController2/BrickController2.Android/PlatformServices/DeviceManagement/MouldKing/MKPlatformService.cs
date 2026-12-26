@@ -1,11 +1,13 @@
 ﻿using BrickController2.DeviceManagement.MouldKing;
+using BrickController2.PlatformServices.BluetoothLE;
 using BrickController2.Protocols;
 
 namespace BrickController2.Droid.PlatformServices.DeviceManagement.MouldKing;
 
 public class MKPlatformService : IMKPlatformService 
 {
-    private const int HeaderOffset = 15;
+    // Android advertising sets are non-connectable, so the PDU carries no Flags field
+    private const int HeaderOffset = AdvertisingHeaderOffset.WithoutFlags;
     private const int PayloadLength = 24;
 
     public bool TryGetRfPayload(byte[] rawData, out byte[] rfPayload)

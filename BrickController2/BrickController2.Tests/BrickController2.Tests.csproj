@@ -17,5 +17,11 @@
     <ProjectReference Include="..\BrickController2.Tools\BrickController2.Tools.csproj" />
     <ProjectReference Include="..\BrickController2\BrickController2.csproj" />
   </ItemGroup>
-	
+
+  <ItemGroup>
+    <!-- The real Android platform services only depend on shared code; they are compiled into the tests to verify
+         the payloads they generate (offset of the manufacturer data in the PDU). -->
+    <Compile Include="..\BrickController2.Android\PlatformServices\DeviceManagement\**\*PlatformService.cs" Link="AndroidLinked\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

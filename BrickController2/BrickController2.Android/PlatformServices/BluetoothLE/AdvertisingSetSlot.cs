@@ -103,8 +103,10 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
 
         _parameters = new AdvertisingSetParameters.Builder()
             .SetLegacyMode(true)
-            .SetConnectable(true)
-            .SetScannable(true)
+            // non-connectable and non-scannable: Android adds no Flags field then, the payloads of the platform
+            // services are whitened for that (see AdvertisingHeaderOffset.WithoutFlags)
+            .SetConnectable(false)
+            .SetScannable(false)
             .SetInterval(advertisingInterval.ToInterval())
             .SetTxPowerLevel(txPowerLevel.ToTxPowerLevel())
             .Build();
