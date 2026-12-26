@@ -37,6 +37,17 @@ public sealed class ControlSession : IStartable, IDisposable
     private static readonly TimeSpan ReleaseTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan RawStopWait = TimeSpan.FromMilliseconds(700);
 
+    /// <summary>
+    /// Time a changed output (in practice the zero of a stop) needs to be on air before the device may be disconnected: output
+    /// loop pickup (up to 100 ms) + advertiser callback (up to 100 ms) + two advertising events (about 136 ms each). Tests may change it.
+    /// </summary>
+    internal TimeSpan MinZeroHold { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Hard upper limit of every zero hold (also of the blocking wait in <see cref="Dispose"/>). Tests may change it.
+    /// </summary>
+    internal TimeSpan MaxZeroHold { get; set; } = TimeSpan.FromMilliseconds(1500);
+
     private readonly IMcpServerService _server;
     private readonly IMcpControlSettings _settings;
     private readonly Lazy<IBackgroundService> _background;
@@ -379,8 +390,10 @@ public sealed class ControlSession : IStartable, IDisposable
     /// <param name="reason">Reason for the audit line.</param>
     /// <param name="timeout">How long to wait for the disconnect.</param>
     /// <param name="token">Cancellation of the wait.</param>
-    public async Task<ReleaseOutcome> ReleaseAsync(Device device, string reason, TimeSpan timeout, CancellationToken token)
+    /// <param name="toolElapsed">Time the calling tool already spent before the release (audit only).</param>
+    public async Task<ReleaseOutcome> ReleaseAsync(Device device, string reason, TimeSpan timeout, CancellationToken token, TimeSpan toolElapsed = default)
     {
+        var started = _time.GetTimestamp();
         var entry = _registry.Get(device.Id);
         if (entry is not null)
         {
@@ -393,15 +406,28 @@ public sealed class ControlSession : IStartable, IDisposable
             _ = _raw.SendStopAsync(device, reason);
         }
 
+        var zeroMs = ElapsedMs(started);
+
         // Every raw stop of this device (this one, an emergency stop, an expiring hold) is written before the link is closed.
         await _raw.WaitForStopsAsync(device, TimeSpan.FromSeconds(10));
+        var rawMs = ElapsedMs(started);
 
-        _audit.Info($"disconnect dev={device.Id} reason={reason}");
+        // The device stays connected (its output loop keeps sending the zero) until the zero had time to reach the air.
+        var hold = await HoldZeroAsync(device, timeout);
+        var holdEndMs = ElapsedMs(started);
+
+        _audit.Info($"disconnect dev={device.Id} reason={reason} toolMs={(long)toolElapsed.TotalMilliseconds} zeroMs={zeroMs} rawMs={rawMs} holdMs={(long)hold.TotalMilliseconds} (at {holdEndMs})");
         var timedOut = false;
         var uiUnavailable = false;
+        long uiStartMs = -1;
         try
         {
-            await _dispatcher.InvokeAsync(device.DisconnectAsync, DispatchTimeout, token).WaitAsync(timeout, _time, token);
+            await _dispatcher.InvokeAsync(() =>
+            {
+                // Runs on the UI thread: the time from the start of the release to here is the dispatch latency.
+                uiStartMs = ElapsedMs(started);
+                return device.DisconnectAsync();
+            }, DispatchTimeout, token).WaitAsync(timeout, _time, token);
         }
         catch (UiDispatchTimeoutException)
         {
@@ -418,6 +444,7 @@ public sealed class ControlSession : IStartable, IDisposable
             _audit.Error($"disconnect dev={device.Id} failed: {ex.Message}");
         }
 
+        _audit.Info($"disconnected dev={device.Id} reason={reason} uiStartMs={uiStartMs} doneMs={ElapsedMs(started)} state={device.DeviceState}");
         if (entry is not null)
         {
             _registry.Remove(entry);
@@ -425,6 +452,33 @@ public sealed class ControlSession : IStartable, IDisposable
 
         return new ReleaseOutcome(stopped, device.DeviceState, timedOut, uiUnavailable);
     }
+
+    // Milliseconds since a timestamp of the session clock.
+    private long ElapsedMs(long started) => (long)_time.GetElapsedTime(started).TotalMilliseconds;
+
+    // Waits (never throws, ignores cancellation: a cancelled request still disconnects, safety first) until the last output change of
+    // the device is MinZeroHold old. Bounded by MaxZeroHold and half of the caller's timeout; 0 for an idle device.
+    private async Task<TimeSpan> HoldZeroAsync(Device device, TimeSpan timeout)
+    {
+        try
+        {
+            var wait = _leases.RemainingZeroHold(device, MinZeroHold);
+            wait = Min(wait, Min(MaxZeroHold, timeout / 2));
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait, _time);
+            }
+
+            return wait;
+        }
+        catch (Exception ex)
+        {
+            _audit.Warning($"zero hold dev={device.Id} failed: {ex.Message}");
+            return TimeSpan.Zero;
+        }
+    }
+
+    private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
 
     /// <summary>
     /// Releases every MCP-owned device (best effort, in parallel).
@@ -571,6 +625,27 @@ public sealed class ControlSession : IStartable, IDisposable
 
     private void OnExpiryFailed(Device device) => _ = ReleaseAsync(device, "lease-fail", ReleaseTimeout, CancellationToken.None);
 
+    // The process may end right after the dispose and takes the advertising sets with it: give the zero of the stop that just ran the
+    // time to reach the air (blocking, the dispose is synchronous). The largest remaining hold of the MCP-owned devices, at most
+    // MaxZeroHold; nothing when no device was driven shortly before.
+    private void WaitForZeroHold()
+    {
+        try
+        {
+            var wait = _registry.McpEntries().Select(e => _leases.RemainingZeroHold(e.Device!, MinZeroHold)).DefaultIfEmpty(TimeSpan.Zero).Max();
+            wait = Min(wait, MaxZeroHold);
+            if (wait > TimeSpan.Zero)
+            {
+                _audit.Info($"dispose waits {(long)wait.TotalMilliseconds} ms for the zero telegram");
+                Task.Delay(wait, _time).Wait();
+            }
+        }
+        catch (Exception ex)
+        {
+            _audit.Warning($"zero hold at dispose failed: {ex.Message}");
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -585,6 +660,7 @@ public sealed class ControlSession : IStartable, IDisposable
         }
 
         EmergencyStop("dispose");
+        WaitForZeroHold();
         DisposeTickTimer();
         _server.StatusChanged -= OnServerStatusChanged;
         _settings.Changed -= OnSettingsChanged;

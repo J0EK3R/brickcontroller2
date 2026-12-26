@@ -71,7 +71,7 @@ public sealed class DisconnectDeviceTool : ControlToolBase
             throw ControlErrors.Make(ControlErrors.NotOwned, $"Device '{device.Id}' is connected by the app, not by MCP.");
         }
 
-        var outcome = await Session.ReleaseAsync(device, "tool", TimeSpan.FromMilliseconds(timeoutMs), cancellationToken);
+        var outcome = await Session.ReleaseAsync(device, "tool", TimeSpan.FromMilliseconds(timeoutMs), cancellationToken, _time.GetElapsedTime(started));
         if (outcome.UiUnavailable)
         {
             throw ControlErrors.Make(ControlErrors.UiUnavailable, "The UI thread did not start the disconnect; the outputs are stopped but the device is still connected.");
