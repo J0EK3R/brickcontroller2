@@ -557,8 +557,27 @@ public sealed class ControlTestDevice : Device
         return Result;
     }
 
+    /// <summary>
+    /// Clock for <see cref="Timeline"/> (set by the harness).
+    /// </summary>
+    public Func<DateTimeOffset>? Now { get; set; }
+
+    /// <summary>
+    /// Everything the device was asked to do, in order, with the time of the fake clock: ("set", channel, value) and ("disconnect", -1, 0).
+    /// </summary>
+    public List<(DateTimeOffset Time, string Kind, int Channel, float Value)> Timeline { get; } = [];
+
+    private void Record(string kind, int channel, float value)
+    {
+        lock (Timeline)
+        {
+            Timeline.Add((Now?.Invoke() ?? default, kind, channel, value));
+        }
+    }
+
     public override async Task DisconnectAsync()
     {
+        Record("disconnect", -1, 0F);
         DisconnectCalls++;
         Force(DeviceState.Disconnecting);
         if (_handler is not null)
@@ -588,6 +607,7 @@ public sealed class ControlTestDevice : Device
             throw new InvalidOperationException("channel failure");
         }
 
+        Record("set", channel, value);
         lock (Outputs)
         {
             Outputs.Add((channel, value));
@@ -878,6 +898,9 @@ public sealed class ControlHarness : IDisposable
         Raw = new RawSender(Registry, Audit, Clock);
         Advertiser = new RawAdvertiser(new Lazy<IBluetoothLEService>(() => Gated), Clock, Audit);
         Session = new ControlSession(Server.Object, Settings, new Lazy<IBackgroundService>(() => Background), Registry, Leases, Raw, Advertiser, Probe, Dispatcher, Audit, Clock);
+        // Most tests use a clock that never moves on its own: without this a release shortly after a drive would wait forever.
+        // ControlZeroHoldTests switches the real hold back on.
+        Session.MinZeroHold = TimeSpan.Zero;
         Session.Start();
         Gate = new ControlGate(Settings, Audit);
         Gated = new GatedBluetoothLEService(Ble, Registry, new DeviceListLookup(Devices, new TwProfile()), Clock);
@@ -951,7 +974,10 @@ public sealed class ControlHarness : IDisposable
     internal ControlTestDevice AddDevice(string address = "AA", int channels = 4, DeviceState state = DeviceState.Disconnected, bool withSettings = false, IDeviceRepository? repository = null,
         DeviceType deviceType = DeviceType.SBrick, bool usesBle = true)
     {
-        var device = new ControlTestDevice(address, Gated, channels, withSettings: withSettings, repository: repository, deviceType: deviceType, usesBle: usesBle);
+        var device = new ControlTestDevice(address, Gated, channels, withSettings: withSettings, repository: repository, deviceType: deviceType, usesBle: usesBle)
+        {
+            Now = () => Clock.GetUtcNow(),
+        };
         device.Force(state);
         Devices.Add(device);
         return device;
@@ -1009,6 +1035,8 @@ public sealed class ControlHarness : IDisposable
 
     public void Dispose()
     {
+        // The dispose of the session would block on a fake clock that nobody advances any more.
+        Session.MinZeroHold = TimeSpan.Zero;
         Session.Dispose();
         Advertiser.Dispose();
         Leases.Dispose();
