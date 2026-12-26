@@ -450,13 +450,10 @@ public class ControlRawToolTests : IDisposable
         // A send_raw that holds the raw lock but has not reached the wire yet.
         using var driveLock = await _h.Raw.TryLockAsync(device, TimeSpan.FromSeconds(1), default);
         var stop = _h.Raw.SendStopAsync(device, "test");
-        for (var i = 0; i < 15; i++)
-        {
-            _h.Clock.Advance(TimeSpan.FromMilliseconds(100)); // the lock wait of the stop runs out: it is written without the lock
-            await Task.Yield();
-        }
 
-        await WaitFor(() => ble.Snapshot().Length >= 2);
+        // The lock wait of the stop runs out with the fake clock: it is written without the lock.
+        await _h.PumpUntil(() => ble.Snapshot().Length >= 2, 100);
+        ble.Snapshot().Length.Should().BeGreaterThanOrEqualTo(2);
         var wrapper = _h.Registry.Get(TestIds.Of("AA"))!.Wrapper!;
         await wrapper.WriteRawAsync([Encoding.ASCII.GetBytes(Drive)], TimeSpan.FromSeconds(1), default); // the late drive
         driveLock!.Dispose();
