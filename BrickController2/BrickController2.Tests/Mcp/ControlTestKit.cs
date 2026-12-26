@@ -1004,6 +1004,16 @@ public sealed class ControlHarness : IDisposable
         }
     }
 
+    /// <summary>
+    /// Like <see cref="Pump"/> but with a real millisecond per step (see <see cref="PumpUntil"/>): for tasks that wait on work of
+    /// other threads, e.g. a raw stop that must reach its write before the fake clock runs through its waits.
+    /// </summary>
+    public async Task PumpWithRealTime(Task task, int stepMs = 5)
+    {
+        await PumpUntil(() => task.IsCompleted, stepMs);
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     public void Dispose()
     {
         // The dispose of the session would block on a fake clock that nobody advances any more.
