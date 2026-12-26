@@ -275,6 +275,45 @@ public class ControlNavigateTests : IDisposable
     }
 
     [Fact]
+    public async Task Back_ReportsWhereTheTimeWent_TheWatchOfADevicePageIsTheWatchWindow()
+    {
+        var device = _h.AddDevice("AA");
+        _h.Navigator.Push(Page("device", deviceId: device.Id));
+
+        var json = await NavPumped("""{"action":"back"}""");
+
+        var phases = json["phasesMs"]!.AsObject();
+        phases.Select(p => p.Key).Should().Equal("readMs", "closeMs", "openMs", "settleMs", "watchMs", "probeMs");
+        phases["watchMs"]!.GetValue<long>().Should().BeInRange(3000, 3100, "the default watch window of 3 s runs after a page that names a device");
+        phases["openMs"]!.GetValue<long>().Should().Be(0, "a close does not open");
+        json["elapsedMs"]!.GetValue<long>().Should().BeGreaterThanOrEqualTo(phases["watchMs"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task Back_OfThePageWithoutDevices_HasNoWatchAndNoSettlePhase()
+    {
+        _h.Navigator.Push(Page("settings"));
+
+        var json = await Nav("""{"action":"back"}""");
+
+        var phases = json["phasesMs"]!.AsObject();
+        phases["watchMs"]!.GetValue<long>().Should().Be(0);
+        phases["settleMs"]!.GetValue<long>().Should().Be(0);
+        json["elapsedMs"]!.GetValue<long>().Should().Be(0, "with the fake clock nothing passes");
+    }
+
+    [Fact]
+    public async Task Open_AndHome_AlwaysReportAllSixPhaseKeys()
+    {
+        var opened = await Nav("""{"action":"open","page":"settings"}""");
+        var home = await Nav("""{"action":"home"}""");
+
+        opened["phasesMs"]!.AsObject().Should().ContainKeys("readMs", "closeMs", "openMs", "settleMs", "watchMs", "probeMs");
+        home["alreadyHome"]!.GetValue<bool>().Should().BeFalse("the opened page is closed again");
+        home["phasesMs"]!.AsObject().Should().HaveCount(6);
+    }
+
+    [Fact]
     public async Task Back_OnTheStartPage_ReportsAlreadyHome()
     {
         var json = await Nav("""{"action":"back"}""");

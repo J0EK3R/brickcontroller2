@@ -62,7 +62,7 @@ public sealed class NavigateTool : ControlToolBase
         + "connected for 2 s without interruption, or until the opened page closed itself, up to timeoutMs (default 15000). Any navigate call is refused with navigation_busy while a device of an open page is still connecting or "
         + "disconnecting: wait a moment and retry (changing pages then can leave a reconnect loop of a closed page behind). After home / back the tool watches the devices of "
         + "the closed pages for watchMs; a device the app (re)connects although no open page uses it is listed in orphanedDevices, and only an app restart stops that. "
-        + "The answer lists closedPages / openedPage, devicesStillBusy, orphanedDevices and the pages after the change.";
+        + "The answer lists closedPages / openedPage, devicesStillBusy, orphanedDevices and the pages after the change; phasesMs shows where the time went (readMs, closeMs / openMs, settleMs, watchMs, probeMs) and elapsedMs is the total on the server.";
 
     /// <inheritdoc />
     public override JsonObject CreateInputSchema()
@@ -99,19 +99,23 @@ public sealed class NavigateTool : ControlToolBase
         Gate.RequireControl();
         var request = NavigateArgs.Parse(arguments);
         var started = _time.GetTimestamp();
+        var phases = new NavigatePhases(_time);
         var result = request.Action == NavigateAction.Open
-            ? await OpenAsync(request, cancellationToken)
-            : await CloseAsync(request, cancellationToken);
-        result["devicesInUse"] = await UiStateJson.DevicesInUseAsync(Session, _time, cancellationToken);
-        result["elapsedMs"] = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+            ? await OpenAsync(request, phases, cancellationToken)
+            : await CloseAsync(request, phases, cancellationToken);
+        result["devicesInUse"] = await phases.TimeAsync("probeMs", () => UiStateJson.DevicesInUseAsync(Session, _time, cancellationToken));
+        var elapsed = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+        result["elapsedMs"] = elapsed;
+        result["phasesMs"] = phases.ToJson();
+        _audit.Info($"navigate {request.Action.ToString().ToLowerInvariant()} took {elapsed} ms ({phases})");
         return result;
     }
 
     // home / back: read the stack, close, wait until the devices of the closed pages settled.
-    private async Task<JsonObject> CloseAsync(NavigateRequest request, CancellationToken token)
+    private async Task<JsonObject> CloseAsync(NavigateRequest request, NavigatePhases phases, CancellationToken token)
     {
         var action = request.Action == NavigateAction.Home ? "home" : "back";
-        var before = await ReadPagesAsync(token);
+        var before = await phases.TimeAsync("readMs", () => ReadPagesAsync(token));
         RequireNotBusy(before);
         if (before.Count <= 1)
         {
@@ -125,14 +129,14 @@ public sealed class NavigateTool : ControlToolBase
         IReadOnlyList<UiPage> after;
         try
         {
-            after = await UiStateJson.OnUiThreadAsync(
+            after = await phases.TimeAsync("closeMs", () => UiStateJson.OnUiThreadAsync(
                 Session,
                 async () =>
                 {
                     await (request.Action == NavigateAction.Home ? _navigator.CloseToRootAsync(closed) : _navigator.CloseTopAsync(closed));
                     return _navigator.GetPages();
                 },
-                token);
+                token));
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or McpToolException))
         {
@@ -141,11 +145,11 @@ public sealed class NavigateTool : ControlToolBase
         }
 
         _audit.Info($"navigate {action}: closed [{Names(closed)}]");
-        var busy = await SettleAsync(closed, after, request.TimeoutMs, token);
+        var busy = await phases.TimeAsync("settleMs", () => SettleAsync(closed, after, request.TimeoutMs, token));
 
         // The watch shares the timeoutMs budget with the settle wait, so the whole call stays bounded.
         var window = TimeSpan.FromMilliseconds(Math.Min(request.WatchMs, Math.Max(0, request.TimeoutMs - _time.GetElapsedTime(started).TotalMilliseconds)));
-        var orphaned = await WatchAsync(closed, after, window, token);
+        var orphaned = await phases.TimeAsync("watchMs", () => WatchAsync(closed, after, window, token));
         if (orphaned.Count > 0)
         {
             _audit.Warning($"navigate {action}: orphaned device connection(s) [{string.Join(", ", orphaned)}] reconnected by the app without an open page; restart the app");
@@ -155,21 +159,21 @@ public sealed class NavigateTool : ControlToolBase
     }
 
     // open: resolve every id and check ownership first, then one dispatch that opens the page and reads the stack.
-    private async Task<JsonObject> OpenAsync(NavigateRequest request, CancellationToken token)
+    private async Task<JsonObject> OpenAsync(NavigateRequest request, NavigatePhases phases, CancellationToken token)
     {
         var open = Resolve(request);
-        RequireNotBusy(await ReadPagesAsync(token));
+        RequireNotBusy(await phases.TimeAsync("readMs", () => ReadPagesAsync(token)));
         IReadOnlyList<UiPage> after;
         try
         {
-            after = await UiStateJson.OnUiThreadAsync(
+            after = await phases.TimeAsync("openMs", () => UiStateJson.OnUiThreadAsync(
                 Session,
                 async () =>
                 {
                     await _navigator.OpenAsync(open);
                     return _navigator.GetPages();
                 },
-                token);
+                token));
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or McpToolException))
         {
@@ -178,7 +182,7 @@ public sealed class NavigateTool : ControlToolBase
         }
 
         _audit.Info($"navigate open {request.Page} {Arguments(request)}");
-        var busy = await SettleOpenedAsync(open, after.Count, request.TimeoutMs, token);
+        var busy = await phases.TimeAsync("settleMs", () => SettleOpenedAsync(open, after.Count, request.TimeoutMs, token));
         return Describe("open", [], after.FirstOrDefault(), after, busy, [], alreadyHome: false);
     }
 
