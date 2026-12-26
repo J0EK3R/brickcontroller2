@@ -45,6 +45,7 @@ tool interface; the single place is `Protocol/McpServerVersion.cs`. It is not a 
 * PATCH: behaviour fix without interface change.
 
 Every change to MCP tools (any mcp* block) bumps the version in the same commit.
+* 1.11.0: `navigate` answers carry `phasesMs`; `set_output` / `get_ble_traffic` carry `warnings` while Bluetooth is off or not available; importing the same changed bundle twice recognises the renamed copy (`identical` / `reused`). 1.10.x is used by the Linux shaper branch, so this is deliberately above it.
 
 ## What is captured
 * Trace: `ILogger` output, `Helpers/Log` messages (any build, via the log sink), `Trace`/`Debug` output (DEBUG builds), device events, unhandled exceptions, MCP audit lines.
