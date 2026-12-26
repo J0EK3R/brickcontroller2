@@ -73,6 +73,29 @@ public static class NameResolver
     }
 
     /// <summary>
+    /// The number of a copy name: <c>"Test 3"</c> is copy 3 of <c>"Test"</c> (the names <see cref="Unique"/> hands out).
+    /// </summary>
+    /// <param name="baseName">The name of the original.</param>
+    /// <param name="candidate">The name of a stored item.</param>
+    /// <returns>The copy number (1 to 999), or null when the candidate is not a copy name of the original.</returns>
+    public static int? CopyNumber(string baseName, string candidate)
+    {
+        if (candidate.Length <= baseName.Length + 1
+            || !candidate.StartsWith(baseName, StringComparison.OrdinalIgnoreCase)
+            || candidate[baseName.Length] != ' ')
+        {
+            return null;
+        }
+
+        var digits = candidate[(baseName.Length + 1)..];
+
+        // Plain digits only, no sign, no leading zero, no trailing text ("Test 1a", "Test 01" are not copies).
+        return digits.All(char.IsAsciiDigit) && digits[0] != '0' && int.TryParse(digits, out var number) && number <= MaxSuffix
+            ? number
+            : null;
+    }
+
+    /// <summary>
     /// Whether a name is used by any item of the list (case-insensitive).
     /// </summary>
     /// <param name="names">The used names.</param>

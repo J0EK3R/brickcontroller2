@@ -201,7 +201,8 @@ Read tools (`list_creations`, `export_creations`, `validate_creation`, `list_seq
 ### Import and replace semantics
 * Order: sequences first (creations reference them by name), then creations, one item at a time. The first failing write ends the import: `partial_write` lists `Written` and `Not written`
   (`store_failed` when nothing was written). Run it again with `onConflict: skip`: items with identical content are recognised (`identical`, `reused`) and never rewritten, so a restore is idempotent.
-* Names are compared case-insensitively. `rename` writes `name 1`, `name 2` ... (up to 999). A sequence with the same name but other content is imported under a new name and the imported actions are rewritten to it;
+* Names are compared case-insensitively. `rename` writes `name 1`, `name 2` ... (up to 999); when a stored copy `name N` (digits only) already has the imported content, nothing is written and the item is reported
+  as `identical` (`reused` for a sequence imported together with creations) under that copy's name and id, so importing the same changed bundle twice creates one copy. A sequence with the same name but other content is imported under a new name and the imported actions are rewritten to it;
   `skip` keeps the stored sequence (warning); `replace` updates it in place (one row, id and name stay, references stay valid).
 * Creation `replace`: the new copy is inserted under a temporary name `"<name> [import xxxxxxxx]"`, verified (profiles, events, actions), then the old creation is deleted and the copy renamed. A failure leaves at least one
   complete copy (`partial_write` names the temporary name); the creation gets a **new id**, so clients must list again. Deleting a creation never deletes sequences.
