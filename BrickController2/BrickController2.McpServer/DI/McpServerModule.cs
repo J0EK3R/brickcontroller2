@@ -5,6 +5,7 @@ using Autofac;
 using BrickController2.Extensions;
 using BrickController2.McpServer.Access;
 using BrickController2.McpServer.Ble;
+using BrickController2.McpServer.Control;
 using BrickController2.McpServer.Diagnostics;
 using BrickController2.McpServer.Hosting;
 using BrickController2.McpServer.Localization;
@@ -69,6 +70,7 @@ public sealed class McpServerModule : Module
     {
         builder.RegisterInstance(TimeProvider.System).As<TimeProvider>().SingleInstance().IfNotRegistered(typeof(TimeProvider));
         builder.RegisterType<McpRuntimeState>().AsSelf().SingleInstance();
+        builder.RegisterType<TransmitterCheck>().AsSelf().SingleInstance();
         builder.RegisterType<TraceBuffer>().AsSelf().SingleInstance();
         builder.RegisterType<BleTrafficBuffer>().AsSelf().SingleInstance();
         builder.RegisterType<OutputTracker>().AsSelf().SingleInstance();
