@@ -205,8 +205,7 @@ public class ControlStopRaceTests : IDisposable
 
         var stop = Task.Run(() => _h.Session.EmergencyStop("stop_all"));
         // A real millisecond per step: the stop thread must reach the write (and the hook) before the fake clock runs through its waits.
-        await _h.PumpUntil(() => stop.IsCompleted);
-        await stop;
+        await _h.PumpWithRealTime(stop);
 
         refusal.Should().StartWith("device_busy");
         rawRefusal!.Code.Should().Be("device_busy");
@@ -319,8 +318,7 @@ public class ControlStopRaceTests : IDisposable
         _h.Ble.For("AA").OnWrite = (_, _) => Task.FromResult(false); // the stop telegram can never be written
 
         var stop = _h.Raw.SendStopAsync(a, "test");
-        await _h.PumpUntil(() => stop.IsCompleted);
-        await stop;
+        await _h.PumpWithRealTime(stop);
         for (var i = 0; i < 400 && _h.Leases.LeaseCount > 0; i++)
         {
             await Task.Delay(5);
