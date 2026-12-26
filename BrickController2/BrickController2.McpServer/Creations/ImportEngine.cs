@@ -193,7 +193,7 @@ public sealed class ImportEngine
         foreach (var dto in sequences)
         {
             var existing = manager.Sequences.FirstOrDefault(s => NameResolver.Same(s.Name, dto.Name));
-            var step = PlanSequence(dto, existing, sequenceMode, options.CreationsPart, name => reserved.Contains(name) || manager.Sequences.Any(s => NameResolver.Same(s.Name, name)), warnings);
+            var step = PlanSequence(dto, existing, manager.Sequences, sequenceMode, options.CreationsPart, name => reserved.Contains(name) || manager.Sequences.Any(s => NameResolver.Same(s.Name, name)), warnings);
             reserved.Add(step.FinalName);
             nameMap[dto.Name] = step.FinalName;
             steps.Add(step);
@@ -208,7 +208,7 @@ public sealed class ImportEngine
             }
 
             var existing = manager.Creations.FirstOrDefault(c => NameResolver.Same(c.Name, dto.Name));
-            var step = PlanCreation(dto, existing, options.OnConflict, name => reserved.Contains(name) || manager.Creations.Any(c => NameResolver.Same(c.Name, name)));
+            var step = PlanCreation(dto, existing, manager.Creations, options.OnConflict, name => reserved.Contains(name) || manager.Creations.Any(c => NameResolver.Same(c.Name, name)));
             reserved.Add(step.FinalName);
             steps.Add(step);
         }
@@ -247,7 +247,7 @@ public sealed class ImportEngine
         return bundle.Sequences.Where(s => used.Contains(s.Name)).ToList();
     }
 
-    private static Step PlanSequence(BundleSequence dto, Sequence? existing, ConflictMode mode, bool withCreations, Func<string, bool> taken, List<string> warnings)
+    private static Step PlanSequence(BundleSequence dto, Sequence? existing, IEnumerable<Sequence> stored, ConflictMode mode, bool withCreations, Func<string, bool> taken, List<string> warnings)
     {
         Step Make(string finalName, string action, Sequence? target = null) => new()
         {
@@ -257,7 +257,7 @@ public sealed class ImportEngine
             Action = action,
             Sequence = dto,
             ExistingSequence = target ?? existing,
-            Id = existing?.Id,
+            Id = (target ?? existing)?.Id,
         };
 
         if (existing is null)
@@ -280,23 +280,30 @@ public sealed class ImportEngine
             case ConflictMode.Replace:
                 return Make(existing.Name, "replaced");
             default:
+                // An earlier rename of this very content ("name 1") is reused instead of creating "name 2".
+                var copy = FindCopy(dto.Name, stored, s => s.Name, s => BundleWriter.SameContent(ModelMapper.FromModel(s), dto));
+                if (copy is not null)
+                {
+                    return Make(copy.Name, withCreations ? "reused" : "identical", copy);
+                }
+
                 var step = Make(NameResolver.Unique(dto.Name, taken, "sequence"), "renamed", null);
                 step.Id = null;
                 return step;
         }
     }
 
-    private static Step PlanCreation(BundleCreation dto, Creation? existing, ConflictMode mode, Func<string, bool> taken)
+    private static Step PlanCreation(BundleCreation dto, Creation? existing, IEnumerable<Creation> stored, ConflictMode mode, Func<string, bool> taken)
     {
-        Step Make(string finalName, string action) => new()
+        Step Make(string finalName, string action, Creation? target = null) => new()
         {
             Kind = "creation",
             Name = dto.Name,
             FinalName = finalName,
             Action = action,
             Creation = dto,
-            ExistingCreation = existing,
-            Id = action is "renamed" or "created" ? null : existing?.Id,
+            ExistingCreation = target ?? existing,
+            Id = action is "renamed" or "created" ? null : (target ?? existing)?.Id,
         };
 
         if (existing is null)
@@ -310,13 +317,30 @@ public sealed class ImportEngine
             return Make(existing.Name, "identical");
         }
 
-        return mode switch
+        switch (mode)
         {
-            ConflictMode.Skip => Make(existing.Name, "skipped"),
-            ConflictMode.Replace => Make(existing.Name, "replaced"),
-            _ => Make(NameResolver.Unique(dto.Name, taken, "creation"), "renamed"),
-        };
+            case ConflictMode.Skip:
+                return Make(existing.Name, "skipped");
+            case ConflictMode.Replace:
+                return Make(existing.Name, "replaced");
+            default:
+                // An earlier rename of this very content ("name 1") is reused instead of creating "name 2".
+                var copy = FindCopy(dto.Name, stored, c => c.Name, c => BundleWriter.Canonical(ModelMapper.FromModel(c)) == BundleWriter.Canonical(dto));
+                return copy is not null
+                    ? Make(copy.Name, "identical", copy)
+                    : Make(NameResolver.Unique(dto.Name, taken, "creation"), "renamed");
+        }
     }
+
+    // The stored copy ("name 1", "name 2" ... lowest number first) of an item whose content equals the bundle's, or null.
+    private static T? FindCopy<T>(string baseName, IEnumerable<T> stored, Func<T, string> nameOf, Func<T, bool> sameContent)
+        where T : class
+        => stored
+            .Select(item => (Item: item, Number: NameResolver.CopyNumber(baseName, nameOf(item))))
+            .Where(x => x.Number is not null)
+            .OrderBy(x => x.Number)
+            .Select(x => x.Item)
+            .FirstOrDefault(sameContent);
 
     // Items that a replace would overwrite must not be open on a page. A dry run only reports the refusal.
     private static void CheckInUse(GatewayScope scope, List<Step> steps, bool dryRun, List<string> warnings)
