@@ -143,6 +143,9 @@ public sealed class OutputLeaseManager : IDisposable
     private readonly Dictionary<(string Device, int Channel), Lease> _leases = [];
     private readonly Dictionary<string, RawHold> _holds = [];
     private readonly ConcurrentDictionary<string, object> _deviceLocks = new();
+    // Last value written per channel and time of the last REAL value change per device (see RemainingZeroHold).
+    private readonly ConcurrentDictionary<(string Device, int Channel), float> _lastValues = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastChange = new();
     private readonly KeyedRateLimit _setRate;
     private ITimer? _timer;
     private int _ticking;
@@ -252,7 +255,7 @@ public sealed class OutputLeaseManager : IDisposable
             }
 
             device.SetOutput(channel, value);
-            _outputs.Set(device.Id, channel, value);
+            Wrote(device.Id, channel, value);
             lock (_table)
             {
                 var key = (device.Id, channel);
@@ -274,6 +277,39 @@ public sealed class OutputLeaseManager : IDisposable
 
         EnsureTimer();
         return info;
+    }
+
+    // Remembers a value that was written to the device. Only a value that differs from the previous one counts as a change and
+    // restarts the zero hold clock of the device (a repeated write of the same value is not new information for the hub; a
+    // channel never written is assumed to be at zero, like after a connect).
+    private void Wrote(string deviceId, int channel, float value)
+    {
+        _outputs.Set(deviceId, channel, value);
+        var previous = _lastValues.TryGetValue((deviceId, channel), out var old) ? old : 0F;
+        _lastValues[(deviceId, channel)] = value;
+        if (previous != value)
+        {
+            _lastChange[deviceId] = _time.GetUtcNow();
+        }
+    }
+
+    /// <summary>
+    /// How much longer a connected device must stay connected so that its last output change had <paramref name="minHold"/> to
+    /// reach the air. Advertising hubs send a change only with the next round of their output loop, so a link that is closed
+    /// right after a zero would take the zero with it. Measured from the last real value change (after a stop: the zero).
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <param name="minHold">Time a change needs to be on air.</param>
+    /// <returns>The remaining time, zero for an unknown, idle or not connected device.</returns>
+    public TimeSpan RemainingZeroHold(Device device, TimeSpan minHold)
+    {
+        if (device.DeviceState != DeviceState.Connected || !_lastChange.TryGetValue(device.Id, out var changed))
+        {
+            return TimeSpan.Zero;
+        }
+
+        var remaining = minHold - (_time.GetUtcNow() - changed);
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
     // The stop gate first, then the owner's guard; both are evaluated under the device lock of the write.
@@ -329,7 +365,7 @@ public sealed class OutputLeaseManager : IDisposable
             }
 
             device.SetOutput(channel, value);
-            _outputs.Set(device.Id, channel, value);
+            Wrote(device.Id, channel, value);
             var lease = new Lease(device, channel, value, servo, _time.GetUtcNow().AddMilliseconds(ttlMs));
             lock (_table)
             {
@@ -367,7 +403,7 @@ public sealed class OutputLeaseManager : IDisposable
             if (device.DeviceState == DeviceState.Connected)
             {
                 device.SetOutput(channel, 0F);
-                _outputs.Set(device.Id, channel, 0F);
+                Wrote(device.Id, channel, 0F);
             }
 
             RemoveLease((device.Id, channel), previous.Lease);
@@ -402,7 +438,7 @@ public sealed class OutputLeaseManager : IDisposable
                     try
                     {
                         device.SetOutput(channel, 0F);
-                        _outputs.Set(device.Id, channel, 0F);
+                        Wrote(device.Id, channel, 0F);
                         stopped.Add(channel);
                     }
                     catch (Exception ex)
@@ -652,7 +688,7 @@ public sealed class OutputLeaseManager : IDisposable
             try
             {
                 lease.Device.SetOutput(lease.Channel, 0F);
-                _outputs.Set(lease.Device.Id, lease.Channel, 0F);
+                Wrote(lease.Device.Id, lease.Channel, 0F);
                 RemoveLease(key, lease);
                 _audit.Info($"lease expired dev={lease.Device.Id} ch={lease.Channel}{(lease.Servo ? " (servo to centre)" : string.Empty)}");
             }
