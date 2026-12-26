@@ -12,6 +12,7 @@ using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.DeviceManagement.Macros;
 using BrickController2.Helpers;
+using BrickController2.UI.Helpers;
 using BrickController2.UI.Services.Help;
 using BrickController2.PlatformServices.InputDevice;
 using BrickController2.UI.Commands;
@@ -36,17 +37,23 @@ namespace BrickController2.UI.ViewModels
         private bool _reconnect = false;
         private bool _isDisappearing = false;
         private bool _macrosLoaded;
+        // what the sliders wrote lately, decides how long closing the page has to hold for the zero to go on air
+        private readonly OutputActivity _outputActivity;
+        private readonly TimeProvider _timeProvider;
 
         public DevicePageViewModel(
             INavigationService navigationService,
             ITranslationService translationService,
             IDeviceManager deviceManager,
             IDialogService dialogService,
-            NavigationParameters parameters)
+            NavigationParameters parameters,
+            TimeProvider? timeProvider = null)
             : base(navigationService, translationService)
         {
             _deviceManager = deviceManager;
             _dialogService = dialogService;
+            _timeProvider = timeProvider ?? TimeProvider.System;
+            _outputActivity = new OutputActivity(_timeProvider);
 
             Device = parameters.Get<Device>("device");
             DeviceOutputs = Enumerable
@@ -286,7 +293,9 @@ namespace BrickController2.UI.ViewModels
                 await _connectionTask;
             }
 
-            await Device.DisconnectAsync();
+            // set all outputs to zero (and give an advertising device time to send it) before the device is released
+            await DeviceRelease.ZeroAndDisconnectAsync(Device, _outputActivity.RemainingHold(), _timeProvider);
+            _outputActivity.Reset();
         }
 
         private async Task OpenDeviceSettingsAsync()
@@ -355,6 +364,9 @@ namespace BrickController2.UI.ViewModels
 
         private async Task ConnectAsync()
         {
+            // a release of this device by the page that was just closed may still be holding the device
+            await DeviceRelease.WaitPendingReleaseAsync(Device);
+
             while (!(_connectionTokenSource?.IsCancellationRequested ?? false))
             {
                 if (Device.DeviceState != DeviceState.Connected)
@@ -651,7 +663,9 @@ namespace BrickController2.UI.ViewModels
                 set
                 {
                     _output = value;
-                    Device.SetOutput(Channel, (float)value / MaxValue);
+                    var output = (float)value / MaxValue;
+                    Device.SetOutput(Channel, output);
+                    _pageViewModel._outputActivity.Note(Channel, output);
                     RaisePropertyChanged();
                 }
             }

@@ -4,9 +4,11 @@ using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.InputDevice;
 using BrickController2.PlatformServices.InputDeviceService;
 using BrickController2.UI.Commands;
+using BrickController2.UI.Helpers;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Navigation;
 using BrickController2.UI.Services.Translation;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -30,6 +32,9 @@ namespace BrickController2.UI.ViewModels
         private Task? _connectionTask;
         private CancellationTokenSource? _connectionTokenSource;
         private bool _isDisappearing = false;
+        // set as soon as an input event was played: a button toggle or a sequence can leave an output driven, so closing the page then always holds
+        private readonly OutputActivity _outputActivity;
+        private readonly TimeProvider _timeProvider;
 
         public PlayerPageViewModel(
             INavigationService navigationService,
@@ -38,9 +43,12 @@ namespace BrickController2.UI.ViewModels
             IDialogService dialogService,
             IInputDeviceEventService gameControllerService,
             IPlayLogic playLogic,
-            NavigationParameters parameters)
+            NavigationParameters parameters,
+            TimeProvider? timeProvider = null)
             : base(navigationService, translationService)
         {
+            _timeProvider = timeProvider ?? TimeProvider.System;
+            _outputActivity = new OutputActivity(_timeProvider);
             _deviceManager = deviceManager;
             _dialogService = dialogService;
             _inputDeviceEventService = gameControllerService;
@@ -174,6 +182,9 @@ namespace BrickController2.UI.ViewModels
 
         private async Task ConnectDevicesAsync()
         {
+            // a release of these devices by the page that was just closed may still be holding them
+            await DeviceRelease.WaitPendingReleasesAsync(_devices);
+
             while (!(_connectionTokenSource?.IsCancellationRequested ?? false))
             {
                 var deviceToConnectTo = GetNextDeviceToConnectTo();
@@ -306,14 +317,9 @@ namespace BrickController2.UI.ViewModels
 
         private async Task DisconnectDevicesAsync()
         {
-            var tasks = new List<Task>();
-
-            foreach (var device in _devices)
-            {
-                tasks.Add(device.DisconnectAsync());
-            }
-
-            await Task.WhenAll(tasks);
+            // set all outputs to zero and give advertising devices time to send it (one hold for all devices) before releasing them
+            await DeviceRelease.ZeroAndDisconnectAsync(_devices.ToList(), _outputActivity.RemainingHold(), _timeProvider);
+            _outputActivity.Reset();
         }
 
         private void OnDeviceDisconnected(Device device)
@@ -355,6 +361,7 @@ namespace BrickController2.UI.ViewModels
 
         private void GameControllerEventHandler(object sender, InputDeviceEventArgs e)
         {
+            _outputActivity.MarkDriven();
             _playLogic?.ProcessGameControllerEvent(e);
         }
     }
