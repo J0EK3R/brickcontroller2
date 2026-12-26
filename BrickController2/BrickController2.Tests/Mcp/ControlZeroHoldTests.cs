@@ -55,15 +55,7 @@ public class ControlZeroHoldTests : IDisposable
     // Moves the fake clock in small steps until the condition holds (the code under test reaches its timers on other threads).
     private async Task PumpUntil(Func<bool> condition)
     {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(10))
-        {
-            _h.Clock.Advance(Ms(5));
-
-            // A real millisecond per step gives the code under test (other threads) time to react before the clock moves on.
-            await Task.Delay(1);
-        }
-
+        await _h.PumpUntil(condition);
         condition().Should().BeTrue("the release must finish once the fake clock passed the hold");
     }
 

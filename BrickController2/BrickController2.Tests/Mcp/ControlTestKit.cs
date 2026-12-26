@@ -988,6 +988,22 @@ public sealed class ControlHarness : IDisposable
         await task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    /// <summary>
+    /// Slower than <see cref="Pump"/> (a real millisecond per step), use it where a test waits for work on other threads.
+    /// Advances the fake clock in small steps until the condition holds or 10 s of real time passed. Every step waits a real
+    /// millisecond, so code under test that runs on other threads (stop paths, retries) can react before the clock moves
+    /// on. The condition is not asserted: callers assert their own expectation afterwards.
+    /// </summary>
+    public async Task PumpUntil(Func<bool> condition, int stepMs = 5)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Clock.Advance(TimeSpan.FromMilliseconds(stepMs));
+            await Task.Delay(1);
+        }
+    }
+
     public void Dispose()
     {
         // The dispose of the session would block on a fake clock that nobody advances any more.
