@@ -136,22 +136,101 @@ public sealed class CreationToolTests
         var renamed = await Run(rig.Import, ImportArgs(bundle));
         renamed["written"]![0]!["finalName"]!.GetValue<string>().Should().Be("Car 1");
         var again = await Run(rig.Import, ImportArgs(bundle));
-        again["written"]![0]!["finalName"]!.GetValue<string>().Should().Be("Car 2", "identical content only counts under the same name");
-        rig.Manager.Creations.Select(c => c.Name).Should().Equal("Car", "Car 1", "Car 2");
+        again["written"]![0]!["action"]!.GetValue<string>().Should().Be("identical", "the renamed copy \"Car 1\" already holds this content");
+        again["written"]![0]!["finalName"]!.GetValue<string>().Should().Be("Car 1");
+        again["written"]![0]!["id"]!.GetValue<int>().Should().Be(rig.Manager.Creations.Single(c => c.Name == "Car 1").Id);
+        rig.Manager.Creations.Select(c => c.Name).Should().Equal("Car", "Car 1");
 
         var skipped = await Run(rig.Import, ImportArgs(bundle, "\"onConflict\":\"skip\""));
         skipped["written"]![0]!["action"]!.GetValue<string>().Should().Be("skipped");
-        rig.Manager.Creations.Should().HaveCount(3);
+        rig.Manager.Creations.Should().HaveCount(2);
 
         var oldId = original.Id;
         var replaced = await Run(rig.Import, ImportArgs(bundle, "\"onConflict\":\"replace\""));
         replaced["written"]![0]!["action"]!.GetValue<string>().Should().Be("replaced");
         var reloaded = await rig.ReloadAsync();
-        reloaded.Creations.Should().HaveCount(3);
+        reloaded.Creations.Should().HaveCount(2);
         var car = reloaded.Creations.Single(c => c.Name == "Car");
         car.Id.Should().NotBe(oldId, "replace gives the creation a new id");
         car.ControllerProfiles[0].ControllerEvents[0].ControllerActions[0].MaxOutputPercent.Should().Be(33);
-        (await rig.RowsAsync("Creation")).Should().Be(3);
+        (await rig.RowsAsync("Creation")).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Import_TwiceWithAChangedSequenceAndACreationPlayingIt_CreatesTheCopiesOnlyOnce()
+    {
+        using var rig = new CreationRig();
+        await rig.AddSequenceAsync("Wave", points: [(0.5f, 500)]);
+        await rig.AddCreationAsync("Car", sequence: "Wave");
+        var bundle = BundleOf(await Run(rig.Export, """{"creations":["Car"]}"""));
+        bundle["sequences"]![0]!["controlPoints"]![0]!["durationMs"] = 900;
+        bundle["creations"]![0]!["profiles"]![0]!["events"]![0]!["actions"]![0]!["maxOutputPercent"] = 33;
+
+        var first = await Run(rig.Import, ImportArgs(bundle));
+        var second = await Run(rig.Import, ImportArgs(bundle));
+        var dry = await Run(rig.Import, ImportArgs(bundle, "\"dryRun\":true"));
+
+        first["written"]!.AsArray().Select(i => i!["finalName"]!.GetValue<string>()).Should().Equal("Wave 1", "Car 1");
+        foreach (var report in new[] { second["written"]!, dry["plan"]! })
+        {
+            report.AsArray().Select(i => i!["action"]!.GetValue<string>()).Should().Equal("reused", "identical");
+            report.AsArray().Select(i => i!["finalName"]!.GetValue<string>()).Should().Equal("Wave 1", "Car 1");
+        }
+
+        rig.Manager.Sequences.Select(s => s.Name).Should().Equal("Wave", "Wave 1");
+        rig.Manager.Creations.Select(c => c.Name).Should().Equal("Car", "Car 1");
+    }
+
+    [Fact]
+    public async Task Import_ACopyWithOtherContentOrANameThatIsNoCopy_StillGetsANewName()
+    {
+        using var rig = new CreationRig();
+        await rig.AddCreationAsync("Car");
+        var bundle = BundleOf(await Run(rig.Export));
+        bundle["creations"]![0]!["profiles"]![0]!["events"]![0]!["actions"]![0]!["maxOutputPercent"] = 33;
+        await Run(rig.Import, ImportArgs(bundle));
+        bundle["creations"]![0]!["profiles"]![0]!["events"]![0]!["actions"]![0]!["maxOutputPercent"] = 44;
+
+        var other = await Run(rig.Import, ImportArgs(bundle));
+        var same = await Run(rig.Import, ImportArgs(bundle));
+
+        other["written"]![0]!["finalName"]!.GetValue<string>().Should().Be("Car 2", "\"Car 1\" has other content");
+        same["written"]![0]!["action"]!.GetValue<string>().Should().Be("identical");
+        same["written"]![0]!["finalName"]!.GetValue<string>().Should().Be("Car 2");
+
+        // Names that merely look similar are no copies: a stored "Car 1a" / "Car 01" / "Car x" with the content never counts.
+        using var rig2 = new CreationRig();
+        await rig2.AddCreationAsync("Car");
+        var plain = BundleOf(await Run(rig2.Export));
+        plain["creations"]![0]!["profiles"]![0]!["events"]![0]!["actions"]![0]!["maxOutputPercent"] = 33;
+        foreach (var name in new[] { "Car 1a", "Car 01", "Car x", "Car  1" })
+        {
+            var clone = JsonNode.Parse(plain.ToJsonString())!.AsObject();
+            clone["creations"]![0]!["name"] = name;
+            await Run(rig2.Import, ImportArgs(clone));
+        }
+
+        var result = await Run(rig2.Import, ImportArgs(plain));
+
+        result["written"]![0]!["action"]!.GetValue<string>().Should().Be("renamed");
+        result["written"]![0]!["finalName"]!.GetValue<string>().Should().Be("Car 1");
+    }
+
+    [Theory]
+    [InlineData("Car", "Car 1", 1)]
+    [InlineData("car", "CAR 12", 12)]
+    [InlineData("Car", "Car 999", 999)]
+    [InlineData("Car", "Car 1000", null)]
+    [InlineData("Car", "Car 0", null)]
+    [InlineData("Car", "Car 01", null)]
+    [InlineData("Car", "Car 1a", null)]
+    [InlineData("Car", "Car +1", null)]
+    [InlineData("Car", "Car", null)]
+    [InlineData("Car", "Car ", null)]
+    [InlineData("Car", "Cars 1", null)]
+    public void CopyNumber_RecognisesOnlyTheNamesTheRenameHandsOut(string baseName, string candidate, int? expected)
+    {
+        NameResolver.CopyNumber(baseName, candidate).Should().Be(expected);
     }
 
     [Fact]
@@ -531,10 +610,15 @@ public sealed class CreationToolTests
         using var rig = new CreationRig();
         await rig.AddCreationAsync("Car");
         var bundle = BundleOf(await Run(rig.Export));
-        bundle["creations"]![0]!["profiles"]![0]!["events"]![0]!["actions"]![0]!["maxOutputPercent"] = 7;
-        var args = ImportArgs(bundle);
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Run(rig.Import, args)));
+        // Every call brings other content: identical content would be recognised as the copy the call before it wrote.
+        string ArgsFor(int percent)
+        {
+            bundle["creations"]![0]!["profiles"]![0]!["events"]![0]!["actions"]![0]!["maxOutputPercent"] = percent;
+            return ImportArgs(bundle);
+        }
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Run(rig.Import, ArgsFor(7 + i))));
 
         rig.Manager.Creations.Select(c => c.Name).OrderBy(n => n).Should().Equal("Car", "Car 1", "Car 2", "Car 3", "Car 4");
         results.Select(r => r["written"]![0]!["finalName"]!.GetValue<string>()).Distinct().Should().HaveCount(4, "the calls never saw the same state");
