@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.DeviceManagement;
 using BrickController2.McpServer.Ble;
+using BrickController2.McpServer.Control;
 using BrickController2.McpServer.Protocol;
 using BrickController2.McpServer.Tools;
 using BrickController2.UI.Services.AppIdentifier;
@@ -226,7 +227,7 @@ public class McpToolTests
     public void PollingTools_AreNotAudited()
     {
         new GetTraceTool(_buffers.Trace).IsAudited.Should().BeFalse();
-        new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object).IsAudited.Should().BeFalse();
+        new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object, new TransmitterCheck(_deviceManager.Object, TimeProvider.System)).IsAudited.Should().BeFalse();
     }
 
     [Fact]
@@ -239,7 +240,7 @@ public class McpToolTests
         _buffers.Ble.Record("BB", BleDirection.Tx, BleKind.WriteNoResponse, new byte[] { 1 }, guid);
         _buffers.Ble.Record("AA", BleDirection.Rx, BleKind.Notify, new byte[] { 2 }, guid);
         _buffers.Ble.Record(null, BleDirection.Tx, BleKind.Advertise, new byte[] { 3 }, manufacturerId: 0xFFF0);
-        var tool = new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object);
+        var tool = new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object, new TransmitterCheck(_deviceManager.Object, TimeProvider.System));
 
         var all = await Run(tool);
         var forAa = await Run(tool, """{"deviceId":"SBrick#AA"}""");
@@ -264,7 +265,7 @@ public class McpToolTests
     {
         _buffers.Ble.Record("AA", BleDirection.Tx, BleKind.Write, new byte[300]);
 
-        var json = await Run(new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object));
+        var json = await Run(new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object, new TransmitterCheck(_deviceManager.Object, TimeProvider.System)));
 
         var entry = json["entries"]!.AsArray()[0]!;
         entry["length"]!.GetValue<int>().Should().Be(300);
@@ -275,7 +276,7 @@ public class McpToolTests
     [Fact]
     public async Task GetBleTraffic_UnknownDeviceOrKind_IsRejected()
     {
-        var tool = new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object);
+        var tool = new GetBleTrafficTool(_buffers.Ble, _deviceManager.Object, new TransmitterCheck(_deviceManager.Object, TimeProvider.System));
 
         await ((Func<Task>)(() => Run(tool, """{"deviceId":"nope"}"""))).Should().ThrowAsync<McpToolException>();
         await ((Func<Task>)(() => Run(tool, """{"kind":"bogus"}"""))).Should().ThrowAsync<McpArgumentException>();

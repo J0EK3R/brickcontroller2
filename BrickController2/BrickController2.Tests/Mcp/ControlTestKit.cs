@@ -864,7 +864,7 @@ public sealed class ControlHarness : IDisposable
         Guard = new CalibrationGuard();
         StateGuard = new DeviceStateGuard(Session, Leases, Raw, Guard);
         Management = new DeviceManagementGate();
-        Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock, Guard);
+        Set = new SetOutputTool(Gate, DeviceManager.Object, Session, Leases, Clock, Guard, new TransmitterCheck(DeviceManager.Object, Clock));
         SendRaw = new SendRawTool(Gate, DeviceManager.Object, Session, Raw, Leases, Traffic, Audit, Clock, Guard);
         AdvertiseRaw = new AdvertiseRawTool(Gate, DeviceManager.Object, Session, Advertiser, Traffic, Audit, Clock);
         SetSettings = new SetDeviceSettingsTool(Gate, DeviceManager.Object, Session, Audit, StateGuard);
