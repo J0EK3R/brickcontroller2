@@ -415,7 +415,8 @@ public class ControlRawToolTests : IDisposable
 
         var run = ControlHarness.Run(_h.SendRaw, Raw(device, "ascii", Drive, ",\"holdMs\":5000"));
         await _h.Pump(run.ContinueWith(_ => { }), 20);
-        await WaitFor(() => ble.Snapshot().Length >= 4);
+        await _h.PumpUntil(() => ble.Snapshot().Length >= 4);
+        ble.Snapshot().Length.Should().BeGreaterThanOrEqualTo(4);
 
         ble.Snapshot().Should().Contain(Drive[..20]);
         var last = ble.Snapshot().TakeLast(2).ToArray();
@@ -436,7 +437,8 @@ public class ControlRawToolTests : IDisposable
         ble.OnWrite = null;
         release.SetResult(true);
         await _h.Pump(drive.ContinueWith(_ => { }), 20);
-        await WaitFor(() => ble.Snapshot().Length >= 4);
+        await _h.PumpUntil(() => ble.Snapshot().Length >= 4);
+        ble.Snapshot().Length.Should().BeGreaterThanOrEqualTo(4);
 
         ble.Snapshot().TakeLast(2).Should().Equal(Stop[..20], Stop[20..]);
     }
