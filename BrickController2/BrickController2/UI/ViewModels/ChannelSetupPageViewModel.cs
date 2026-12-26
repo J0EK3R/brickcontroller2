@@ -2,6 +2,7 @@
 using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.InputDevice;
 using BrickController2.UI.Commands;
+using BrickController2.UI.Helpers;
 using BrickController2.UI.Services.Dialog;
 using BrickController2.UI.Services.Navigation;
 using BrickController2.UI.Services.Translation;
@@ -26,6 +27,9 @@ namespace BrickController2.UI.ViewModels
         private CancellationTokenSource? _connectionTokenSource;
         private Task? _connectionTask;
         private bool _isDisappearing = false;
+        // what the test buttons wrote lately, decides how long closing the page has to hold for the zero to go on air
+        private readonly OutputActivity _outputActivity;
+        private readonly TimeProvider _timeProvider;
 
         private int _maxServoAngle;
         private int _servoBaseAngle;
@@ -36,11 +40,14 @@ namespace BrickController2.UI.ViewModels
             ITranslationService translationService,
             IDeviceManager deviceManager,
             IDialogService dialogService,
-            NavigationParameters parameters)
+            NavigationParameters parameters,
+            TimeProvider? timeProvider = null)
             : base(navigationService, translationService)
         {
             _deviceManager = deviceManager;
             _dialogService = dialogService;
+            _timeProvider = timeProvider ?? TimeProvider.System;
+            _outputActivity = new OutputActivity(_timeProvider);
 
             Device = parameters.Get<Device>("device");
             Action = parameters.Get<ControllerAction>("controlleraction");
@@ -134,11 +141,15 @@ namespace BrickController2.UI.ViewModels
                 await _connectionTask;
             }
 
-            await Device.DisconnectAsync();
+            // set the tested channel back to zero (and give an advertising device time to send it) before the device is released
+            await DeviceRelease.ZeroAndDisconnectAsync(Device, _outputActivity.RemainingHold(), _timeProvider);
         }
 
         private async Task ConnectAsync()
         {
+            // a release of this device by the page that was just closed may still be holding the device
+            await DeviceRelease.WaitPendingReleaseAsync(Device);
+
             while (!(_connectionTokenSource?.IsCancellationRequested ?? false))
             {
                 if (Device.DeviceState != DeviceState.Connected)
@@ -348,10 +359,12 @@ namespace BrickController2.UI.ViewModels
         {
             // simulate triggering of button
             Device.SetOutput(Action.Channel, value);
+            _outputActivity.Note(Action.Channel, value);
             await Task.Delay(500, DisappearingToken);
             if (reset)
             {
                 Device.SetOutput(Action.Channel, InputDevices.BUTTON_RELEASED);
+                _outputActivity.Note(Action.Channel, InputDevices.BUTTON_RELEASED);
             }
         }
 
