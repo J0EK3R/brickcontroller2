@@ -5,10 +5,6 @@ using BrickController2.PlatformServices.BluetoothLE.UsbStick;
 using BrickController2.Protocols;
 using FluentAssertions;
 using Xunit;
-using AndroidCaDA = BrickController2.Droid.PlatformServices.DeviceManagement.CaDA.CaDAPlatformService;
-using AndroidJieStar = BrickController2.Droid.PlatformServices.DeviceManagement.JieStar.JieStarPlatformService;
-using AndroidMK = BrickController2.Droid.PlatformServices.DeviceManagement.MouldKing.MKPlatformService;
-using AndroidPowerBox = BrickController2.Droid.PlatformServices.DeviceManagement.PowerBox.PowerBoxPlatformService;
 using WinCaDA = BrickController2.Windows.PlatformServices.DeviceManagement.CaDA.CaDAPlatformService;
 using WinJieStar = BrickController2.Windows.PlatformServices.DeviceManagement.JieStar.JieStarPlatformService;
 using WinMK = BrickController2.Windows.PlatformServices.DeviceManagement.MouldKing.MKPlatformService;
@@ -19,7 +15,7 @@ namespace BrickController2.Tests.PlatformServices.BluetoothLE.UsbStick;
 /// <summary>
 /// Golden check for the filler recomputation in <see cref="StickPayloadNormalizer"/>: for many deterministic
 /// pseudo-random telegrams, the output of the (upstream) WinUI platform services, normalised for the stick,
-/// must equal the output of the Android platform services byte for byte.
+/// must equal the independent offset-15 reference (<see cref="Offset15Reference"/>) byte for byte.
 /// </summary>
 public class StickPayloadNormalizerFillerTests
 {
@@ -40,61 +36,61 @@ public class StickPayloadNormalizerFillerTests
     [Theory]
     [InlineData(8)]
     [InlineData(10)]
-    public void MouldKing_RandomTelegrams_WindowsNormalisedEqualsAndroid(int telegramLength)
+    public void MouldKing_RandomTelegrams_WindowsNormalisedEqualsOffset15Reference(int telegramLength)
     {
         foreach (var telegram in RandomTelegrams(telegramLength))
         {
-            new AndroidMK().TryGetRfPayload(telegram, out var android);
+            var reference = Offset15Reference.MouldKing(telegram);
             new WinMK().TryGetRfPayload(telegram, out var windows);
 
-            Normalize(MKProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
+            Normalize(MKProtocol.ManufacturerID, windows).Should().Equal(reference, $"telegram {Convert.ToHexString(telegram)}");
         }
     }
 
     [Fact]
-    public void JieStar_RandomTelegrams_WindowsNormalisedEqualsAndroid()
+    public void JieStar_RandomTelegrams_WindowsNormalisedEqualsOffset15Reference()
     {
         foreach (var telegram in RandomTelegrams(8))
         {
-            new AndroidJieStar().TryGetRfPayload(0x25, telegram, out var android);
+            var reference = Offset15Reference.JieStar(0x25, telegram);
             new WinJieStar().TryGetRfPayload(0x25, telegram, out var windows);
 
-            Normalize(JieStarProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
+            Normalize(JieStarProtocol.ManufacturerID, windows).Should().Equal(reference, $"telegram {Convert.ToHexString(telegram)}");
         }
     }
 
     [Fact]
-    public void PowerBox_RandomTelegrams_WindowsNormalisedEqualsAndroid()
+    public void PowerBox_RandomTelegrams_WindowsNormalisedEqualsOffset15Reference()
     {
         foreach (var telegram in RandomTelegrams(8))
         {
-            new AndroidPowerBox().TryGetRfPayload(telegram, out var android);
+            var reference = Offset15Reference.PowerBox(telegram);
             new WinPowerBox().TryGetRfPayload(telegram, out var windows);
 
-            Normalize(PowerBoxProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
+            Normalize(PowerBoxProtocol.ManufacturerID, windows).Should().Equal(reference, $"telegram {Convert.ToHexString(telegram)}");
         }
     }
 
     [Fact]
-    public void CaDAV1_RandomTelegrams_WindowsNormalisedEqualsAndroid()
+    public void CaDAV1_RandomTelegrams_WindowsNormalisedEqualsOffset15Reference()
     {
         foreach (var telegram in RandomTelegrams(16))
         {
-            new AndroidCaDA().TryGetRfPayload(telegram, out var android);
+            var reference = Offset15Reference.CaDAV1(telegram);
             new WinCaDA().TryGetRfPayload(telegram, out var windows);
 
-            Normalize(CaDAProtocol.ManufacturerID, windows).Should().Equal(android, $"telegram {Convert.ToHexString(telegram)}");
+            Normalize(CaDAProtocol.ManufacturerID, windows).Should().Equal(reference, $"telegram {Convert.ToHexString(telegram)}");
         }
     }
 
     [Fact]
-    public void AndroidLayoutInput_IsUnchanged()
+    public void Offset15LayoutInput_IsUnchanged()
     {
         foreach (var telegram in RandomTelegrams(8).Take(200))
         {
-            new AndroidMK().TryGetRfPayload(telegram, out var android);
+            var reference = Offset15Reference.MouldKing(telegram);
 
-            Normalize(MKProtocol.ManufacturerID, android).Should().Equal(android);
+            Normalize(MKProtocol.ManufacturerID, reference).Should().Equal(reference);
         }
     }
 
