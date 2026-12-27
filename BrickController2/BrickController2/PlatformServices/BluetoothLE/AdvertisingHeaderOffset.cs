@@ -11,13 +11,15 @@ namespace BrickController2.PlatformServices.BluetoothLE
     {
         /// <summary>
         /// Manufacturer data starts at PDU byte 15: a Flags field (3 bytes) precedes it. Android adds Flags to
-        /// connectable advertising only.
+        /// connectable advertising only. The shaper uses connectable sets (<see cref="AdvertisingKind.Connectable"/>) only for
+        /// telegrams that are not whitened for a PDU position (CaDA Rev2), see <see cref="AdvertisingKinds.Of"/>.
         /// </summary>
         public const int WithFlags = 15;
 
         /// <summary>
-        /// Manufacturer data starts at PDU byte 12: no Flags field. Used for all Android advertising sets, because
-        /// <c>AdvertisingSetSlot</c> starts them non-connectable and non-scannable (headers 4222 / 421C measured).
+        /// Manufacturer data starts at PDU byte 12: no Flags field. Used for all whitened telegrams, because
+        /// <c>AdvertisingSetSlot</c> starts their sets (<see cref="AdvertisingKind.NonConnectable"/>) non-connectable and
+        /// non-scannable (headers 4222 / 421C measured).
         /// Every other Android advertiser (e.g. a fallback with <c>AdvertiseSettings</c>) must also be
         /// non-connectable (<c>SetConnectable(false)</c>), otherwise Flags appear and this value is wrong.
         /// </summary>

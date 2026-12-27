@@ -120,14 +120,14 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             => _bluetoothAdapter?.BluetoothLeAdvertiser != null ? _advertisingShaper.CreateStream() : null;
 
         /// <summary>
-        /// Creates one (not yet started) advertising set for the shaper.
+        /// Creates one (not yet started) advertising set of the given kind for the shaper.
         /// </summary>
-        private IAdvertisingSlot? CreateAdvertisingSlot()
+        private IAdvertisingSlot? CreateAdvertisingSlot(AdvertisingKind kind)
         {
             BluetoothLeAdvertiser? advertiser = _bluetoothAdapter?.BluetoothLeAdvertiser;
 
             return advertiser != null
-                ? new AdvertisingSetSlot(advertiser, _logger, Interlocked.Increment(ref _advertisingSetCounter), _shaperOptions.StartTimeout)
+                ? new AdvertisingSetSlot(advertiser, _logger, kind, Interlocked.Increment(ref _advertisingSetCounter), _shaperOptions.StartTimeout)
                 : null;
         }
     }
