@@ -34,6 +34,9 @@
     <Compile Include="..\BrickController2.WinUI\Diagnostics\UsbStickTrace.cs" Link="UsbStickLinked\Diagnostics\UsbStickTrace.cs" />
     <!-- String resources of the USB stick rows (parity test reads them from disk). -->
     <None Include="..\BrickController2.WinUI\Resources\UsbStickStrings*.resx" Link="UsbStickLinked\Resources\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The real Android platform services only depend on shared code; they are compiled into the tests to verify
+         the payloads they generate (offset of the manufacturer data in the PDU). -->
+    <Compile Include="..\BrickController2.Android\PlatformServices\DeviceManagement\**\*PlatformService.cs" Link="AndroidLinked\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
