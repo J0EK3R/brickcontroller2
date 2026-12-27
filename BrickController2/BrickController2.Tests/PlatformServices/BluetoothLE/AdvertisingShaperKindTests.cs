@@ -329,4 +329,31 @@ public partial class AdvertisingShaperTests
         pinnedSet.OnAir![0].Should().Be(1);
         pinnedSet.Calls.Select(c => c.Operation).Should().NotContain("stop");
     }
+
+    [Theory]
+    [InlineData(900)]
+    [InlineData(950)]
+    [InlineData(1000)]
+    [InlineData(1010)] // the retire came just before the stop: the stop telegram must still get a set
+    public async Task Kind_StopTelegramOfTheOnlySetIsNotCutShortByARetire(int stopAtMs)
+    {
+        using Harness h = new() { Limit = 1, ReleaseDelayMs = 150 }; // the platform releases a stopped set slowly
+        IBluetoothLEAdvertiserDevice normal = await h.StartStreamAsync(1);
+        await StartRev2Async(h, 2); // refused: waits for the single set
+        await RunCheckedAsync(h, stopAtMs); // around the time the Rev2 stream becomes overdue and may take the set
+
+        await Update(normal, 1, 5); // the stop telegram
+        Task stop = normal.StopAdvertiseAsync();
+        bool stopTelegramAiredWhenReleased = false;
+        for (int step = 0; step < 200 && !stop.IsCompleted; step++)
+        {
+            await RunCheckedAsync(h, 10);
+            stopTelegramAiredWhenReleased = stop.IsCompleted && h.Aired.Any(a => a.Id == 1 && a.Revision == 5);
+        }
+
+        stop.IsCompleted.Should().BeTrue();
+        stopTelegramAiredWhenReleased.Should().BeTrue("the stop is only released after the stop telegram was on a set");
+        await RunCheckedAsync(h, 2000);
+        IsOnAir(h, AdvertisingKind.Connectable, 2).Should().BeTrue("the Rev2 stream gets the set afterwards");
+    }
 }
