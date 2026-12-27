@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace BrickController2.Droid.PlatformServices.BluetoothLE;
 
 /// <summary>
-/// Owns ONE Android advertising set and its callback and is the platform part of the advertising shaper.
+/// Owns ONE Android advertising set (non-connectable or connectable, fixed at creation) and its callback and is the platform part of the advertising shaper.
 /// All asynchronous results of the Android API arrive through this callback; this class turns them into
 /// awaitable operations with a timeout and makes sure that failures are visible, that no set is leaked
 /// when a callback arrives late and that the loop never continues on the binder thread.
@@ -30,6 +30,7 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     private readonly TimeSpan _startTimeout;
     private readonly ILogger _logger;
     private readonly int _index;
+    private readonly AdvertisingKind _kind;
 
     // The pending completion sources are exchanged atomically by the callbacks (binder thread) and the
     // operations (caller thread), so a result is consumed exactly once.
@@ -73,11 +74,13 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
     /// </summary>
     /// <param name="advertiser">the Android advertiser</param>
     /// <param name="logger">logger used for failure states</param>
+    /// <param name="kind">kind of the set: connectable sets carry a Flags field, non-connectable ones do not</param>
     /// <param name="index">number of the set (used in log messages)</param>
     /// <param name="startTimeout">time the start callback may take; longer than the other callbacks because a slow start
     /// is not a failure (a success returns at once)</param>
-    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, int index = 0, TimeSpan? startTimeout = null)
+    public AdvertisingSetSlot(BluetoothLeAdvertiser advertiser, ILogger logger, AdvertisingKind kind, int index = 0, TimeSpan? startTimeout = null)
     {
+        _kind = kind;
         _startTimeout = startTimeout ?? WaitAsyncTimeout;
         _advertiser = advertiser;
         _logger = logger;
@@ -104,9 +107,11 @@ internal class AdvertisingSetSlot : AdvertisingSetCallback, IAdvertisingSlot
         _parameters = new AdvertisingSetParameters.Builder()
             .SetLegacyMode(true)
             // non-connectable and non-scannable: Android adds no Flags field then, the payloads of the platform
-            // services are whitened for that (see AdvertisingHeaderOffset.WithoutFlags)
-            .SetConnectable(false)
-            .SetScannable(false)
+            // services are whitened for that (see AdvertisingHeaderOffset.WithoutFlags). A connectable legacy set
+            // is advertised as ADV_IND and must be scannable too (the builder rejects connectable and non-scannable);
+            // Android then adds the Flags field (see AdvertisingHeaderOffset.WithFlags)
+            .SetConnectable(_kind == AdvertisingKind.Connectable)
+            .SetScannable(_kind == AdvertisingKind.Connectable)
             .SetInterval(advertisingInterval.ToInterval())
             .SetTxPowerLevel(txPowerLevel.ToTxPowerLevel())
             .Build();
