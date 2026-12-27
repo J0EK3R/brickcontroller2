@@ -16,6 +16,14 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     /// </summary>
     public record Call(string Operation, byte[]? Data);
 
+    /// <summary>kind of the set, fixed at creation like on the real platform</summary>
+    public AdvertisingKind Kind { get; init; } = AdvertisingKind.NonConnectable;
+
+    /// <summary>
+    /// Telegrams that were handed to this set although they need the other kind of set (must stay empty).
+    /// </summary>
+    public SynchronizedList<byte[]> KindViolations { get; } = new();
+
     /// <summary>all operations in order</summary>
     public SynchronizedList<Call> Calls { get; } = new();
 
@@ -86,6 +94,7 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     public async Task<bool> StartAsync(AdvertisingInterval advertisingInterval, TxPowerLevel txPowerLevel, ushort manufacturerId, byte[] rawData)
     {
         Calls.Add(new Call("start", rawData));
+        CheckKind(manufacturerId, rawData);
         using IDisposable operation = BeginOperation();
         if (StartGate != null)
         {
@@ -105,7 +114,22 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
     }
 
     /// <inheritdoc />
-    public Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData) => ReplaceAsync("update", rawData);
+    public Task<bool> UpdateAsync(ushort manufacturerId, byte[] rawData)
+    {
+        CheckKind(manufacturerId, rawData);
+        return ReplaceAsync("update", rawData);
+    }
+
+    /// <summary>
+    /// Records a telegram that does not belong on this kind of set.
+    /// </summary>
+    private void CheckKind(ushort manufacturerId, byte[] rawData)
+    {
+        if (AdvertisingKinds.Of(manufacturerId, rawData) != Kind)
+        {
+            KindViolations.Add(rawData);
+        }
+    }
 
     private async Task<bool> ReplaceAsync(string name, byte[] rawData)
     {
@@ -139,14 +163,25 @@ internal sealed class FakeAdvertisingSlot : IAdvertisingSlot
         public void Dispose() => end();
     }
 
+    /// <summary>if set, the stop waits for this task before the set is off air (slow release of the platform)</summary>
+    public Task? StopGate { get; set; }
+
     /// <inheritdoc />
-    public Task StopAsync()
+    public async Task StopAsync()
     {
         Calls.Add(new Call("stop", null));
+        if (StopGate != null)
+        {
+            await StopGate;
+        }
+
         MarkStopped();
         OnAir = null;
         Changed?.Invoke();
-        return StopThrows ? throw new InvalidOperationException("stop failed") : Task.CompletedTask;
+        if (StopThrows)
+        {
+            throw new InvalidOperationException("stop failed");
+        }
     }
 
     /// <inheritdoc />

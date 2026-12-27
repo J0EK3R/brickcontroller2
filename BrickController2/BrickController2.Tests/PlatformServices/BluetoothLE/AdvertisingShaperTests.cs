@@ -14,7 +14,7 @@ namespace BrickController2.Tests.PlatformServices.BluetoothLE;
 /// Tests of the <see cref="AdvertisingShaper"/>. The scheduling rounds are driven by the tests
 /// (<see cref="AdvertisingShaper.TickAsync"/>) with a manual clock, so there are no sleeps and no timers.
 /// </summary>
-public class AdvertisingShaperTests
+public partial class AdvertisingShaperTests
 {
     private const ushort ManufacturerId = 0xFFF0;
 
@@ -113,10 +113,10 @@ public class AdvertisingShaperTests
             return times.Zip(times.Skip(1), (a, b) => b - a).Max();
         }
 
-        private IAdvertisingSlot CreateSlot()
+        private IAdvertisingSlot CreateSlot(AdvertisingKind kind)
         {
             FactoryCalls++;
-            FakeAdvertisingSlot slot = new() { Clock = () => Elapsed };
+            FakeAdvertisingSlot slot = new() { Clock = () => Elapsed, Kind = kind };
             slot.StartSucceeds = Slots.Count(s => s.IsActive || (s.StoppedAtMs >= 0 && Elapsed < s.StoppedAtMs + ReleaseDelayMs)) < Limit;
             OnCreate?.Invoke(slot);
             Slots.Add(slot);
@@ -623,7 +623,7 @@ public class AdvertisingShaperTests
         AdvertisingShaperOptions options = new() { Dwell = TimeSpan.FromMilliseconds(10) };
         FakeAdvertisingSlot? slot = null;
         TaskCompletionSource<bool> changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using AdvertisingShaper shaper = new(() =>
+        using AdvertisingShaper shaper = new(_ =>
         {
             slot = new FakeAdvertisingSlot();
             slot.Changed += () => changed.TrySetResult(true);
@@ -1355,14 +1355,27 @@ public class AdvertisingShaperTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public Task RandomisedMixedKindScenarioKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed, offloadSlotCalls: false, mixedKinds: true);
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
     public Task RandomisedScenarioWithOffloadedSlotCallsKeepsTheInvariants(int seed) => RunRandomScenarioAsync(seed, offloadSlotCalls: true);
 
     /// <summary>
     /// Random connect, change, stop, restart and dispose of streams on fake sets with random latency, failures, late
     /// starts, lost sets and a changing set limit, with a fixed seed and manual time. After every step the bookkeeping
     /// is checked, at the end everything is settled and the sets are compared with the newest data of the live streams.
+    /// With <paramref name="mixedKinds"/> every start and change randomly uses a normal or a CaDA Rev2 telegram (so streams also
+    /// change their kind), and no set may ever get a telegram of the other kind.
     /// </summary>
-    private static async Task RunRandomScenarioAsync(int seed, bool offloadSlotCalls)
+    private static async Task RunRandomScenarioAsync(int seed, bool offloadSlotCalls, bool mixedKinds = false)
     {
         Random random = new(seed);
         using Harness h = new(offloadSlotCalls: offloadSlotCalls) { Limit = random.Next(1, 4) };
@@ -1399,6 +1412,10 @@ public class AdvertisingShaperTests
         byte[]?[] newest = new byte[]?[StreamCount]; // newest data of a live stream, null if the stream is not live
         byte revision = 0;
 
+        // telegram of a stream: 2 bytes, or 16 bytes (Rev2, needs a connectable set) in the mixed kind variant (random draws only there)
+        byte[] NewTelegram(int id) => mixedKinds && random.Next(2) == 0 ? Rev2Telegram((byte)id, ++revision) : [(byte)id, ++revision];
+        ushort ManufacturerOf(byte[] telegram) => telegram.Length == 16 ? Rev2ManufacturerId : ManufacturerId;
+
         for (int step = 0; step < 500; step++)
         {
             int id = random.Next(StreamCount);
@@ -1408,12 +1425,12 @@ public class AdvertisingShaperTests
                     h.Time.AdvanceMs(random.Next(0, 250));
                     break;
                 case < 50 when newest[id] != null:
-                    newest[id] = [(byte)id, ++revision];
-                    await streams[id].UpdateAdvertisedDataAsync(ManufacturerId, newest[id]!);
+                    newest[id] = NewTelegram(id);
+                    await streams[id].UpdateAdvertisedDataAsync(ManufacturerOf(newest[id]!), newest[id]!);
                     break;
                 case < 62 when newest[id] == null:
-                    newest[id] = [(byte)id, ++revision];
-                    _ = streams[id].StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerId, newest[id]!);
+                    newest[id] = NewTelegram(id);
+                    _ = streams[id].StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, ManufacturerOf(newest[id]!), newest[id]!);
                     break;
                 case < 68 when newest[id] != null:
                     newest[id] = null;
@@ -1453,6 +1470,7 @@ public class AdvertisingShaperTests
             await h.SettleAsync();
             h.Shaper.FindInvariantViolation().Should().BeNull($"seed {seed}, step {step}");
             h.MaxOperationsPerSet.Should().BeLessThanOrEqualTo(1, $"seed {seed}, step {step}");
+            h.Slots.SelectMany(s => s.KindViolations).Should().BeEmpty($"seed {seed}, step {step}");
         }
 
         // settle: no more chaos, everything pending succeeds, enough time for the probes and the stop deadlines

@@ -24,6 +24,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// <see cref="_lock"/> (short, no awaits).
     /// </para>
     /// <para>
+    /// Kinds: a telegram needs either a non-connectable or a connectable set (<see cref="AdvertisingKinds.Of"/>). The two kinds
+    /// are scheduled as separate pools that share one set limit; a set never carries a telegram of the other kind. A kind that
+    /// has streams but no set takes one set from the other kind (<see cref="RetireDonorForStarvedKind"/>).
+    /// </para>
+    /// <para>
     /// Safety invariant: no set keeps an old telegram on air. A set whose start or update failed is stopped and
     /// disposed (a start callback that arrives late is stopped by the slot itself) and the stream is queued again.
     /// A set that has no owner any more is given to another stream or stopped.
@@ -31,7 +36,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// </summary>
     public sealed class AdvertisingShaper : IDisposable
     {
-        private readonly Func<IAdvertisingSlot?> _slotFactory;
+        private readonly Func<AdvertisingKind, IAdvertisingSlot?> _slotFactory;
         private readonly AdvertisingShaperOptions _options;
         private readonly TimeProvider _time;
         private readonly ILogger _logger;
@@ -74,6 +79,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private TaskCompletionSource _settled = NewSignal();
 
         private bool _startInFlight;                // a set is being started (at most one)
+        private bool _startAfterRetire;             // the next start follows a retired set, so a failure may only mean that the platform is slow
+        private int _retiring;                      // sets taken from one kind for the other that are not stopped yet (no start meanwhile)
         private IAdvertisingSlot? _pendingStartSlot; // the set that is being started, so Dispose can stop it
         private int _limit = int.MaxValue;          // number of sets that could be started at most (unknown = max)
         private long _nextStart;                    // earliest time for the next start of a set (short delays after a lost or failed set)
@@ -87,7 +94,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// Creates the shaper.
         /// </summary>
-        /// <param name="slotFactory">creates a new, not yet started set; null if the platform cannot create one</param>
+        /// <param name="slotFactory">creates a new, not yet started set of the given kind; null if the platform cannot create one</param>
         /// <param name="options">tunable values</param>
         /// <param name="logger">logger; only changes (set limit, mode, overload) are logged, never single telegrams</param>
         /// <param name="timeProvider">time source, the system time if null</param>
@@ -95,7 +102,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <param name="offloadSlotCalls">true (production): every call of a slot starts on a thread-pool thread, because its synchronous part
         /// (a binder call on Android) can block and must never hold up the scheduling round of the other sets;
         /// false in tests that need the fake sets to complete inside the round</param>
-        public AdvertisingShaper(Func<IAdvertisingSlot?> slotFactory, AdvertisingShaperOptions options, ILogger logger, TimeProvider? timeProvider = null, bool runPump = true, bool offloadSlotCalls = true)
+        public AdvertisingShaper(Func<AdvertisingKind, IAdvertisingSlot?> slotFactory, AdvertisingShaperOptions options, ILogger logger, TimeProvider? timeProvider = null, bool runPump = true, bool offloadSlotCalls = true)
         {
             _slotFactory = slotFactory;
             _options = options;
@@ -164,6 +171,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             try
             {
                 RemoveLostAndSurplusSlots();
+                RetireDonorForStarvedKind();
                 BeginStartIfNeeded();
 
                 // before the planning: a set whose hold is over may be given away in this very round
@@ -336,16 +344,20 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     _logger.LogWarning("Advertising shaper: an advertising set was lost");
                 }
 
-                int wanted = Math.Min(_streams.Count, _options.MaxSets);
-                foreach (SlotState slotState in _slots.Where(s => s.Owner == null && !s.Busy).ToList())
+                // per kind: a connectable set is stopped when the last connectable stream is gone (no stale telegram on air)
+                foreach (AdvertisingKind kind in AdvertisingKinds.All)
                 {
-                    if (_slots.Count <= wanted)
+                    int wanted = WantedSets(kind);
+                    foreach (SlotState slotState in SlotsOf(kind).Where(s => s.Owner == null && !s.Busy).ToList())
                     {
-                        break;
-                    }
+                        if (SlotsOf(kind).Count <= wanted)
+                        {
+                            break;
+                        }
 
-                    _slots.Remove(slotState);
-                    removed.Add(slotState);
+                        _slots.Remove(slotState);
+                        removed.Add(slotState);
+                    }
                 }
 
                 LogSetCount();
@@ -358,6 +370,147 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
+        /// The streams of one kind (under the lock).
+        /// </summary>
+        private List<AdvertisingStream> StreamsOf(AdvertisingKind kind) => _streams.Where(s => s.Kind == kind).ToList();
+
+        /// <summary>
+        /// The sets of one kind (under the lock).
+        /// </summary>
+        private List<SlotState> SlotsOf(AdvertisingKind kind) => _slots.Where(s => s.Kind == kind).ToList();
+
+        /// <summary>
+        /// Number of sets one kind should have at most: one per stream, limited by the maximum (under the lock).
+        /// </summary>
+        private int WantedSets(AdvertisingKind kind) => Math.Min(StreamsOf(kind).Count, _options.MaxSets);
+
+        /// <summary>
+        /// true if a stream waits for a set of this kind that is not on air yet (nothing is on its way) and the platform
+        /// cannot give another set: the kind has no set at all, sets exist only for the other kind and the total set limit is
+        /// reached (a start would be a probe or is not allowed). It then needs a set taken from the other kind (under the lock).
+        /// </summary>
+        private bool IsStarved(AdvertisingKind kind)
+            => _slots.Count > 0 && (IsProbe() || _slots.Count >= _options.MaxSets)
+                && SlotsOf(kind).Count == 0 && _streams.Any(s => s.Kind == kind && s.Slot == null && !s.Assigning);
+
+        /// <summary>
+        /// true if the stream can wait for nothing: no set of its kind runs, none is being started and none is being
+        /// taken from the other kind (under the lock). Waiting operations of the stream (hold, stop) end then at once.
+        /// </summary>
+        private bool HasNoSetToWaitFor(AdvertisingStream stream)
+            => !_slots.Any(s => s.Kind == stream.Kind) && !_startInFlight && _retiring == 0;
+
+        /// <summary>
+        /// Looks for the set of the other kind that a starved kind can take over.
+        /// The donor is not busy, its owner is neither holding nor one of the hot (pinned) streams and its dwell is over; free
+        /// sets first. The other kind keeps one set, except when the starved streams are overdue: then the two kinds
+        /// alternate on a single set (under the lock).
+        /// </summary>
+        /// <param name="starved">the kind that needs a set</param>
+        /// <param name="now">current time</param>
+        /// <param name="eligibleAt">time the best candidate can be taken, long.MaxValue if there is none (a busy set wakes the pump)</param>
+        /// <returns>the set that can be taken now, null if there is none yet</returns>
+        private SlotState? FindDonor(AdvertisingKind starved, long now, out long eligibleAt)
+        {
+            AdvertisingKind other = starved == AdvertisingKind.Connectable ? AdvertisingKind.NonConnectable : AdvertisingKind.Connectable;
+            List<SlotState> candidates = SlotsOf(other);
+            eligibleAt = long.MaxValue;
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            // the last set of the other kind is only taken when a starved stream has been waiting for too long
+            long earliest = 0;
+            if (candidates.Count == 1)
+            {
+                earliest = StreamsOf(starved).Where(s => s.Slot == null).Min(s => s.LastAirStart) + Ticks(_options.OverdueAfter) + 1;
+            }
+
+            HashSet<AdvertisingStream> pinned = SelectPinned(other, now);
+            bool multiplexing = StreamsOf(other).Count > candidates.Count;
+            SlotState? best = null;
+            foreach (SlotState slotState in candidates.Where(s => !s.Busy))
+            {
+                AdvertisingStream? owner = slotState.Owner;
+                if (owner != null && multiplexing && pinned.Contains(owner))
+                {
+                    continue;
+                }
+
+                long at = owner == null ? earliest : Math.Max(earliest, Math.Max(slotState.DwellEnd, owner.HoldEnd));
+                if (at < eligibleAt)
+                {
+                    (eligibleAt, best) = (at, slotState);
+                }
+            }
+
+            return best != null && eligibleAt <= now ? best : null;
+        }
+
+        /// <summary>
+        /// If a kind is starved (<see cref="IsStarved"/>), takes one set from the other kind: the set is removed, its owner
+        /// queues again and the set is stopped in the background. No start begins before it is stopped (the platform must have
+        /// released it, otherwise the start would fail and lower the limit). The starved kind then starts an ordinary set.
+        /// </summary>
+        private void RetireDonorForStarvedKind()
+        {
+            SlotState? donor = null;
+            lock (_lock)
+            {
+                if (_startInFlight || _retiring > 0 || _disposed)
+                {
+                    return;
+                }
+
+                long now = Now();
+                foreach (AdvertisingKind kind in AdvertisingKinds.All.Where(IsStarved))
+                {
+                    donor = FindDonor(kind, now, out _);
+                    if (donor != null)
+                    {
+                        if (SlotsOf(donor.Kind).Count == 1)
+                        {
+                            _logger.LogWarning("Advertising shaper: connectable and non-connectable telegrams share a single advertising set");
+                        }
+
+                        // a hold that is over is complete: the owner loses its set before the round completes the holds
+                        if (donor.Owner != null && donor.Owner.HoldIsOver(now))
+                        {
+                            donor.Owner.CompleteHold();
+                        }
+
+                        Detach(donor);
+                        _slots.Remove(donor);
+                        _retiring++;
+                        _startAfterRetire = true;
+                        LogSetCount();
+                        break;
+                    }
+                }
+            }
+
+            if (donor != null)
+            {
+                _ = RetireAsync(donor.Slot);
+            }
+        }
+
+        /// <summary>
+        /// Stops a set that was taken from its kind and lets the shaper start again (in the background).
+        /// </summary>
+        private async Task RetireAsync(IAdvertisingSlot slot)
+        {
+            await DiscardSlotAsync(slot).ConfigureAwait(false);
+            lock (_lock)
+            {
+                _retiring--;
+            }
+
+            Wake();
+        }
+
+        /// <summary>
         /// Begins to start one more set if there is a stream without a set and no free set for it, the limit allows it, the
         /// probe delay has passed and no other start is in flight. The start runs on its own, so it never holds up the
         /// other sets.
@@ -365,6 +518,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         private void BeginStartIfNeeded()
         {
             AdvertisingStream stream;
+            AdvertisingKind kind;
             long version;
             byte[] data;
             ushort manufacturerId;
@@ -373,17 +527,30 @@ namespace BrickController2.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 long now = Now();
-                int wanted = Math.Min(_streams.Count, _options.MaxSets);
-                int freeSlots = _slots.Count(s => s.Owner == null && !s.Busy);
-                AdvertisingStream? candidate = !_startInFlight && !_disposed && _slots.Count < wanted && now >= StartDue()
-                    ? OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), SelectPinned(now), now).Skip(freeSlots).FirstOrDefault()
-                    : null;
+                AdvertisingStream? candidate = null;
+                AdvertisingKind candidateKind = AdvertisingKind.NonConnectable;
+                if (!_startInFlight && !_disposed && _retiring == 0 && _slots.Count < _options.MaxSets && now >= StartDue())
+                {
+                    // the kind with the fewest sets first, so a kind without a set is served before the other one grows; with equal
+                    // numbers the kind whose waiting stream has been off air longest (the kind a set was just taken for)
+                    foreach (AdvertisingKind k in AdvertisingKinds.All.OrderBy(k => SlotsOf(k).Count).ThenBy(k => OldestWaiting(k)))
+                    {
+                        candidate = FindStartCandidate(k, now);
+                        if (candidate != null)
+                        {
+                            candidateKind = k;
+                            break;
+                        }
+                    }
+                }
+
                 if (candidate == null)
                 {
                     return;
                 }
 
                 stream = candidate;
+                kind = candidateKind;
 
                 // While the set limit is known the start is a probe that is likely to fail, perhaps slowly. The stream it
                 // is made for stays in the rotation meanwhile (it is not "assigning"), otherwise it would be silent for
@@ -395,7 +562,31 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 _startInFlight = true;
             }
 
-            _ = StartSlotAsync(stream, version, data, manufacturerId, probe, runningSets);
+            _ = StartSlotAsync(stream, kind, version, data, manufacturerId, probe, runningSets);
+        }
+
+        /// <summary>
+        /// Time the longest waiting stream of one kind got on air last, long.MaxValue if no stream waits (under the lock).
+        /// </summary>
+        private long OldestWaiting(AdvertisingKind kind)
+            => StreamsOf(kind).Where(s => s.Slot == null && !s.Assigning).Select(s => s.LastAirStart).DefaultIfEmpty(long.MaxValue).Min();
+
+        /// <summary>
+        /// Finds the stream of one kind a new set should be started for: there are fewer sets of the kind than it wants, and the
+        /// stream has neither a set nor a free set of its kind to take. A kind without any set that is above the known limit is
+        /// served by <see cref="RetireDonorForStarvedKind"/> as soon as the other kind can give a set up (that comes first in the
+        /// round); only if it cannot yet, the start is a probe that follows the probe back-off (under the lock).
+        /// </summary>
+        /// <returns>the stream, null if no start is needed for this kind</returns>
+        private AdvertisingStream? FindStartCandidate(AdvertisingKind kind, long now)
+        {
+            if (SlotsOf(kind).Count >= WantedSets(kind))
+            {
+                return null;
+            }
+
+            int freeSlots = SlotsOf(kind).Count(s => s.Owner == null && !s.Busy);
+            return OrderCandidates(StreamsOf(kind).Where(s => s.Slot == null && !s.Assigning), SelectPinned(kind, now), now).Skip(freeSlots).FirstOrDefault();
         }
 
         /// <summary>
@@ -403,14 +594,14 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// (nothing to protect, the limit is not worth learning); a failed start with running sets is the discovery of the
         /// set limit and backs off.
         /// </summary>
-        private async Task StartSlotAsync(AdvertisingStream stream, long version, byte[] data, ushort manufacturerId, bool probe, int runningSets)
+        private async Task StartSlotAsync(AdvertisingStream stream, AdvertisingKind kind, long version, byte[] data, ushort manufacturerId, bool probe, int runningSets)
         {
             IAdvertisingSlot? slot = null;
             bool started = false;
             try
             {
                 // creating the slot may already talk to the platform: off the scheduling round
-                slot = _offloadSlotCalls ? await Task.Run(_slotFactory).ConfigureAwait(false) : _slotFactory();
+                slot = _offloadSlotCalls ? await Task.Run(() => _slotFactory(kind)).ConfigureAwait(false) : _slotFactory(kind);
                 if (slot != null)
                 {
                     lock (_lock)
@@ -458,7 +649,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 {
                     try
                     {
-                        AddStartedSlot(slot!, stream, version, data, manufacturerId);
+                        AddStartedSlot(slot!, kind, stream, version, data, manufacturerId);
                     }
                     catch (Exception ex)
                     {
@@ -481,9 +672,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// Books a started set and gives it to the stream it was started for (under the lock).
         /// </summary>
-        private void AddStartedSlot(IAdvertisingSlot slot, AdvertisingStream stream, long version, byte[] data, ushort manufacturerId)
+        private void AddStartedSlot(IAdvertisingSlot slot, AdvertisingKind kind, AdvertisingStream stream, long version, byte[] data, ushort manufacturerId)
         {
-            SlotState slotState = new(slot);
+            SlotState slotState = new(slot, kind);
             slot.Lost += _ =>
             {
                 slotState.Lost = true;
@@ -492,6 +683,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
             _probeDelay = _options.InitialProbeDelay;
             _noSetDelay = _options.RestartDelay;
+            _startAfterRetire = false;
             if (_slots.Count + 1 > _limit)
             {
                 SetLimit(int.MaxValue); // more sets than assumed: the limit is not known any more
@@ -499,8 +691,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
             // initial stagger: the dwell ends of the sets are spread evenly over one dwell, so a waiting stream
             // never has to wait for all sets at once
-            int index = _slots.Count;
-            int wanted = Math.Min(_streams.Count, _options.MaxSets);
+            int index = SlotsOf(kind).Count;
+            int wanted = WantedSets(kind);
             _slots.Add(slotState);
             LogSetCount();
             Publish(new Operation(slotState, stream, version, data, manufacturerId, OperationKind.Takeover | OperationKind.ResetDwell), true, Now());
@@ -530,6 +722,15 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// runningSets + 1, even if sets were lost while the start was waiting for its answer</param>
         private void OnStartFailed(bool probe, int runningSets)
         {
+            // the start after a retired set may fail only because the platform has not released the set yet: that says
+            // nothing about the limit, so it is tried again after the restart delay (once, then the failure counts)
+            if (_startAfterRetire)
+            {
+                _startAfterRetire = false;
+                _nextStart = Math.Max(_nextStart, Now() + Ticks(_options.RestartDelay));
+                return;
+            }
+
             if (_slots.Count == 0)
             {
                 _nextStart = Now() + Ticks(_noSetDelay);
@@ -655,33 +856,18 @@ namespace BrickController2.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 long now = Now();
-                HashSet<AdvertisingStream> pinned = SelectPinned(now);
                 LogMode();
-                SetOverloaded(IsOverloaded(pinned, now));
 
-                foreach (AdvertisingStream stream in _streams.Where(s => s.Slot != null && !s.Slot.Busy && pinned.Contains(s) && s.HandedVersion != s.Version))
+                // the two kinds are planned separately: a set is only ever handed data of its own kind
+                bool overloaded = false;
+                foreach (AdvertisingKind kind in AdvertisingKinds.All)
                 {
-                    operations.Add(new Operation(stream.Slot!, stream, stream.Version, stream.Data, stream.ManufacturerId, OperationKind.ResetDwell));
+                    HashSet<AdvertisingStream> pinned = SelectPinned(kind, now);
+                    overloaded |= IsOverloaded(kind, pinned, now);
+                    PlanKind(kind, pinned, now, operations);
                 }
 
-                Queue<AdvertisingStream> queue = new(OrderCandidates(_streams.Where(s => s.Slot == null && !s.Assigning), pinned, now));
-                IEnumerable<SlotState> rotatingSlots = _slots
-                    .Where(s => !s.Busy && (s.Owner == null || !pinned.Contains(s.Owner)))
-                    .OrderBy(s => s.Owner == null ? long.MinValue : s.DwellEnd);
-
-                foreach (SlotState slotState in rotatingSlots)
-                {
-                    AdvertisingStream? owner = slotState.Owner;
-                    if ((owner == null || (now >= slotState.DwellEnd && !owner.IsHolding(now))) && queue.Count > 0)
-                    {
-                        AdvertisingStream next = queue.Dequeue();
-                        operations.Add(new Operation(slotState, next, next.Version, next.Data, next.ManufacturerId, OperationKind.Takeover | OperationKind.ResetDwell));
-                    }
-                    else if (owner != null && owner.HandedVersion != owner.Version)
-                    {
-                        operations.Add(new Operation(slotState, owner, owner.Version, owner.Data, owner.ManufacturerId, OperationKind.InPlace));
-                    }
-                }
+                SetOverloaded(overloaded);
 
                 foreach (Operation operation in operations)
                 {
@@ -697,18 +883,49 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
-        /// Selects the streams that keep a set of their own (pure, under the lock).
-        /// With not more streams than sets that is every stream. Otherwise it is the k most recently changed streams
+        /// Plans the operations for the streams and sets of one kind (under the lock).
+        /// </summary>
+        private void PlanKind(AdvertisingKind kind, HashSet<AdvertisingStream> pinned, long now, List<Operation> operations)
+        {
+            foreach (AdvertisingStream stream in StreamsOf(kind).Where(s => s.Slot != null && !s.Slot.Busy && pinned.Contains(s) && s.HandedVersion != s.Version))
+            {
+                operations.Add(new Operation(stream.Slot!, stream, stream.Version, stream.Data, stream.ManufacturerId, OperationKind.ResetDwell));
+            }
+
+            Queue<AdvertisingStream> queue = new(OrderCandidates(StreamsOf(kind).Where(s => s.Slot == null && !s.Assigning), pinned, now));
+            IEnumerable<SlotState> rotatingSlots = SlotsOf(kind)
+                .Where(s => !s.Busy && (s.Owner == null || !pinned.Contains(s.Owner)))
+                .OrderBy(s => s.Owner == null ? long.MinValue : s.DwellEnd);
+
+            foreach (SlotState slotState in rotatingSlots)
+            {
+                AdvertisingStream? owner = slotState.Owner;
+                if ((owner == null || (now >= slotState.DwellEnd && !owner.IsHolding(now))) && queue.Count > 0)
+                {
+                    AdvertisingStream next = queue.Dequeue();
+                    operations.Add(new Operation(slotState, next, next.Version, next.Data, next.ManufacturerId, OperationKind.Takeover | OperationKind.ResetDwell));
+                }
+                else if (owner != null && owner.HandedVersion != owner.Version)
+                {
+                    operations.Add(new Operation(slotState, owner, owner.Version, owner.Data, owner.ManufacturerId, OperationKind.InPlace));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Selects the streams of one kind that keep a set of their own (pure, under the lock).
+        /// With not more streams than sets of the kind that is every stream. Otherwise it is the k most recently changed streams
         /// (hot streams, changed within the hot window), with the largest k for which the remaining streams still meet the
         /// repeat budget on the remaining sets: ceil((N-k)/(S-k)) dwells. At least one set always rotates.
         /// </summary>
-        private HashSet<AdvertisingStream> SelectPinned(long now)
+        private HashSet<AdvertisingStream> SelectPinned(AdvertisingKind kind, long now)
         {
-            int streams = _streams.Count;
-            int slots = _slots.Count;
+            List<AdvertisingStream> kindStreams = StreamsOf(kind);
+            int streams = kindStreams.Count;
+            int slots = SlotsOf(kind).Count;
             if (streams <= slots)
             {
-                return new HashSet<AdvertisingStream>(_streams);
+                return new HashSet<AdvertisingStream>(kindStreams);
             }
 
             if (slots == 0)
@@ -718,7 +935,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
 
             // hot streams, most recently changed first
             long hotWindow = Ticks(_options.HotWindow);
-            List<AdvertisingStream> hot = _streams.Where(s => now - s.ChangedAt < hotWindow).OrderByDescending(s => s.ChangedAt).ToList();
+            List<AdvertisingStream> hot = kindStreams.Where(s => now - s.ChangedAt < hotWindow).OrderByDescending(s => s.ChangedAt).ToList();
 
             for (int pins = Math.Min(hot.Count, slots - 1); pins >= 1; pins--)
             {
@@ -732,15 +949,15 @@ namespace BrickController2.PlatformServices.BluetoothLE
         }
 
         /// <summary>
-        /// true if even the fair rotation (no pins) over the final number of sets exceeds the repeat budget (pure).
+        /// true if even the fair rotation (no pins) of one kind over its final number of sets exceeds the repeat budget (pure).
         /// The number of sets is final when the growth is not pending.
         /// </summary>
-        private bool IsOverloaded(HashSet<AdvertisingStream> pinned, long now)
+        private bool IsOverloaded(AdvertisingKind kind, HashSet<AdvertisingStream> pinned, long now)
         {
-            int streams = _streams.Count;
-            int slots = _slots.Count;
+            int streams = StreamsOf(kind).Count;
+            int slots = SlotsOf(kind).Count;
             // final: all wanted sets run, a probe is not due yet, or the limit of the platform is known (a probe may then fail again)
-            bool final = slots >= Math.Min(streams, _options.MaxSets) || now < StartDue() || _limit != int.MaxValue;
+            bool final = slots >= WantedSets(kind) || now < StartDue() || _limit != int.MaxValue;
 
             return pinned.Count == 0 && streams > slots && slots > 0 && final && !MeetsBudget(streams, slots);
         }
@@ -859,9 +1076,10 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 slotState.Owner = null;
             }
 
-            if (!stream.Registered)
+            if (!stream.Registered || stream.Kind != slotState.Kind)
             {
-                // the stream went away meanwhile: nobody owns the data on the set, the next round frees or reuses it
+                // the stream went away or needs the other kind of set meanwhile: nobody owns the data on the set, the
+                // next round frees or reuses it (for a stream of its own kind)
                 slotState.Owner = null;
                 return;
             }
@@ -899,12 +1117,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 long now = Now();
-                bool noSetToWaitFor = _slots.Count == 0 && !_startInFlight;
                 foreach (AdvertisingStream stream in _streams.Where(s => s.Stopping).ToList())
                 {
                     bool aired = stream.HandedVersion == stream.Version && stream.SettledVersion == stream.Version
                         && now >= stream.HandedAt + Ticks(Dwell);
-                    if (aired || noSetToWaitFor || now >= stream.StopDeadline)
+                    if (aired || HasNoSetToWaitFor(stream) || now >= stream.StopDeadline)
                     {
                         Unregister(stream);
                     }
@@ -921,10 +1138,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
             lock (_lock)
             {
                 long now = Now();
-                bool noSetToWaitFor = _slots.Count == 0 && !_startInFlight;
                 foreach (AdvertisingStream stream in _streams.Where(s => s.HasHold))
                 {
-                    if (noSetToWaitFor || stream.HoldIsOver(now))
+                    if (HasNoSetToWaitFor(stream) || stream.HoldIsOver(now))
                     {
                         stream.CompleteHold();
                     }
@@ -958,32 +1174,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
             long now = Now();
             long next = long.MaxValue;
 
-            // a free set and a stream without a set, or a set that is still missing: work for the next round
-            bool streamWithoutSlot = _streams.Any(s => s.Slot == null && !s.Assigning);
-            if (streamWithoutSlot && _slots.Any(s => s.Owner == null && !s.Busy))
+            foreach (AdvertisingKind kind in AdvertisingKinds.All)
             {
-                next = now;
-            }
-
-            if (streamWithoutSlot && !_startInFlight && _slots.Count < Math.Min(_streams.Count, _options.MaxSets))
-            {
-                next = Math.Min(next, Math.Max(now, StartDue()));
-            }
-
-            // multiplexing: the next set whose dwell ends
-            if (streamWithoutSlot)
-            {
-                HashSet<AdvertisingStream> pinned = SelectPinned(now);
-                foreach (SlotState slotState in _slots.Where(s => s.Owner != null && !s.Busy && !pinned.Contains(s.Owner)))
-                {
-                    next = Math.Min(next, slotState.DwellEnd);
-                }
-
-                // a pin ends with the hot window of its stream
-                foreach (AdvertisingStream stream in pinned.Where(s => _slots.Count < _streams.Count))
-                {
-                    next = Math.Min(next, stream.ChangedAt + Ticks(_options.HotWindow));
-                }
+                next = Math.Min(next, NextDelayOfKind(kind, now));
             }
 
             // a wait for the data to stay on air ends when the data has been on its set long enough
@@ -1002,6 +1195,54 @@ namespace BrickController2.PlatformServices.BluetoothLE
             }
 
             return next == long.MaxValue ? Timeout.InfiniteTimeSpan : _time.GetElapsedTime(now, Math.Max(now, next));
+        }
+
+        /// <summary>
+        /// Time of the next round that the streams and sets of one kind need (pure, under the lock).
+        /// </summary>
+        private long NextDelayOfKind(AdvertisingKind kind, long now)
+        {
+            long next = long.MaxValue;
+            List<SlotState> kindSlots = SlotsOf(kind);
+
+            // a free set and a stream without a set, or a set that is still missing: work for the next round
+            bool streamWithoutSlot = StreamsOf(kind).Any(s => s.Slot == null && !s.Assigning);
+            if (streamWithoutSlot && kindSlots.Any(s => s.Owner == null && !s.Busy))
+            {
+                next = now;
+            }
+
+            if (streamWithoutSlot && !_startInFlight && _retiring == 0 && kindSlots.Count < WantedSets(kind))
+            {
+                if (IsStarved(kind))
+                {
+                    // a set of the other kind may become available for this kind (a retire wakes the pump)
+                    next = Math.Min(next, FindDonor(kind, now, out long eligibleAt) != null ? now : eligibleAt);
+                }
+
+                if (_slots.Count < _options.MaxSets)
+                {
+                    next = Math.Min(next, Math.Max(now, StartDue()));
+                }
+            }
+
+            // multiplexing: the next set whose dwell ends
+            if (streamWithoutSlot)
+            {
+                HashSet<AdvertisingStream> pinned = SelectPinned(kind, now);
+                foreach (SlotState slotState in kindSlots.Where(s => s.Owner != null && !s.Busy && !pinned.Contains(s.Owner)))
+                {
+                    next = Math.Min(next, slotState.DwellEnd);
+                }
+
+                // a pin ends with the hot window of its stream
+                foreach (AdvertisingStream stream in pinned.Where(s => kindSlots.Count < StreamsOf(kind).Count))
+                {
+                    next = Math.Min(next, stream.ChangedAt + Ticks(_options.HotWindow));
+                }
+            }
+
+            return next;
         }
 
         /// <summary>
@@ -1024,13 +1265,13 @@ namespace BrickController2.PlatformServices.BluetoothLE
             {
                 lock (_lock)
                 {
-                    return _startInFlight || _slots.Any(s => s.Busy) || _streams.Any(s => s.Assigning);
+                    return _startInFlight || _retiring > 0 || _slots.Any(s => s.Busy) || _streams.Any(s => s.Assigning);
                 }
             }
         }
 
         /// <summary>
-        /// Checks the bookkeeping for the tests: a stream owns at most one set and owner and set agree.
+        /// Checks the bookkeeping for the tests: a stream owns at most one set, owner and set agree and the kinds match.
         /// </summary>
         /// <returns>a description of the first violation, null if the state is consistent</returns>
         internal string? FindInvariantViolation()
@@ -1048,6 +1289,11 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     {
                         return "stream.Slot does not match the owner of the set";
                     }
+                }
+
+                if (_slots.Any(s => s.Owner != null && s.Owner.Kind != s.Kind))
+                {
+                    return "a set is owned by a stream that needs the other kind of set";
                 }
 
                 return _slots.Any(s => s.Owner != null && s.Owner.Slot != s) ? "the owner of a set does not point back to it" : null;
@@ -1075,9 +1321,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// <summary>
         /// A running set with its current owner. All fields are protected by the lock of the shaper.
         /// </summary>
-        private sealed class SlotState(IAdvertisingSlot slot)
+        private sealed class SlotState(IAdvertisingSlot slot, AdvertisingKind kind)
         {
             public IAdvertisingSlot Slot { get; } = slot;
+
+            /// <summary>kind of the set, fixed for its whole life; only streams of this kind own it</summary>
+            public AdvertisingKind Kind { get; } = kind;
 
             /// <summary>the stream whose data is on this set, null if the set is free</summary>
             public AdvertisingStream? Owner { get; set; }
@@ -1131,6 +1380,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
             public long HandedAt;           // time the current version was handed to a set
             public long LastAirStart;       // time the stream got on a set last
             public SlotState? Slot;
+            public AdvertisingKind Kind;    // kind of set the current data needs
             public bool Assigning;          // a takeover or start for this stream is in flight (it is not queued again)
             public bool Registered;         // started and not yet released
             public bool Stopping;
@@ -1147,6 +1397,12 @@ namespace BrickController2.PlatformServices.BluetoothLE
             /// true if the current data is on a set and has been there for the requested time (under the lock)
             /// </summary>
             public bool HoldIsOver(long now) => Slot != null && HandedVersion == Version && now >= HandedAt + HoldTicks;
+
+            /// <summary>
+            /// time until which the set of this stream must not be given away because of a pending wait for the data to stay on
+            /// air, 0 if there is none (under the lock)
+            /// </summary>
+            public long HoldEnd => HasHold && HandedVersion == Version ? HandedAt + HoldTicks : 0;
 
             /// <summary>
             /// true while the set of this stream must not be given to another stream (under the lock)
@@ -1234,7 +1490,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 lock (shaper._lock)
                 {
                     // nothing is on air for a stream that is not running; without any set it never will be
-                    if (!Registered || Stopping || Disposed || (shaper._slots.Count == 0 && !shaper._startInFlight))
+                    if (!Registered || Stopping || Disposed || shaper.HasNoSetToWaitFor(this))
                     {
                         return Task.CompletedTask;
                     }
@@ -1295,6 +1551,16 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 Data = rawData.ToArray();
                 Version++;
                 ChangedAt = shaper.Now();
+
+                // the new telegram needs the other kind of set: the stream leaves its set (it stays on air for the
+                // streams of its kind, or is stopped as surplus) and queues for a set of the new kind
+                Kind = AdvertisingKinds.Of(manufacturerId, Data);
+                if (Slot != null && Slot.Kind != Kind)
+                {
+                    Slot.Owner = null;
+                    Slot = null;
+                    HandedVersion = SettledVersion = -1;
+                }
             }
         }
     }
