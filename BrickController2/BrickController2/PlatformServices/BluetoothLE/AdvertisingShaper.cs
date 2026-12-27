@@ -398,11 +398,20 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// taken from the other kind (under the lock). Waiting operations of the stream (hold, stop) end then at once.
         /// </summary>
         private bool HasNoSetToWaitFor(AdvertisingStream stream)
-            => !_slots.Any(s => s.Kind == stream.Kind) && !_startInFlight && _retiring == 0;
+            => !_slots.Any(s => s.Kind == stream.Kind) && !_startInFlight && _retiring == 0 && !IsWaitingWithStopTelegram(stream);
+
+        /// <summary>
+        /// true if the stream is stopping, its last telegram (the stop telegram, often the zero) has not been on a set yet and the other
+        /// kind exists, so the set of its kind may have been taken away by a retire: it keeps waiting (bounded by the stop
+        /// deadline) and is served first, so the stop telegram is not lost (under the lock).
+        /// </summary>
+        private bool IsWaitingWithStopTelegram(AdvertisingStream stream)
+            => stream.Stopping && !stream.HasAiredLastTelegram && _streams.Any(s => s.Kind != stream.Kind);
 
         /// <summary>
         /// Looks for the set of the other kind that a starved kind can take over.
-        /// The donor is not busy, its owner is neither holding nor one of the hot (pinned) streams and its dwell is over; free
+        /// The donor is not busy, its owner is neither holding, stopping (last telegram not yet aired) nor one of the hot (pinned)
+        /// streams and its dwell is over; free
         /// sets first. The other kind keeps one set, except when the starved streams are overdue: then the two kinds
         /// alternate on a single set (under the lock).
         /// </summary>
@@ -424,7 +433,8 @@ namespace BrickController2.PlatformServices.BluetoothLE
             long earliest = 0;
             if (candidates.Count == 1)
             {
-                earliest = StreamsOf(starved).Where(s => s.Slot == null).Min(s => s.LastAirStart) + Ticks(_options.OverdueAfter) + 1;
+                // a stop telegram does not wait for the overdue time
+                earliest = StreamsOf(starved).Where(s => s.Slot == null).Min(s => IsWaitingWithStopTelegram(s) ? 0 : s.LastAirStart + Ticks(_options.OverdueAfter) + 1);
             }
 
             HashSet<AdvertisingStream> pinned = SelectPinned(other, now);
@@ -438,7 +448,15 @@ namespace BrickController2.PlatformServices.BluetoothLE
                     continue;
                 }
 
-                long at = owner == null ? earliest : Math.Max(earliest, Math.Max(slotState.DwellEnd, owner.HoldEnd));
+                // a stopping stream keeps its set until its last telegram had its time on air (the round then releases the
+                // stream and the set is free); a stop telegram that is not on the set yet is waited for as well
+                if (owner != null && owner.Stopping && !owner.HasAiredLastTelegram)
+                {
+                    continue;
+                }
+
+                long ownerEnd = owner == null ? 0 : Math.Max(slotState.DwellEnd, Math.Max(owner.HoldEnd, owner.Stopping ? owner.HandedAt + Ticks(Dwell) : 0));
+                long at = owner == null ? earliest : Math.Max(earliest, ownerEnd);
                 if (at < eligibleAt)
                 {
                     (eligibleAt, best) = (at, slotState);
@@ -569,7 +587,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// Time the longest waiting stream of one kind got on air last, long.MaxValue if no stream waits (under the lock).
         /// </summary>
         private long OldestWaiting(AdvertisingKind kind)
-            => StreamsOf(kind).Where(s => s.Slot == null && !s.Assigning).Select(s => s.LastAirStart).DefaultIfEmpty(long.MaxValue).Min();
+            => StreamsOf(kind).Where(s => s.Slot == null && !s.Assigning).Select(s => IsWaitingWithStopTelegram(s) ? long.MinValue : s.LastAirStart).DefaultIfEmpty(long.MaxValue).Min();
 
         /// <summary>
         /// Finds the stream of one kind a new set should be started for: there are fewer sets of the kind than it wants, and the
@@ -1119,8 +1137,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
                 long now = Now();
                 foreach (AdvertisingStream stream in _streams.Where(s => s.Stopping).ToList())
                 {
-                    bool aired = stream.HandedVersion == stream.Version && stream.SettledVersion == stream.Version
-                        && now >= stream.HandedAt + Ticks(Dwell);
+                    bool aired = stream.HasAiredLastTelegram && now >= stream.HandedAt + Ticks(Dwell);
                     if (aired || HasNoSetToWaitFor(stream) || now >= stream.StopDeadline)
                     {
                         Unregister(stream);
@@ -1389,6 +1406,9 @@ namespace BrickController2.PlatformServices.BluetoothLE
             private TaskCompletionSource? _stopSignal;
             private TaskCompletionSource? _holdSignal;
             public long HoldTicks;          // time the data has to stay on air for the pending wait of KeepOnAirAsync
+
+            /// <summary>true if the current data is on a set and had a full dwell there (the time check is up to the caller; under the lock)</summary>
+            public bool HasAiredLastTelegram => HandedVersion == Version && SettledVersion == Version;
 
             /// <summary>true while a <see cref="KeepOnAirAsync"/> call waits</summary>
             public bool HasHold => _holdSignal != null;
