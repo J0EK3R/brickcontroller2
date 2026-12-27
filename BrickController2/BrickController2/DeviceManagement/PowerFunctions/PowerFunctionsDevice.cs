@@ -55,5 +55,21 @@ namespace BrickController2.DeviceManagement.PowerFunctions
             var intValue = (int)(7 * value);
             _powerFunctionsManager.SetOutput(this, channel, intValue);
         }
+
+        /// <summary>
+        /// Sets several output values at once, so both channels are sent in the same IR packet.
+        /// </summary>
+        /// <param name="outputs">The channel outputs to set.</param>
+        public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+        {
+            // validate first, so an illegal channel does not leave a partly applied batch behind
+            var values = new (int Channel, int Value)[outputs.Length];
+            for (int i = 0; i < outputs.Length; i++)
+            {
+                values[i] = (CheckChannel(outputs[i].Channel), (int)(7 * CutOutputValue(outputs[i].Value)));
+            }
+
+            _powerFunctionsManager.SetOutputs(this, values);
+        }
     }
 }

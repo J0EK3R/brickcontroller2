@@ -100,6 +100,21 @@ namespace BrickController2.DeviceManagement
             };
         }
 
+        /// <summary>
+        /// Sets several output values at once. The values of the PLAYVM command (drive and steering) are applied
+        /// while holding their lock, so the output loop cannot send a command with only one of them updated.
+        /// </summary>
+        /// <param name="outputs">The channel outputs to set.</param>
+        public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+        {
+            // drive and steering are sent in one PLAYVM command, so they must be applied together
+            // (the lock is reentrant, so the default implementation can call SetOutput for every channel)
+            lock (_playVmValues.SyncRoot)
+            {
+                base.SetOutputs(outputs);
+            }
+        }
+
         private bool SetStepperOutput(int channel, Half value)
         {
             _stepperOutputs.SetInput(channel, value);

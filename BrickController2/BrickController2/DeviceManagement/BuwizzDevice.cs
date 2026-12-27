@@ -51,6 +51,26 @@ namespace BrickController2.DeviceManagement
             _outputGroup.SetOutput(channel, intValue);
         }
 
+        /// <summary>
+        /// Sets several output values at once. All channels are applied while holding the lock of the output values,
+        /// so the output loop cannot send a half applied batch.
+        /// </summary>
+        /// <param name="outputs">The channel outputs to set.</param>
+        public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+        {
+            // validate first, so an illegal channel does not leave a partly applied batch behind
+            foreach (var output in outputs)
+            {
+                CheckChannel(output.Channel);
+            }
+
+            // the lock is reentrant, so the default implementation can call SetOutput for every channel
+            lock (_outputGroup.SyncRoot)
+            {
+                base.SetOutputs(outputs);
+            }
+        }
+
         public override bool CanSetOutputLevel => true;
 
         public override void SetOutputLevel(int value)

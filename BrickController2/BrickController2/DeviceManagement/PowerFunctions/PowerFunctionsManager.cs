@@ -20,6 +20,7 @@ namespace BrickController2.DeviceManagement.PowerFunctions
 
         private readonly IInfraredService _infraredService;
         private readonly AsyncLock _asyncLock = new AsyncLock();
+        private readonly object _outputLock = new object(); // keeps both values of one IR packet consistent
 
         private readonly int[] _outputValues = new int[4 * 2];
         private readonly int[] _sendAttemptsLeft = new int[4];
@@ -84,6 +85,23 @@ namespace BrickController2.DeviceManagement.PowerFunctions
             }
         }
 
+        /// <summary>
+        /// Sets several outputs of a device while holding the output lock, so the IR thread never reads
+        /// a packet with only some of the values of the batch.
+        /// </summary>
+        /// <param name="device">The device the outputs belong to.</param>
+        /// <param name="outputs">The channel and (already scaled) value pairs, applied in the given order.</param>
+        public void SetOutputs(PowerFunctionsDevice device, ReadOnlySpan<(int Channel, int Value)> outputs)
+        {
+            lock (_outputLock)
+            {
+                foreach (var (channel, value) in outputs)
+                {
+                    SetOutput(device, channel, value);
+                }
+            }
+        }
+
         private void ResetOutputs()
         {
             for (int address = 0; address < 4; address++)
@@ -143,8 +161,14 @@ namespace BrickController2.DeviceManagement.PowerFunctions
 
                     if (_sendAttemptsLeft[address] > 0)
                     {
-                        int value0 = _outputValues[address * 2 + 0];
-                        int value1 = _outputValues[address * 2 + 1];
+                        int value0;
+                        int value1;
+                        lock (_outputLock)
+                        {
+                            // read both values together, never hold the lock across the await below
+                            value0 = _outputValues[address * 2 + 0];
+                            value1 = _outputValues[address * 2 + 1];
+                        }
 
                         FillIrBuffer(value0, value1, address);
 

@@ -41,6 +41,27 @@ internal class CaDARaceCar : BluetoothAdvertisingDevice
         }
     }
 
+    /// <summary>
+    /// Sets several output values at once. All values are applied while holding the lock of the output values,
+    /// so the output loop cannot encode a half applied batch. A notification already wakes the output loop up,
+    /// but the loop then waits for the lock and encodes the whole batch.
+    /// </summary>
+    /// <param name="outputs">The channel outputs to set.</param>
+    public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+    {
+        // validate first, so an illegal channel does not leave a partly applied batch behind
+        foreach (var output in outputs)
+        {
+            CheckChannel(output.Channel);
+        }
+
+        // the lock is reentrant, so the default implementation can call SetOutput for every channel
+        lock (_outputValues.SyncRoot)
+        {
+            base.SetOutputs(outputs);
+        }
+    }
+
     protected override void InitDevice()
     {
         _outputValues.Initialize();

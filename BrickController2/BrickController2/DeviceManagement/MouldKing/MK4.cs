@@ -63,6 +63,11 @@ internal class MK4 : MKBaseNibble, IDeviceType<MK4>
     protected override ushort ManufacturerId => MKProtocol.ManufacturerID;
 
     /// <summary>
+    /// All three MK4.0 instances share one telegram, which is guarded by itself (see <see cref="MKBaseNibble"/>).
+    /// </summary>
+    public override object? SharedOutputLock => _telegram_Base;
+
+    /// <summary>
     /// This method sets the device to initial state before advertising starts
     /// All channels are initialized with zeroValue.
     /// </summary>

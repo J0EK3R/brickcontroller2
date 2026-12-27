@@ -2,6 +2,7 @@
 using FluentAssertions;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace BrickController2.Tests.DeviceManagement.IO;
@@ -335,5 +336,50 @@ public class OutputValuesGroupTests
 
         // Assert
         act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void SyncRoot_HeldByWriter_BlocksSnapshotUntilBatchIsComplete()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(2);
+        Task<int[]> reader;
+
+        // Act: the reader starts while the writer is in the middle of its batch
+        lock (group.SyncRoot)
+        {
+            group.SetOutput(0, 1);
+            reader = Task.Run(() =>
+            {
+                group.TryGetValues(out var values);
+                return values.ToArray();
+            });
+
+            // Assert: the snapshot has to wait for the writer
+            reader.Wait(TimeSpan.FromMilliseconds(300)).Should().BeFalse();
+
+            group.SetOutput(1, 2);
+        }
+
+        // Assert: after the batch the reader sees both values
+        reader.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        reader.Result.Should().Equal(1, 2);
+    }
+
+    [Fact]
+    public void SyncRoot_IsReentrantForSetOutput()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(1);
+
+        // Act
+        bool changed;
+        lock (group.SyncRoot)
+        {
+            changed = group.SetOutput(0, 5);
+        }
+
+        // Assert
+        changed.Should().BeTrue();
     }
 }
