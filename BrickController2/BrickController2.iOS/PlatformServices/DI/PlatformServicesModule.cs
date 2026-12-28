@@ -38,6 +38,7 @@ namespace BrickController2.iOS.PlatformServices.DI
             builder.RegisterType<CaDAPlatformService>().As<ICaDAPlatformService>().SingleInstance();
             builder.RegisterType<JieStarPlatformService>().As<IJieStarPlatformService>().SingleInstance();
             builder.RegisterType<PowerBoxPlatformService>().As<IPowerBoxPlatformService>().SingleInstance();
+            builder.RegisterType<BrickController2.iOS.PlatformServices.CameraView.IosFrameDecoder>().As<BrickController2.CameraView.Streaming.IFrameDecoder>().InstancePerDependency(); // camera view block
         }
     }
 }
