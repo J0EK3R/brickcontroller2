@@ -100,6 +100,11 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterBuildCallback(container => container.Resolve<IItemSyncService>());
 
             builder.RegisterType<LinuxAppEnvironment>().As<IAppEnvironment>().SingleInstance();
+
+            // EmbedIO logs every MCP request through Swan to the console (about one line per request, so tens per second
+            // while a client drives motors); the journal gains nothing from it. Warnings and errors stay.
+            // BC2_MCP_REQUEST_LOG=on keeps the request lines too.
+            SwanConsoleFilter.InstallUnlessRequestLogOn(Environment.GetEnvironmentVariable(SwanConsoleFilter.RequestLogVariable));
             builder.RegisterType<LinuxUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
             builder.RegisterType<LinuxUiNavigator>().As<IUiNavigator>().SingleInstance();
             // connect_device names a full USB stick as the reason of a failed connect
