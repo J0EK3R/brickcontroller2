@@ -264,8 +264,10 @@ public class SettingsFormTests
 }
 
 /// <summary>
-/// Manual devices, channel test configuration, pictures and translation on a composed host.
+/// Manual devices, channel test configuration, pictures and translation on a composed host. The harness changes XDG_DATA_HOME
+/// (process wide), so these tests run in the serial collection like every other harness user.
 /// </summary>
+[Collection("process-environment")]
 public class WebServiceUnitTests
 {
     [Fact]

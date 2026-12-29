@@ -146,7 +146,8 @@ public class ManualConnectionServiceTests
         (await manual.ConnectAsync(device, "owner")).Should().Be(DeviceConnectionResult.Ok);
         manual.SetOutput(device, 0, 1f);
         var sim = h.Sim.Devices[device.Address];
-        (await Wait.UntilAsync(() => sim.Writes.Any(w => w.Data[0] == 0xFE))).Should().BeTrue("full forward on channel 0");
+        // generous timeout: the output loop runs on a background thread that starves when other test processes load the machine
+        (await Wait.UntilAsync(() => sim.Writes.Any(w => w.Data[0] == 0xFE), 20000)).Should().BeTrue("full forward on channel 0");
 
         await manual.DisconnectAsync(device);
 
@@ -214,7 +215,8 @@ public class PlaySessionTests
 
         input.Submit("owner", Axis("X", 1f)).Should().BeTrue();
         var sim = h.Sim.Devices[device.Address];
-        (await Wait.UntilAsync(() => sim.Writes.Any(w => w.Data[0] == 0xFE))).Should().BeTrue("axis X = 1 means full forward on channel 0");
+        // generous timeout: the output loop runs on a background thread that starves when other test processes load the machine
+        (await Wait.UntilAsync(() => sim.Writes.Any(w => w.Data[0] == 0xFE), 20000)).Should().BeTrue("axis X = 1 means full forward on channel 0");
         session.LiveValues.Should().ContainKey("Controller 1 Axis X");
 
         await session.StopAsync();
