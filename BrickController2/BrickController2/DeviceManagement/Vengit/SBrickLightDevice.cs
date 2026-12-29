@@ -28,8 +28,8 @@ internal class SBrickLightDevice : BluetoothDevice
 
     private static readonly RgbColor DEFAULT_CHANNEL_COLOR = new(r: 1.0f, g: 1.0f, b: 1.0f);
 
-    private readonly OutputValuesGroup<byte> _bankOutputs0 = new(LIGHT_BANK_0_SIZE);
-    private readonly OutputValuesGroup<byte> _bankOutputs1 = new(LIGHT_BANK_1_SIZE);
+    private readonly OutputValuesGroup<byte> _bankOutputs0 = new(LIGHT_BANK_0_SIZE, resendUntilCommitted: true);
+    private readonly OutputValuesGroup<byte> _bankOutputs1 = new(LIGHT_BANK_1_SIZE, resendUntilCommitted: true);
 
     private IGattCharacteristic? _firmwareRevisionCharacteristic;
     private IGattCharacteristic? _hardwareRevisionCharacteristic;
