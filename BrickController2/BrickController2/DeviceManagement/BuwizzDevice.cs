@@ -76,11 +76,14 @@ namespace BrickController2.DeviceManagement
             _characteristic = null;
         }
 
-        protected override async Task ProcessOutputsAsync(CancellationToken token)
+        protected override void ResetOutputs()
         {
             _outputGroup.Initialize();
             _outputGroup.SetOutput(4, DefaultOutputLevel);
+        }
 
+        protected override async Task ProcessOutputsAsync(CancellationToken token)
+        {
             DateTime lastOutputWrite = DateTime.MinValue;
 
             while (!token.IsCancellationRequested)
