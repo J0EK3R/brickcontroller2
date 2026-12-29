@@ -1898,32 +1898,49 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     // ------------------------------------------------------------------------------------------
 
     /// <summary>
+    /// Puts the buffered outputs into their initial state when the output processing is started (after the connect
+    /// setup, before the output loop is created): all speeds are 0 and the first message of the loop is an all-zero
+    /// message, the servo channels with a known center hold that center. This is done here and not at the beginning of
+    /// <see cref="ProcessOutputsAsync"/>, so a value or servo target that is set right after the connect returned
+    /// is not wiped by a loop that has not started yet. Values set before are cleared, as before.
+    /// </summary>
+    /// <remarks>
+    /// The point in time is right for every item: the connect setup is complete (it set <c>_servoReady</c>, the centers and
+    /// the targets of the servo channels, and nothing in it sets speed values), and the previous loop has stopped.
+    /// The state that only the loop itself uses (<c>_lastSentFlags</c>, <c>_unsentSpeed</c>) is reset in the loop.
+    /// </remarks>
+    protected override void ResetOutputs()
+    {
+        // reset all values to 0 and force an initial transmission, the loop starts with an all-zero message
+        _outputValues.Initialize();
+
+        // servo channels: hold the center position, the targets set during the connect setup are cleared here
+        _servoTargets.Initialize();
+        for (int channel = 0; channel < ChannelCount; channel++)
+        {
+            if (IsServoReady(channel))
+            {
+                _servoTargets.SetOutput(channel, _centerPositions[channel]);
+
+                // the shaft is driven to the center now, so that is where "center here" has to start from
+                _currentTargets[channel] = _centerPositions[channel];
+            }
+        }
+    }
+
+    /// <summary>
     /// Output loop: sends the buffered speed values (T144) and target positions (T303) whenever they changed.
     /// The keep-alive request (T00CW) is not sent here but by <see cref="RunKeepAliveAsync"/>.
+    /// The buffers were reset by <see cref="ResetOutputs"/> before the loop was created.
     /// </summary>
     /// <param name="token">Stops the loop.</param>
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
         try
         {
-            // reset all values to 0 and force an initial transmission,
-            // start with an all-zero message
-            _outputValues.Initialize();
+            // state of the loop itself: no resend after a flag change, no message left from an earlier loop
             _lastSentFlags = _config.ChannelFlags;
             _unsentSpeed = null;
-
-            // servo channels: hold the center position, the targets set during the connect setup were cleared above
-            _servoTargets.Initialize();
-            for (int channel = 0; channel < ChannelCount; channel++)
-            {
-                if (IsServoReady(channel))
-                {
-                    _servoTargets.SetOutput(channel, _centerPositions[channel]);
-
-                    // the shaft is driven to the center now, so that is where "center here" has to start from
-                    _currentTargets[channel] = _centerPositions[channel];
-                }
-            }
 
             // time since the last successful transmission, used for the periodic resend
             var lastSent = Stopwatch.StartNew();
