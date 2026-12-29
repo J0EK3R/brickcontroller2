@@ -15,12 +15,23 @@ public class OutputValuesGroup<TValue> where TValue : struct, IEquatable<TValue>
     private readonly TValue[] _values; // working copy of values, valid until commited
 
     private readonly Lock _outputLock = new();
+    private readonly bool _resendUntilCommitted;
 
     private int _sendAttemptsLeft;
     private bool _hasCommitted;
 
-    public OutputValuesGroup(int channelCount)
+    /// <summary>
+    /// Create a group of output values.
+    /// </summary>
+    /// <param name="channelCount">Number of channels</param>
+    /// <param name="resendUntilCommitted">
+    /// false (default): the values are reported a limited number of times after each change, even if they are never committed.
+    /// true: the values are reported until they have been committed (successfully sent), however often that takes.
+    /// This is meant for devices that call <see cref="Commit"/> only after a successful write.
+    /// </param>
+    public OutputValuesGroup(int channelCount, bool resendUntilCommitted = false)
     {
+        _resendUntilCommitted = resendUntilCommitted;
         _outputValues = new TValue[channelCount];
         _commitedOutputValues = new TValue[channelCount];
         _values = new TValue[channelCount];
@@ -156,7 +167,7 @@ public class OutputValuesGroup<TValue> where TValue : struct, IEquatable<TValue>
         }
 
         values = _values;
-        return sendAttemptsLeft && (!hasCommitted || !values.SequenceEqual(_commitedOutputValues));
+        return (sendAttemptsLeft || _resendUntilCommitted) && (!hasCommitted || !values.SequenceEqual(_commitedOutputValues));
     }
 
     private void Reset(int attemptsLeft, bool hasCommitted)

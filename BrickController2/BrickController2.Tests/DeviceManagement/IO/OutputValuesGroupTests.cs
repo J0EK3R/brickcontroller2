@@ -336,4 +336,107 @@ public class OutputValuesGroupTests
         // Assert
         act.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void ResendUntilCommitted_NoCommit_ValuesAreReportedBeyondTheSendAttempts()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(2, resendUntilCommitted: true);
+        group.Initialize();
+        group.TryGetValues(out _);
+        group.Commit();
+        group.SetOutput(0, 5);
+
+        // Act + Assert: every write failed, so the change is reported again and again
+        for (int i = 0; i < 50; i++)
+        {
+            group.TryGetValues(out var values).Should().BeTrue();
+            values.ToArray().Should().Equal(5, 0);
+        }
+    }
+
+    [Fact]
+    public void ResendUntilCommitted_StopAfterManyFailures_IsStillReported()
+    {
+        // Arrange: a value is sent, then the stop never arrives
+        var group = new OutputValuesGroup<int>(1, resendUntilCommitted: true);
+        group.Initialize();
+        group.SetOutput(0, 5);
+        group.TryGetValues(out _);
+        group.Commit();
+        group.SetOutput(0, 0);
+
+        // Act + Assert
+        for (int i = 0; i < 50; i++)
+        {
+            group.TryGetChanges(out var changes).Should().BeTrue();
+            changes.Should().BeEquivalentTo([new KeyValuePair<int, int>(int.MaxValue, 0)]);
+        }
+
+        // Assert: once the stop is committed nothing is reported any more
+        group.Commit();
+        group.TryGetChanges(out _).Should().BeFalse();
+        group.TryGetValues(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ResendUntilCommitted_CommitAfterSuccess_StopsReportingLikeTheDefault()
+    {
+        // Arrange
+        var resending = new OutputValuesGroup<int>(1, resendUntilCommitted: true);
+        var limited = new OutputValuesGroup<int>(1);
+
+        foreach (var group in new[] { resending, limited })
+        {
+            group.Initialize();
+            group.SetOutput(0, 3);
+
+            // Act: one successful write
+            group.TryGetValues(out _).Should().BeTrue();
+            group.Commit();
+
+            // Assert: no further report for either kind
+            group.TryGetValues(out _).Should().BeFalse();
+            group.TryGetValues(out _).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public void ResendUntilCommitted_ValueChangedWhileWriting_IsNotMarkedAsSent()
+    {
+        // Arrange: the values are taken for a write, then one changes before the write is confirmed
+        var group = new OutputValuesGroup<int>(2, resendUntilCommitted: true);
+        group.Initialize();
+        group.SetOutput(0, 1);
+        group.TryGetValues(out _);
+        group.SetOutput(0, 2);
+
+        // Act: the confirmation belongs to the values that were taken
+        group.Commit();
+
+        // Assert: the changed value is still pending
+        group.TryGetValues(out var values).Should().BeTrue();
+        values.ToArray().Should().Equal(2, 0);
+        var committed = new int[2];
+        group.CopyCommittedValues(committed);
+        committed.Should().Equal(1, 0);
+    }
+
+    [Fact]
+    public void Default_ValueChangedWhileWriting_IsNotMarkedAsSent()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(1);
+        group.Initialize();
+        group.SetOutput(0, 1);
+        group.TryGetValues(out _);
+        group.SetOutput(0, 2);
+
+        // Act
+        group.Commit();
+
+        // Assert
+        group.TryGetValues(out var values).Should().BeTrue();
+        values.ToArray().Should().Equal(2);
+    }
 }
