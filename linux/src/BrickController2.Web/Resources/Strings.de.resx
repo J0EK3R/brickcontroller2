@@ -1365,6 +1365,11 @@
   </data>
   <data name="The answer of GitHub could not be read." xml:space="preserve">
     <value>Die Antwort von GitHub konnte nicht gelesen werden.</value>
+  <data name="The repository could not be read." xml:space="preserve">
+    <value>Das Repository konnte nicht gelesen werden.</value>
+  </data>
+  <data name="Nothing stored yet. Use the Repository button on an item." xml:space="preserve">
+    <value>Noch nichts gespeichert. Nutze die Schaltfläche Repository an einem Eintrag.</value>
   </data>
   <data name="The stick {0} is chosen, but the USB advertiser is off: BC2 does not advertise through a stick." xml:space="preserve">
     <value>Der Stick {0} ist gewählt, aber der USB-Advertiser ist aus: BC2 sendet nicht über einen Stick.</value>
