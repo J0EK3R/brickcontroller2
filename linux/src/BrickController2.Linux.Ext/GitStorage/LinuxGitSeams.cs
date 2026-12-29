@@ -87,6 +87,9 @@ public sealed class LinuxGitSignInPlatform(Func<string, Task> copy) : IGitSignIn
         action();
         return Task.CompletedTask;
     }
+
+    /// <inheritdoc />
+    public Task RunOnUiThreadAsync(Func<Task> action) => action();
 }
 
 /// <summary>
