@@ -120,8 +120,14 @@ internal sealed class FakeBlueZClient : IBlueZClient
 
     public Task StopNotifyAsync(string characteristicPath) => Gatt(() => Calls.Add("notify- " + characteristicPath));
 
-    public Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs)
+    /// <summary>
+    /// The advertisement types the transport asked for, in order (true = connectable "peripheral", false = "broadcast").
+    /// </summary>
+    public List<bool> AdvertisementConnectable { get; } = [];
+
+    public Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs, bool connectable)
     {
+        AdvertisementConnectable.Add(connectable);
         Calls.Add($"adv {advertisementId} {manufacturerId:X4} {Convert.ToHexString(data)} {intervalMs}");
         return Task.CompletedTask;
     }

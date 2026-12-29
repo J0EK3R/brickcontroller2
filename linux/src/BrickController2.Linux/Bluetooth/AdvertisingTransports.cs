@@ -35,8 +35,13 @@ public sealed class BlueZAdvertisingTransport : IAdvertisingTransport
     public int MaxInstances => 16; // BlueZ rotates in software; the adapter's real limit is reported on registration errors
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The kind of the telegram decides: whitened telegrams (all but CaDA Rev2) are registered as a non-connectable
+    /// <c>broadcast</c> so that BlueZ adds no Flags field and the data starts at PDU byte 12; CaDA Rev2 is registered as
+    /// <c>peripheral</c> (BlueZ then adds Flags only while the adapter is discoverable, which the Rev2 car does not need).
+    /// </remarks>
     public Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
-        => _client.RegisterAdvertisementAsync(instance, manufacturerId, data, IntervalMilliseconds(interval));
+        => _client.RegisterAdvertisementAsync(instance, manufacturerId, data, IntervalMilliseconds(interval), AdvertisingKinds.Of(manufacturerId, data) == AdvertisingKind.Connectable);
 
     /// <inheritdoc />
     public Task RemoveAsync(int instance) => _client.UnregisterAdvertisementAsync(instance);
@@ -492,6 +497,10 @@ public static class AdvertisingTransportSelector
         if (chosen is null && kind != AdvertiserKind.Mgmt)
         {
             chosen = await bluez().ConfigureAwait(false);
+            if (chosen is not null && kind == AdvertiserKind.Auto)
+            {
+                logger.LogWarning("Advertising falls back to BlueZ: every data change is an unregister/register round trip over D-Bus (slow for motor control) and the advertising interval is only a request. Run the service with CAP_NET_ADMIN to use the management transport");
+            }
         }
 
         logger.LogInformation("Advertising transport: {Transport}", chosen?.Name ?? "none (advertising devices unavailable)");

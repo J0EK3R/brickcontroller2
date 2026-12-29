@@ -289,14 +289,14 @@ public sealed class BlueZClient : IBlueZClient
     public Task StopNotifyAsync(string characteristicPath) => CallAsync(characteristicPath, CharacteristicInterface, "StopNotify");
 
     /// <inheritdoc />
-    public async Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs)
+    public async Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs, bool connectable)
     {
         // BlueZ 5.66 does not pick up property changes of a registered advertisement: replace it (unregister + register)
         await UnregisterAdvertisementAsync(advertisementId).ConfigureAwait(false);
         await EnsureConnectedAsync().ConfigureAwait(false);
 
         var path = AdvertisementObjectPrefix + advertisementId;
-        var advertisement = new AdvertisementObject(path, manufacturerId, data, intervalMs);
+        var advertisement = new AdvertisementObject(path, manufacturerId, data, intervalMs, connectable);
         _connection.AddMethodHandler(advertisement);
         _advertisements[advertisementId] = advertisement;
         try
@@ -598,9 +598,11 @@ public sealed class BlueZClient : IBlueZClient
         private readonly ushort _manufacturerId;
         private readonly byte[] _data;
         private readonly int _intervalMs;
+        private readonly bool _connectable;
 
-        public AdvertisementObject(string path, ushort manufacturerId, byte[] data, int intervalMs)
+        public AdvertisementObject(string path, ushort manufacturerId, byte[] data, int intervalMs, bool connectable)
         {
+            _connectable = connectable;
             Path = path;
             _manufacturerId = manufacturerId;
             _data = data;
@@ -666,7 +668,9 @@ public sealed class BlueZClient : IBlueZClient
             };
             return new Dictionary<string, VariantValue>
             {
-                ["Type"] = VariantValue.String("peripheral"),
+                // "peripheral" is connectable and BlueZ may put a Flags field in front of the data (when the adapter is
+                // discoverable); "broadcast" is non-connectable and never gets one (bluez src/advertising.c: get_adv_flags)
+                ["Type"] = VariantValue.String(_connectable ? "peripheral" : "broadcast"),
                 ["ManufacturerData"] = manufacturerData.AsVariantValue(),
                 ["MinInterval"] = VariantValue.UInt32((uint)_intervalMs),
                 ["MaxInterval"] = VariantValue.UInt32((uint)_intervalMs),

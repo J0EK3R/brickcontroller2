@@ -112,7 +112,9 @@ public interface IBlueZClient : IAsyncDisposable
     /// <param name="manufacturerId">Company id.</param>
     /// <param name="data">Payload after the company id.</param>
     /// <param name="intervalMs">Requested advertising interval in milliseconds.</param>
-    Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs);
+    /// <param name="connectable">True: a <c>peripheral</c> advertisement (connectable; BlueZ may add a Flags field in front of the data).
+    /// False: a <c>broadcast</c> advertisement (non-connectable, BlueZ adds no Flags field, so the manufacturer data starts at PDU byte 12).</param>
+    Task RegisterAdvertisementAsync(int advertisementId, ushort manufacturerId, byte[] data, int intervalMs, bool connectable);
 
     /// <summary>
     /// Unregisters and removes an advertisement.

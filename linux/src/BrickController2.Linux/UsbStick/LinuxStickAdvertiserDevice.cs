@@ -167,6 +167,7 @@ public sealed class LinuxStickAdvertiserDevice : IBluetoothLEAdvertiserDevice
             return;
         }
 
+        WarnAboutFlagsOnce(manufacturerId, data);
         var tuning = _tuning();
         ushort interval;
         sbyte txPower;
@@ -185,5 +186,23 @@ public sealed class LinuxStickAdvertiserDevice : IBluetoothLEAdvertiserDevice
         var clock = Stopwatch.StartNew();
         await _lease.StartAsync(interval, txPower, manufacturerId, data).ConfigureAwait(false);
         _statistics.RecordRequest(isStart: true, clock.Elapsed);
+    }
+
+    /// <summary>
+    /// Set once the warning about the Flags field of the stick was logged (once per process, not per device).
+    /// </summary>
+    private static int _flagsWarned;
+
+    /// <summary>
+    /// The stick starts every set with an AD Flags field, which puts the manufacturer data at PDU byte 15. The platform services of
+    /// the Linux host whiten the telegrams of MouldKing, JieStar, PowerBox and CaDA Rev1 for byte 12 (no Flags field), so these
+    /// devices will not react through the stick. Only CaDA Rev2 is not position dependent. Logged once.
+    /// </summary>
+    private void WarnAboutFlagsOnce(ushort manufacturerId, byte[] data)
+    {
+        if (AdvertisingKinds.Of(manufacturerId, data) == AdvertisingKind.NonConnectable && Interlocked.Exchange(ref _flagsWarned, 1) == 0)
+        {
+            _logger.LogWarning("USB stick: the stick adds an AD Flags field to every set, but the telegram of this device is whitened for a PDU without one (manufacturer data at byte 12); the device will probably not react. Use UsbAdvertiser=Off for these devices (see docs/usb-stick.md)");
+        }
     }
 }
