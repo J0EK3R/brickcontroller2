@@ -27,7 +27,7 @@ else
 
     // The sync service words its empty text for the swipe action of the app; the web UI has a button instead. A listing without a
     // header means the read failed (the service reports the reason in its own dialog), which must not look like an empty repository.
-    private string EmptyText => string.IsNullOrEmpty(_listing?.Header) ? C["The repository could not be read."] : C["Nothing stored yet. Use the Repository button on an item."];
+    private string EmptyText => string.IsNullOrEmpty(_listing?.Header) ? L["The repository could not be read."] : L["Nothing stored yet. Use the Repository button on an item."];
 
     /// <inheritdoc />
     protected override void OnInitialized() => Sync.Changed += OnSyncChanged;
