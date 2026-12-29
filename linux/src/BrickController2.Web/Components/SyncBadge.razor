@@ -1,0 +1,34 @@
+@* State of one creation or sequence in the external store (the git repository): a small coloured badge. Shows nothing while no
+   store is connected. The component listens to the sync service itself, so a list page needs no code for it. *@
+@implements IDisposable
+@inject IItemSyncService Sync
+
+@if (Sync.IsActive && Sync.GetBadge(Item) is { Length: > 0 } text)
+{
+    <span class="badge sync-badge @Css(text)" data-sync-badge="@Item.Name">@text</span>
+}
+
+@code {
+    /// <summary>
+    /// The creation or sequence the badge describes.
+    /// </summary>
+    [Parameter, EditorRequired] public IShareable Item { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Sync.Changed += OnChanged;
+
+    // The service raises the event from background threads (network answers): marshal to the circuit.
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    // The service starts every text with a marker: check mark, arrows, warning sign, circle or question mark.
+    private static string Css(string text) => text[0] switch
+    {
+        '\u2713' => "ok",
+        '\u2191' or '\u2193' => "info",
+        '\u26A0' => "warn",
+        _ => string.Empty,
+    };
+
+    /// <inheritdoc />
+    public void Dispose() => Sync.Changed -= OnChanged;
+}

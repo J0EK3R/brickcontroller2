@@ -83,7 +83,7 @@ public sealed class Harness : IDisposable
     private readonly TempDir _dir = new();
     private readonly string? _oldXdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
 
-    private Harness()
+    private Harness(Action<ContainerBuilder>? configure)
     {
         Environment.SetEnvironmentVariable("XDG_DATA_HOME", _dir.Path);
         var options = new LinuxHostOptions { DataDirectory = _dir.Path, Simulate = true };
@@ -102,7 +102,10 @@ public sealed class Harness : IDisposable
             web.AddScoped<CircuitPresenceHandler>();
             web.AddSingleton<BrickController2.Linux.Extensions.ClipboardRelay>();
             web.AddSingleton<BrickController2.Linux.Extensions.QrRelay>();
+            web.AddSingleton<BrickController2.Linux.Extensions.NavigationRelay>();
             b.Populate(web);
+            // tests that need other services (for example an active sync service) register them last
+            configure?.Invoke(b);
         });
     }
 
@@ -124,9 +127,10 @@ public sealed class Harness : IDisposable
     /// <summary>
     /// Creates the harness and loads devices and creations like the host does at start.
     /// </summary>
-    public static async Task<Harness> CreateAsync()
+    /// <param name="configure">Optional extra registrations (they win over the host ones).</param>
+    public static async Task<Harness> CreateAsync(Action<ContainerBuilder>? configure = null)
     {
-        var harness = new Harness();
+        var harness = new Harness(configure);
         await harness.Container.Resolve<IDeviceManager>().LoadDevicesAsync();
         await harness.Container.Resolve<ICreationManager>().LoadCreationsAndSequencesAsync();
         return harness;

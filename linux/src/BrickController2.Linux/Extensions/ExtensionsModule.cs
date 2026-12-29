@@ -6,7 +6,7 @@ using Autofac;
 namespace BrickController2.Linux.Extensions;
 
 /// <summary>
-/// Registers <see cref="ExtensionRegistry"/>, <see cref="ClipboardRelay"/>, <see cref="QrRelay"/> and then the modules of every extension
+/// Registers <see cref="ExtensionRegistry"/>, <see cref="ClipboardRelay"/>, <see cref="QrRelay"/>, <see cref="NavigationRelay"/> and then the modules of every extension
 /// (in extension order, then in the order the extension returned them).
 /// </summary>
 public sealed class ExtensionsModule : Module
@@ -36,6 +36,8 @@ public sealed class ExtensionsModule : Module
     {
         builder.RegisterInstance(_clipboard);
         builder.RegisterInstance(_qr);
+        // one relay for the whole host: the layout of the web UI sets its handler, host side code (extensions) calls it
+        builder.RegisterType<NavigationRelay>().AsSelf().SingleInstance();
         builder.Register(c => new ExtensionRegistry(_extensions, c.Resolve<ILifetimeScope>())).AsSelf().SingleInstance();
 
         // modules are registered here so the order is: platform, core, web services (earlier extras), then extensions

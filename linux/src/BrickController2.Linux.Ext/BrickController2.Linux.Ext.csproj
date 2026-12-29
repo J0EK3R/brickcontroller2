@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Glue between the Linux host and the MCP server / MQTT client blocks (featureblock/mcp, featureblock/mqtt).
+    Glue between the Linux host and the MCP server / MQTT client / git storage blocks (featureblock/mcp, featureblock/mqtt, featureblock/git-storage).
     The host finds the assembly by its name (BrickController2.Linux.Ext*.dll) and loads ILinuxHostExtension from it.
   -->
   <ItemGroup>
     <ProjectReference Include="..\BrickController2.Linux\BrickController2.Linux.csproj" />
     <ProjectReference Include="..\..\..\BrickController2\BrickController2.McpServer\BrickController2.McpServer.csproj" />
     <ProjectReference Include="..\..\..\BrickController2\BrickController2.Mqtt\BrickController2.Mqtt.csproj" />
+    <ProjectReference Include="..\..\..\BrickController2\BrickController2.GitStorage\BrickController2.GitStorage.csproj" />
   </ItemGroup>
 
   <ItemGroup>

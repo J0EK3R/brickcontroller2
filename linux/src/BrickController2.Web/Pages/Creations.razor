@@ -1,4 +1,5 @@
 @page "/creations"
+@implements IDisposable
 @inject ICreationManager CreationManager
 @inject IDeviceManager DeviceManager
 @inject SharingService Sharing
@@ -6,6 +7,7 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject IItemSyncService Sync
 
 <PageHeader Title="@C["Creations"]" Subtitle="@L["A creation is a model with its devices and one or more controller profiles."]">
     <Actions>
@@ -44,6 +46,7 @@
     </Picture>
     <Badges Context="creation">
         <span class="badge">@ProfilesText(creation)</span>
+        <SyncBadge Item="creation" />
         @foreach (var type in UsedDeviceTypes(creation))
         {
             <span class="pic-sm"><DeviceImage Type="type" Alt="@Names.Of(type)" /></span>
@@ -59,6 +62,7 @@
         <button title="@C["Rename"]" @onclick="() => RenameAsync(creation)"><Icon Name="edit" />@C["Rename"]</button>
         <button title="@C["Copy"]" @onclick="() => CopyAsync(creation)"><Icon Name="copy" />@C["Copy"]</button>
         <button title="@L["Export"]" @onclick="() => ExportAsync(creation)"><Icon Name="export" />@L["Export"]</button>
+        <SyncAction Item="creation" />
         <button class="danger" title="@L["Delete"]" @onclick="() => DeleteAsync(creation)"><Icon Name="delete" />@L["Delete"]</button>
     </Actions>
 </ListView>
@@ -66,15 +70,27 @@
 @code {
     private ListViewMode _mode = ListViewMode.Tiles; // the card look of the old list; replaced by the remembered choice
 
-    // columns of the Details view
-    private IReadOnlyList<ListColumn<Creation>> _columns = [];
-
-    /// <inheritdoc />
-    protected override void OnInitialized() => _columns =
+    // columns of the Details view; the repository column only exists while a repository is connected
+    private IReadOnlyList<ListColumn<Creation>> _columns =>
     [
         new(L["Profiles"], c => c.ControllerProfiles.Count.ToString(), c => c.ControllerProfiles.Count),
         new(C["Devices"], c => DevicesText(c), c => DevicesText(c)),
+        .. Sync.IsActive ? [new ListColumn<Creation>(Sync.ActionTitle, c => Sync.GetBadge(c), c => Sync.GetBadge(c), Cell: c => @<SyncBadge Item="c" />)] : Array.Empty<ListColumn<Creation>>(),
     ];
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        // the local side of the state marks (no network); does nothing while no repository is connected
+        Sync.Changed += OnSyncChanged;
+        _ = Sync.RefreshAsync(default);
+    }
+
+    // the sync service reports from background threads; the repository column appears when a repository gets connected
+    private void OnSyncChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => Sync.Changed -= OnSyncChanged;
 
     private string ProfilesText(Creation c) => c.ControllerProfiles.Count == 1 ? L["1 profile"] : L["{0} profiles", c.ControllerProfiles.Count];
 

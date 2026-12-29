@@ -1,0 +1,36 @@
+@* The "Repository" button of a creation or sequence: runs the one sensible action for its state (upload, update, resolve a
+   conflict). Hidden while no store is connected. All dialogs and error texts come from the sync service. *@
+@implements IDisposable
+@inject IItemSyncService Sync
+
+@if (Sync.IsActive)
+{
+    <button title="@Sync.ActionTitle" data-sync-action="@Item.Name" @onclick="RunAsync"><Icon Name="cloud" />@Sync.ActionTitle</button>
+}
+
+@code {
+    /// <summary>
+    /// The creation or sequence the action applies to.
+    /// </summary>
+    [Parameter, EditorRequired] public IShareable Item { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Sync.Changed += OnChanged;
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private async Task RunAsync()
+    {
+        try
+        {
+            await Sync.RunPrimaryActionAsync(Item, default);
+        }
+        catch (OperationCanceledException)
+        {
+            // the dialog was closed with its tab: nothing to report
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Sync.Changed -= OnChanged;
+}

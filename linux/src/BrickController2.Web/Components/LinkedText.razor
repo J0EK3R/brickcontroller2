@@ -1,0 +1,58 @@
+@* Text in which web addresses (http and https only) are clickable links that open in a new tab. Used by the dialogs, for example
+   the GitHub sign-in of the git storage ("Enter it on https://github.com/login/device"). Everything else stays plain text. *@
+@foreach (var part in Split(Text))
+{
+    @if (part.IsLink)
+    {
+        <a href="@part.Text" target="_blank" rel="noopener noreferrer">@part.Text</a>
+    }
+    else
+    {
+        @part.Text
+    }
+}
+
+@code {
+    /// <summary>
+    /// The text to show.
+    /// </summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+
+    /// <summary>
+    /// A piece of text and whether it is a web address.
+    /// </summary>
+    /// <param name="Text">The piece.</param>
+    /// <param name="IsLink">True for an http or https address.</param>
+    public sealed record Part(string Text, bool IsLink);
+
+    // an address runs up to the next white space; trailing sentence punctuation does not belong to it
+    private static readonly System.Text.RegularExpressions.Regex Address = new(@"https?://[^\s<>""]+", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Cuts a text into plain pieces and web addresses.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    public static IReadOnlyList<Part> Split(string text)
+    {
+        var parts = new List<Part>();
+        var position = 0;
+        foreach (System.Text.RegularExpressions.Match match in Address.Matches(text))
+        {
+            var address = match.Value.TrimEnd('.', ',', ';', ':', ')', '!', '?');
+            if (match.Index > position)
+            {
+                parts.Add(new Part(text[position..match.Index], false));
+            }
+
+            parts.Add(new Part(address, true));
+            position = match.Index + address.Length;
+        }
+
+        if (position < text.Length)
+        {
+            parts.Add(new Part(text[position..], false));
+        }
+
+        return parts;
+    }
+}

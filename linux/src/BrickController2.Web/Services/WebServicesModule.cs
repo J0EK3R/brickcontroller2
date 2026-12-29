@@ -3,6 +3,7 @@ using Autofac;
 using BrickController2.Extensions;
 using BrickController2.CreationManagement;
 using BrickController2.CreationManagement.Sharing;
+using BrickController2.CreationManagement.Sync;
 using BrickController2.UI.Services.Dialog;
 
 namespace BrickController2.Web.Services;
@@ -54,6 +55,8 @@ public sealed class WebServicesModule : Module
         builder.RegisterType<SharingManager<Sequence>>().As<ISharingManager<Sequence>>().SingleInstance();
         builder.RegisterType<SharingService>().AsSelf().SingleInstance();
         builder.RegisterType<HelpPages>().AsSelf().SingleInstance();
+        // the optional external store of creations and sequences: inactive here, a module (git storage) registers the real one later
+        builder.RegisterType<NullItemSyncService>().As<IItemSyncService>().SingleInstance().PreserveExistingDefaults();
         // per circuit / request: the culture is read when a text is looked up
         builder.RegisterType<CoreText>().AsSelf().InstancePerLifetimeScope();
 

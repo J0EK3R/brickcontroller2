@@ -1,11 +1,16 @@
 @page "/more"
 @inject HostInfo Info
 @inject IWebAccess Access
+@inject IItemSyncService Sync
 
 <PageHeader Title="@L["More"]" />
 
 <div class="cards">
     <a class="card clickable" href="sequences"><div class="row"><Icon Name="sequence" /><strong class="grow">@C["Sequences"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Timed value series for buttons and axes"]</div></a>
+    @if (Sync.IsActive)
+    {
+        <a class="card clickable" href="repository"><div class="row"><Icon Name="cloud" /><strong class="grow">@Sync.ActionTitle</strong><Icon Name="chevron" /></div><div class="muted">@L["Creations and sequences kept in the connected git repository"]</div></a>
+    }
     <a class="card clickable" href="input"><div class="row"><Icon Name="gamepad" /><strong class="grow">@C["Input"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Live controller events and the event log"]</div></a>
     <a class="card clickable" href="share"><div class="row"><Icon Name="import" /><strong class="grow">@L["Import"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Load an exported creation, profile or sequence"]</div></a>
     <a class="card clickable" href="devices/manual"><div class="row"><Icon Name="plus" /><strong class="grow">@L["Manual devices"]</strong><Icon Name="chevron" /></div><div class="muted">@L["Add devices that cannot be scanned"]</div></a>

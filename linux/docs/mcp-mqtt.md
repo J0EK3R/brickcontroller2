@@ -1,9 +1,10 @@
-# MCP server and MQTT client on the Linux host
+# MCP server, MQTT client and git storage on the Linux host
 
-The glue project `src/BrickController2.Linux.Ext` (branch `wip/linux-web-ext`) brings the two bolt-on blocks of the fork into
-the Linux host: the **MCP server** (`featureblock/mcp`) and the **MQTT client** (`featureblock/mqtt`). The host finds the
-assembly `BrickController2.Linux.Ext.dll` next to the executable (`--no-extensions` skips it). Both services are **off by
-default** and are configured on the *Settings* page of the web UI through the same generic settings rows the app uses.
+The glue project `src/BrickController2.Linux.Ext` (branch `wip/linux-web-ext`) brings three bolt-on blocks of the fork into
+the Linux host: the **MCP server** (`featureblock/mcp`), the **MQTT client** (`featureblock/mqtt`) and the **git storage**
+(`featureblock/git-storage`). The host finds the assembly `BrickController2.Linux.Ext.dll` next to the executable
+(`--no-extensions` skips it). MCP and MQTT are **off by default**, the git storage does nothing until a repository and a login
+are set. All three are configured on the *Settings* page of the web UI through the same generic settings rows the app uses.
 
 ## MCP server
 
@@ -21,6 +22,25 @@ default** and are configured on the *Settings* page of the web UI through the sa
   Home Assistant discovery. The password is stored in `secrets.json` (mode 0600).
 * The default topic prefix is derived from the machine name.
 * The *Status* page shows the state of both services under *Integrations*.
+
+## Git storage
+
+The third bolt-on block of the glue project, `featureblock/git-storage`, keeps creations and sequences in a folder (`bc2/`) of a
+GitHub repository. It is configured under *Settings, Git storage* (repository, branch, login, check, repository browser); the
+full description is `BrickController2/BrickController2.GitStorage/README.md`.
+
+* **Login**: a fine-grained access token (paste it), or *Sign in with GitHub* (device flow). The sign-in dialog shows the code
+  and the GitHub address as a link; the code is copied to the clipboard of your browser. Open the link in any browser, enter the
+  code there, the host finishes by itself.
+* **Secrets**: the credentials are kept in `secrets.json` (mode 0600) next to the MCP token and the MQTT password. This host has
+  no encrypted storage, so the *Login* row says "Stored without encryption on this device.".
+* **Creations and sequences** show a state mark and a *Repository* button (upload, update, resolve a conflict); the
+  *Repository* page (*More*, or the settings row *Repository browser*) lists the repository and offers import, update and
+  delete in the repository. Deleting a linked item asks whether the repository file goes too (also when it is deleted
+  through MCP).
+* The repository is only contacted on demand (opening the browser, the *Repository* button, the check); no timer, no polling.
+* Needs the block in the build, like MCP and MQTT: the web pages talk to the core seam `IItemSyncService`, which only exists with
+  `featureblock/git-storage`.
 
 ## Build and test
 

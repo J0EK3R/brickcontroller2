@@ -1,10 +1,12 @@
 @page "/sequences"
+@implements IDisposable
 @inject ICreationManager CreationManager
 @inject SharingService Sharing
 @inject IDialogService Dialogs
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject IItemSyncService Sync
 
 <PageHeader Title="@C["Sequences"]" Subtitle="@L["Timed value series that a button or axis can play."]">
     <Actions>
@@ -33,6 +35,7 @@
     <Badges Context="sequence">
         <span class="badge">@StepsText(sequence)</span>
         <span class="badge">@SecondsText(sequence)</span>
+        <SyncBadge Item="sequence" />
         @if (sequence.Loop) { <span class="badge info">@L["loop"]</span> }
         @if (sequence.Interpolate) { <span class="badge info">@L["interpolate"]</span> }
     </Badges>
@@ -40,6 +43,7 @@
         <a class="btn primary lv-hide-compact" href="sequences/@sequence.Id"><Icon Name="edit" />@L["Edit"]</a>
         <button title="@C["Copy"]" @onclick="() => CopyAsync(sequence)"><Icon Name="copy" />@C["Copy"]</button>
         <button title="@L["Export"]" @onclick="() => ExportAsync(sequence)"><Icon Name="export" />@L["Export"]</button>
+        <SyncAction Item="sequence" />
         <button class="danger" title="@L["Delete"]" @onclick="() => DeleteAsync(sequence)"><Icon Name="delete" />@L["Delete"]</button>
     </Actions>
 </ListView>
@@ -54,7 +58,22 @@
         new(L["Duration"], s => SecondsText(s), s => s.TotalDurationMs),
         new(C["Loop"], s => s.Loop ? C["Yes"] : C["No"], s => s.Loop),
         new(C["Interpolate"], s => s.Interpolate ? C["Yes"] : C["No"], s => s.Interpolate),
+        .. Sync.IsActive ? [new ListColumn<Sequence>(Sync.ActionTitle, s => Sync.GetBadge(s), s => Sync.GetBadge(s), Cell: s => @<SyncBadge Item="s" />)] : Array.Empty<ListColumn<Sequence>>(),
     ];
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        // the local side of the state marks (no network); does nothing while no repository is connected
+        Sync.Changed += OnSyncChanged;
+        _ = Sync.RefreshAsync(default);
+    }
+
+    // the sync service reports from background threads; the repository column appears when a repository gets connected
+    private void OnSyncChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => Sync.Changed -= OnSyncChanged;
 
     private string StepsText(Sequence s) => s.ControlPoints.Count == 1 ? L["1 step"] : L["{0} steps", s.ControlPoints.Count];
 
