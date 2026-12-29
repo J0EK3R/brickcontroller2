@@ -26,6 +26,18 @@ namespace BrickController2.DeviceManagement
         protected abstract Task<bool> ValidateServicesAsync(IEnumerable<IGattService>? services, CancellationToken token);
         protected abstract Task ProcessOutputsAsync(CancellationToken token);
 
+        /// <summary>
+        /// Resets the stored output values to the initial (zero) state, so that the output loop starts by sending zeros.
+        /// </summary>
+        /// <remarks>
+        /// Called synchronously when the output processing is being started, after the previous loop has stopped and before the new one is
+        /// started. Doing the reset here (and not at the beginning of <see cref="ProcessOutputsAsync"/>) guarantees that a value set right after
+        /// the connection is established is not wiped by a loop that has not run yet.
+        /// </remarks>
+        protected virtual void ResetOutputs()
+        {
+        }
+
         public async override Task<DeviceConnectionResult> ConnectAsync(
             bool reconnect,
             Action<Device> onDeviceDisconnected,
@@ -158,6 +170,9 @@ namespace BrickController2.DeviceManagement
         private async Task StartOutputTaskAsync()
         {
             await StopOutputTaskAsync();
+
+            // reset before the loop task is created, so any value set after the connection is kept
+            ResetOutputs();
 
             _outputTaskTokenSource = new CancellationTokenSource();
             var token = _outputTaskTokenSource.Token;

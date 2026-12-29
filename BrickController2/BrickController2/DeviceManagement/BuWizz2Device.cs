@@ -196,13 +196,16 @@ namespace BrickController2.DeviceManagement
             return true;
         }
 
+        protected override void ResetOutputs()
+        {
+            _outputGroup.Initialize();
+            OutputLevel = DefaultOutputLevel;
+        }
+
         protected override async Task ProcessOutputsAsync(CancellationToken token)
         {
             try
             {
-                _outputGroup.Initialize();
-                OutputLevel = DefaultOutputLevel;
-
                 var lastSentOutputLevelValue = -1;
 
                 while (!token.IsCancellationRequested)

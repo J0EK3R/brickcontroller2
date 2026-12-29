@@ -133,14 +133,16 @@ internal class SBrickLightDevice : BluetoothDevice
         _remoteControlCharacteristic = null;
     }
 
+    protected override void ResetOutputs()
+    {
+        _bankOutputs0.Initialize();
+        _bankOutputs1.Initialize();
+    }
+
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
         try
         {
-            // reset outputs
-            _bankOutputs0.Initialize();
-            _bankOutputs1.Initialize();
-
             while (!token.IsCancellationRequested)
             {
                 // process first bank 0
