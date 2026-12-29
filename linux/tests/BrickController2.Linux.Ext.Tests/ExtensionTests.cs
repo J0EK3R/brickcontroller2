@@ -136,6 +136,42 @@ public class ExtensionTests
     }
 
     [Fact]
+    public async Task McpControl_ConnectsSetsOutputsAndDisconnectsAnAdvertisingDevice_AndTheShaperToolAnswers()
+    {
+        using var host = new ExtensionHost();
+        await host.Container.Resolve<BrickController2.DeviceManagement.IDeviceManager>().LoadDevicesAsync();
+        // an advertising device ("Device1" is the instance name of an MK4)
+        await host.Container.Resolve<BrickController2.DeviceManagement.IDeviceManager>()
+            .CreateDeviceAsync(BrickController2.DeviceManagement.DeviceType.MK4, "MK4 bench", "Device1", []);
+        host.Container.Resolve<BrickController2.McpServer.Control.Settings.IMcpControlSettings>().AllowControl = true;
+        var server = host.Container.Resolve<IMcpServerService>();
+        var port = ExtensionHost.FreePort();
+        await server.SetPortAsync(port);
+        await server.SetEnabledAsync(true);
+        using var http = new HttpClient();
+
+        async Task<JsonNode> Call(string tool, string arguments)
+        {
+            var body = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"TOOL","arguments":ARGS}}""".Replace("TOOL", tool).Replace("ARGS", arguments);
+            var reply = await Post(http, port, server.Token, body);
+            reply["result"]!["isError"]?.GetValue<bool>().Should().NotBe(true, reply.ToJsonString());
+            return JsonNode.Parse(reply["result"]!["content"]![0]!["text"]!.GetValue<string>())!;
+        }
+
+        var connected = await Call("connect_device", """{"deviceId":"MK4#Device1"}""");
+        var output = await Call("set_output", """{"deviceId":"MK4#Device1","channel":0,"value":0.5}""");
+        var shaper = await Call("advertising_shaper", "{}");
+        var disconnected = await Call("disconnect_device", """{"deviceId":"MK4#Device1"}""");
+        var stopped = await Call("stop_all", "{}");
+
+        connected["deviceState"]!.GetValue<string>().Should().Be("Connected");
+        output.ToJsonString().Should().Contain("0.5");
+        shaper["supported"]!.GetValue<bool>().Should().BeFalse("the simulated stack has no shaper");
+        disconnected.ToJsonString().Should().Contain("Disconnected");
+        stopped.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task MqttClient_PublishesTheStatusAndDevices_ToABroker()
     {
         var seen = new ConcurrentQueue<(string Topic, string Payload)>();

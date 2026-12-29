@@ -72,9 +72,10 @@
             <dt>@L["Listen URL"]</dt><dd>@Info.Url</dd>
             <dt>@L["Bluetooth adapter"]</dt><dd>@Info.Adapter</dd>
             <dt>@L["Advertising backend"]</dt><dd>@Info.Advertiser</dd>
+            <dt>@L["Advertising shaper"]</dt><dd>@Info.Shaper</dd>
             <dt>@L["Simulation"]</dt><dd>@(Info.Simulate ? C["Yes"] : C["No"])</dd>
         </dl>
-        <p class="hint" style="margin-top:8px">@L["These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt). Edit the file and restart the service to change them."]</p>
+        <p class="hint" style="margin-top:8px">@L["These values come from the command line and settings.json in the data folder (Web:Url, Bluetooth:Adapter, Bluetooth:Advertiser = auto | bluez | mgmt, Bluetooth:AdvertisingShaper = true | false, Bluetooth:AdvertisingSets = 1..32). Edit the file and restart the service to change them."]</p>
     </div>
     </div>;
 
