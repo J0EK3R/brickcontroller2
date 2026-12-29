@@ -306,22 +306,25 @@ namespace BrickController2.DeviceManagement
             }
         }
 
+        protected override void ResetOutputs()
+        {
+            lock (_outputLock)
+                lock (_positionLock)
+                {
+                    for (int channel = 0; channel < NumberOfChannels; channel++)
+                    {
+                        _outputValues[channel] = 0;
+                        _lastOutputValues[channel] = 1;
+                    }
+
+                    _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
+                }
+        }
+
         protected override async Task ProcessOutputsAsync(CancellationToken token)
         {
             try
             {
-                lock (_outputLock)
-                    lock (_positionLock)
-                    {
-                        for (int channel = 0; channel < NumberOfChannels; channel++)
-                        {
-                            _outputValues[channel] = 0;
-                            _lastOutputValues[channel] = 1;
-                        }
-
-                        _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
-                    }
-
                 while (!token.IsCancellationRequested)
                 {
                     sbyte v0, v1, v2, v3, v4, v5;

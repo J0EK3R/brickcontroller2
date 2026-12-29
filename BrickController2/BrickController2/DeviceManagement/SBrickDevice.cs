@@ -99,21 +99,24 @@ namespace BrickController2.DeviceManagement
             _quickDriveCharacteristic = null;
         }
 
+        protected override void ResetOutputs()
+        {
+            lock (_outputLock)
+            {
+                for (var i = 0; i < NumberOfChannels; i++)
+                {
+                    _outputValues[i] = 0;
+                    _directions[i] = 0;
+                }
+
+                _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
+            }
+        }
+
         protected override async Task ProcessOutputsAsync(CancellationToken token)
         {
             try
             {
-                lock (_outputLock)
-                {
-                    for (var i = 0; i < NumberOfChannels; i++)
-                    {
-                        _outputValues[i] = 0;
-                        _directions[i] = 0;
-                    }
-
-                    _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
-                }
-
                 while (!token.IsCancellationRequested)
                 {
                     int sendAttemptsLeft;
