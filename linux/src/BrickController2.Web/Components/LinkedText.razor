@@ -1,5 +1,6 @@
-@* Text in which web addresses (http and https only) are clickable links that open in a new tab. Used by the dialogs, for example
-   the GitHub sign-in of the git storage ("Enter it on https://github.com/login/device"). Everything else stays plain text. *@
+@* Text in which https addresses of github.com (exact host, optionally www.) are clickable links that open in a new tab. Used by
+   the dialogs, for example the GitHub sign-in of the git storage ("Enter it on https://github.com/login/device"). Everything
+   else stays plain text: item names and error texts are untrusted and must not become links to other sites. *@
 @foreach (var part in Split(Text))
 {
     @if (part.IsLink)
@@ -22,11 +23,22 @@
     /// A piece of text and whether it is a web address.
     /// </summary>
     /// <param name="Text">The piece.</param>
-    /// <param name="IsLink">True for an http or https address.</param>
+    /// <param name="IsLink">True for an https address of github.com.</param>
     public sealed record Part(string Text, bool IsLink);
 
-    // an address runs up to the next white space; trailing sentence punctuation does not belong to it
+    // a candidate address runs up to the next white space; trailing punctuation and quotes do not belong to it
     private static readonly System.Text.RegularExpressions.Regex Address = new(@"https?://[^\s<>""]+", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// True when the address is an https address whose host is exactly github.com or www.github.com. Parsing the host (instead
+    /// of matching the text) rejects look-alikes such as github.com.example.org or github.com@example.org (host example.org).
+    /// </summary>
+    /// <param name="address">The candidate address.</param>
+    private static bool IsGitHubAddress(string address)
+        => Uri.TryCreate(address, UriKind.Absolute, out var uri)
+           && uri.Scheme == Uri.UriSchemeHttps
+           && string.IsNullOrEmpty(uri.UserInfo)
+           && (uri.Host == "github.com" || uri.Host == "www.github.com");
 
     /// <summary>
     /// Cuts a text into plain pieces and web addresses.
@@ -38,7 +50,13 @@
         var position = 0;
         foreach (System.Text.RegularExpressions.Match match in Address.Matches(text))
         {
-            var address = match.Value.TrimEnd('.', ',', ';', ':', ')', '!', '?');
+            var address = match.Value.TrimEnd('.', ',', ';', ':', ')', '!', '?', '\'');
+            if (!IsGitHubAddress(address))
+            {
+                // stays plain text: it is merged into the surrounding piece
+                continue;
+            }
+
             if (match.Index > position)
             {
                 parts.Add(new Part(text[position..match.Index], false));

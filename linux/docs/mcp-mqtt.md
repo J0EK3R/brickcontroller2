@@ -38,6 +38,11 @@ full description is `BrickController2/BrickController2.GitStorage/README.md`.
   *Repository* page (*More*, or the settings row *Repository browser*) lists the repository and offers import, update and
   delete in the repository. Deleting a linked item asks whether the repository file goes too (also when it is deleted
   through MCP).
+* **Use the web login** (*Settings, Access token*, or `--require-token`) on a host that is reachable in the LAN once the git storage
+  is connected: without it everybody in the network can upload, delete (also in the repository) or disconnect the repository.
+  The token of the repository itself never leaves the host.
+* Dialogs (questions, progress, the sign-in code) open in the browser session that registered last; with several browsers open,
+  a click in one can show its dialog in another.
 * The repository is only contacted on demand (opening the browser, the *Repository* button, the check); no timer, no polling.
 * Needs the block in the build, like MCP and MQTT: the web pages talk to the core seam `IItemSyncService`, which only exists with
   `featureblock/git-storage`.
