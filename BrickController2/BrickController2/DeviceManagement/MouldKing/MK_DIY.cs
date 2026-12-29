@@ -80,21 +80,24 @@ internal class MK_DIY : BluetoothDevice
         _characteristic_AE3B_CMD = null;
     }
 
+    protected override void ResetOutputs()
+    {
+        lock (_outputLock)
+        {
+            for (int channelNo = 0; channelNo < NumberOfChannels; channelNo++)
+            {
+                _outputValues[channelNo] = 0x00;
+                _lastOutputValues[channelNo] = 0x01;
+            }
+
+            _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
+        }
+    }
+
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
         try
         {
-            lock (_outputLock)
-            {
-                for (int channelNo = 0; channelNo < NumberOfChannels; channelNo++)
-                {
-                    _outputValues[channelNo] = 0x00;
-                    _lastOutputValues[channelNo] = 0x01;
-                }
-
-                _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
-            }
-
             int[] outputValues = new int[NumberOfChannels];
             int sendAttemptsLeft;
             Stopwatch lastSent = Stopwatch.StartNew();
