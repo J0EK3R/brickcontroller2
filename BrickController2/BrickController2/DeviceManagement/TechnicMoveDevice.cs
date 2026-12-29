@@ -27,8 +27,8 @@ namespace BrickController2.DeviceManagement
         private const int PLAYVM_CHANNEL_STEER = 1;
         private const string EnablePlayVmSettingName = "PlayVmEnabled";
 
-        private readonly OutputValuesGroup<Half> _outputValues = new(9);
-        private readonly OutputValuesGroup<Half> _playVmValues = new(2);
+        private readonly OutputValuesGroup<Half> _outputValues = new(9, resendUntilCommitted: true);
+        private readonly OutputValuesGroup<Half> _playVmValues = new(2, resendUntilCommitted: true);
         private readonly StepperOutputs _stepperOutputs = new(3); // stepper channels A, B, C
 
         private bool _applyPlayVmMode;
