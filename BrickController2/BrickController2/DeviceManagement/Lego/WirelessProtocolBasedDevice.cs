@@ -87,13 +87,12 @@ internal abstract class WirelessProtocolBasedDevice : BluetoothDevice
         // any output values to be sent should be reset
     }
 
+    protected override void ResetOutputs() => ResetOutputValues();
+
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
         try
         {
-            // initialize
-            ResetOutputValues();
-
             while (!token.IsCancellationRequested)
             {
                 if (!await SendOutputValuesAsync(token).ConfigureAwait(false))
