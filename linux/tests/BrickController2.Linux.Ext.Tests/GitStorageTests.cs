@@ -177,6 +177,17 @@ public class GitStorageTests
     }
 
     [Fact]
+    public async Task ClosingTheDialogsNeedsNoUiThread_TheActionRunsWhereItIsCalled()
+    {
+        var platform = new LinuxGitSignInPlatform(_ => Task.CompletedTask);
+        var ran = 0;
+
+        await Task.Run(() => platform.RunOnUiThreadAsync(() => ran++));
+
+        ran.Should().Be(1);
+    }
+
+    [Fact]
     public void TheCredentialsFileFormatIsPlainJson_ThatTheMauiStoreReadsToo()
     {
         // the same JSON as MauiGitSecretStore writes, so a data folder moved between hosts keeps working
