@@ -76,6 +76,17 @@ public sealed class LinuxGitSignInPlatform(Func<string, Task> copy) : IGitSignIn
             // no browser session or a refused copy: the code stays visible in the dialog
         }
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The web dialogs are plain task completions guarded by their own locking, so any thread may close them: the action runs
+    /// where it is called (there is no UI thread to hop to on this host).
+    /// </remarks>
+    public Task RunOnUiThreadAsync(Action action)
+    {
+        action();
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>
