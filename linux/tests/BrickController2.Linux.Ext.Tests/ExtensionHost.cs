@@ -6,6 +6,8 @@ using System.Net.Sockets;
 using Autofac;
 using BrickController2.Linux.Composition;
 using BrickController2.Linux.Extensions;
+using BrickController2.CreationManagement;
+using BrickController2.CreationManagement.Sharing;
 using BrickController2.UI.Services.Dialog;
 
 namespace BrickController2.Linux.Ext.Tests;
@@ -87,8 +89,8 @@ public sealed class ExtensionHost : IDisposable
 }
 
 /// <summary>
-/// Stands in for the part of the web layer the extension modules depend on: the core dialog service (the web host
-/// registers it in its own module, which these tests deliberately do not reference).
+/// Stands in for the part of the web layer the extension modules depend on: the core dialog service and the sharing
+/// managers (the web host registers them in its own module, which these tests deliberately do not reference).
 /// </summary>
 internal sealed class TestWebSeams : Module
 {
@@ -96,5 +98,8 @@ internal sealed class TestWebSeams : Module
     protected override void Load(ContainerBuilder builder)
     {
         builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();
+        // the JSON side of the sharing managers, which the web layer registers (the git storage serializes items with them)
+        builder.RegisterType<SharingManager<Creation>>().As<ISharingManager<Creation>>().SingleInstance();
+        builder.RegisterType<SharingManager<Sequence>>().As<ISharingManager<Sequence>>().SingleInstance();
     }
 }
