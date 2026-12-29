@@ -1129,4 +1129,10 @@
   <data name="Stick only" xml:space="preserve">
     <value>Nur Stick</value>
   </data>
+  <data name="The repository could not be read." xml:space="preserve">
+    <value>Das Repository konnte nicht gelesen werden.</value>
+  </data>
+  <data name="Nothing stored yet. Use the Repository button on an item." xml:space="preserve">
+    <value>Noch nichts gespeichert. Nutze die Schaltfläche Repository an einem Eintrag.</value>
+  </data>
 </root>

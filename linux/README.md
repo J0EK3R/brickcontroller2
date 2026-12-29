@@ -61,6 +61,9 @@ works once a repository and a login are set. See `docs/mcp-mqtt.md`. The Ext pro
 blocks (the channel `build/linux-web`);
 without it the host builds and runs as before. `scripts/run-tests-ext.sh` runs all tests including the glue tests.
 
+When the git storage is connected on a host that is reachable in the LAN, switch the web login on (see Security): without it
+everybody in the network can upload, delete or disconnect. Dialogs open in the browser session that registered last.
+
 ## Command line
 
 ```

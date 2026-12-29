@@ -243,6 +243,38 @@ public class GitStorageUiTests
             (".", false));
     }
 
+    [Theory]
+    [InlineData("see https://phish.example/login now")]
+    [InlineData("see https://github.com.example.org/login now")]
+    [InlineData("see https://github.com@example.org/login now")]
+    [InlineData("see https://example.org/github.com now")]
+    [InlineData("see http://github.com/login/device now")]
+    public void LinkedText_LinksOnlyHttpsGitHub_EverythingElseStaysText(string text)
+    {
+        // foreign hosts, look-alike hosts (also through user info) and plain http are never clickable
+        var parts = LinkedText.Split(text);
+
+        parts.Should().ContainSingle().Which.IsLink.Should().BeFalse();
+        parts[0].Text.Should().Be(text);
+    }
+
+    [Fact]
+    public void LinkedText_TrimsClosingQuotes_AndAcceptsWwwHost()
+    {
+        var parts = LinkedText.Split("Open 'https://www.github.com/login/device' now");
+
+        parts.Where(p => p.IsLink).Should().ContainSingle().Which.Text.Should().Be("https://www.github.com/login/device");
+        string.Concat(parts.Select(p => p.Text)).Should().Be("Open 'https://www.github.com/login/device' now");
+    }
+
+    [Fact]
+    public void LinkedText_KeepsAForeignAddressInsideTheSurroundingText()
+    {
+        var parts = LinkedText.Split("a https://x.example b https://github.com/y c");
+
+        parts.Select(p => p.Text).Should().Equal("a https://x.example b ", "https://github.com/y", " c");
+    }
+
     [Fact]
     public void LinkedText_LeavesOtherSchemesAlone()
     {
