@@ -109,7 +109,7 @@ public class ControlModuleTests
         var names = container.Resolve<McpToolRegistry>().Tools.Select(t => t.Name).ToArray();
 
         names.Should().Equal(
-            "add_manual_devices", "advertise_raw", "app_info", "calibrate_output", "clear_trace", "connect_device", "create_sequence", "delete_creation", "delete_device", "delete_sequence", "disconnect_device", "duplicate_sequence",
+            "add_manual_devices", "advertise_raw", "advertising_shaper", "app_info", "calibrate_output", "clear_trace", "connect_device", "create_sequence", "delete_creation", "delete_device", "delete_sequence", "disconnect_device", "duplicate_sequence",
             "export_creations", "export_sequences", "get_ble_traffic", "get_device", "get_outputs", "get_sequence", "get_trace", "get_ui_state", "import_creations", "import_sequences", "list_creations", "list_devices",
             "list_manual_devices", "list_sequences", "navigate", "rename_creation", "rename_device", "scan_devices", "send_raw", "set_device_settings", "set_output", "start_sequence", "stop_all", "stop_sequence", "update_sequence", "validate_creation");
     }

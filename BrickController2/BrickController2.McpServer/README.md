@@ -45,7 +45,8 @@ tool interface; the single place is `Protocol/McpServerVersion.cs`. It is not a 
 * PATCH: behaviour fix without interface change.
 
 Every change to MCP tools (any mcp* block) bumps the version in the same commit.
-* 1.11.0: `navigate` answers carry `phasesMs`; `set_output` / `get_ble_traffic` carry `warnings` while Bluetooth is off or not available; importing the same changed bundle twice recognises the renamed copy (`identical` / `reused`). 1.10.x is used by the Linux shaper branch, so this is deliberately above it.
+* 1.12.0: new read-only tool `advertising_shaper` (state of the advertising shaper of the Linux host; `supported=false` on platforms without one).
+* 1.11.0: `navigate` answers carry `phasesMs`; `set_output` / `get_ble_traffic` carry `warnings` while Bluetooth is off or not available; importing the same changed bundle twice recognises the renamed copy (`identical` / `reused`).
 
 ## What is captured
 * Trace: `ILogger` output, `Helpers/Log` messages (any build, via the log sink), `Trace`/`Debug` output (DEBUG builds), device events, unhandled exceptions, MCP audit lines.
@@ -101,6 +102,7 @@ Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
   so the answer lists only `added[]` (`deviceId name deviceType address`) plus `knownBefore`, `total`, `scanOk` (`false` = the scan reported an error like the app's "error during scanning"; `added` is kept and a `warning` is set).
   Needs no UI thread. Refused with `scan_busy` (the devices page or another `scan_devices` scans), `bluetooth_off` and `advertise_busy` (an `advertise_raw` runs: scanning next to advertising may disturb both). Connected devices are not touched.
   Codes: `control_disabled scan_busy bluetooth_off advertise_busy cancelled`.
+* `advertising_shaper {}` (read-only, no *allow control* needed, serverVersion 1.12.0): `supported`, `streams`, `nonConnectableSets`, `connectableSets`, `setLimit` (null = not known yet), `mode` (`idle` / `dedicated` / `multiplexing`), `overloaded`, `maxSets`, `dwellMs`. Only the Linux host has a shaper that can be switched on (`BC2_ADVERTISING_SHAPER=on`); elsewhere the answer is `supported=false`.
 * `list_manual_devices {}` (read-only, no *allow control* needed): the devices of the app page "Manually add devices" (everything from `IManualDeviceManager`, available entries only, page order):
   `devices[]` (`deviceId` as in `list_devices`, `deviceType vendor typeName address name exists`; `name` = default name the app gives, `exists` = a stored device has the same type and address), `total`, `existing`.
 * `add_manual_devices {ids?, deviceType?}`: creates manual devices like the apply button of that page: the same `IDeviceManager.CreateDeviceAsync` call with the same default name and settings, stored in the database and visible in the UI at once
