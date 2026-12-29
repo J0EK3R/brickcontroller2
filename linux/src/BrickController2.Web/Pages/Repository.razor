@@ -1,0 +1,92 @@
+@page "/repository"
+@implements IDisposable
+@inject IItemSyncService Sync
+@inject IDialogService Dialogs
+
+@* The repository browser: lists the creations and sequences that are stored in the connected repository and offers the
+   actions of the sync service per row (import, update, resolve, delete in the repository). Everything - texts, dialogs,
+   safety rules - comes from the sync service; this page only shows the rows. *@
+<PageHeader Title="@Sync.ActionTitle" BackHref="settings">
+    <Actions>
+        <button id="repository-refresh" @onclick="LoadAsync"><Icon Name="refresh" />@Sync.RefreshTitle</button>
+    </Actions>
+</PageHeader>
+
+@if (_listing is null)
+{
+    <p class="muted" id="repository-loading">@C["Loading"]</p>
+}
+else
+{
+    <RepositoryListingView Listing="_listing" Title="@Sync.ActionTitle" EmptyText="@Sync.EmptyText" OnOpen="OpenEntryAsync" />
+}
+
+@code {
+    private RepositoryListing? _listing;
+    private bool _busy;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Sync.Changed += OnSyncChanged;
+
+    // The dialog host of the layout registers its dialog server while the layout initializes, after the page body. The first
+    // load therefore starts after the first render, or its progress dialog would open in another browser tab.
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await LoadAsync();
+        }
+    }
+
+    // Reads the repository. The sync service shows its own progress dialog ("Contacting GitHub...") and its own messages, so the
+    // page must not wrap the call in a dialog: this UI shows one dialog at a time and the inner one would wait for the outer one.
+    private async Task LoadAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _listing = await Sync.ListRepositoryAsync(default);
+        }
+        catch (OperationCanceledException)
+        {
+            // the tab was closed while loading
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    // Offers the actions of one row and runs the chosen one, then reads the repository again.
+    private async Task OpenEntryAsync(RepositoryEntry entry)
+    {
+        try
+        {
+            var choice = await Dialogs.ShowSelectionDialogAsync(entry.Actions, entry.Name, C["Cancel"], default);
+            if (!choice.IsOk)
+            {
+                return;
+            }
+
+            await Sync.RunEntryActionAsync(entry, choice.SelectedItem, default);
+            await LoadAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // the tab was closed while a dialog was open
+        }
+    }
+
+    // the sync service reports from background threads: the rows are re-read on request only, the page just re-renders
+    private void OnSyncChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose() => Sync.Changed -= OnSyncChanged;
+}

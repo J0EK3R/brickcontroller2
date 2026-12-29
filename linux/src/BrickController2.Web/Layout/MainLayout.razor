@@ -3,6 +3,7 @@
 @inject HostInfo Info
 @inject IWebAccess Access
 @inject ClipboardRelay Clipboard
+@inject NavigationRelay Navigation
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 
@@ -54,11 +55,17 @@
     // The phone tab bar has five slots: Status moves into "More".
     private NavItem[] TabItems => Items.Where(i => i.Href is not ("status" or "sequences" or "help" or "input")).ToArray();
 
+    // handler of the navigation relay of this circuit (kept to remove exactly this one again)
+    private Action<string>? _navigate;
+
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
+            // host side code (the git storage settings row "Repository browser") opens pages in the browser of the most recent session
+            _navigate = route => _ = InvokeAsync(() => Nav.NavigateTo(route));
+            Navigation.SetHandler(_navigate);
             // host side code (the MCP token row) copies through the browser of the most recent session
             Clipboard.SetHandler(async text =>
             {
@@ -71,5 +78,12 @@
     }
 
     /// <inheritdoc />
-    public void Dispose() => Clipboard.SetHandler(null);
+    public void Dispose()
+    {
+        Clipboard.SetHandler(null);
+        if (_navigate is not null)
+        {
+            Navigation.ClearHandler(_navigate);
+        }
+    }
 }

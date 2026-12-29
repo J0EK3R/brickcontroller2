@@ -12,12 +12,12 @@
             {
                 case MessageDialogModel message:
                     <header>@message.Title</header>
-                    <div class="body">@message.Message</div>
+                    <div class="body"><LinkedText Text="@message.Message" /></div>
                     <footer><button class="primary" @onclick="message.Cancel">@message.ButtonText</button></footer>
                     break;
                 case QuestionDialogModel question:
                     <header>@question.Title</header>
-                    <div class="body">@question.Message</div>
+                    <div class="body"><LinkedText Text="@question.Message" /></div>
                     <footer>
                         <button @onclick="() => question.Answer(false)">@question.NegativeText</button>
                         <button class="primary" @onclick="() => question.Answer(true)">@question.PositiveText</button>
@@ -47,7 +47,7 @@
                     break;
                 case ProgressDialogModel progress:
                     <header>@progress.Title</header>
-                    <div class="body">@progress.Message</div>
+                    <div class="body"><LinkedText Text="@progress.Message" /></div>
                     <div class="body"><div class="progress @(progress.IsDeterministic ? "" : "busy")"><i style="width:@(progress.IsDeterministic ? progress.Percent : 40)%"></i></div></div>
                     @if (progress.CancelText is not null)
                     {

@@ -62,14 +62,14 @@ public class ExtensionTests
     }
 
     [Fact]
-    public void BothBlocksAreRegistered_AndOffByDefault()
+    public void AllBlocksAreRegistered_AndOffByDefault()
     {
         using var host = new ExtensionHost();
 
         host.Container.Resolve<IMcpServerService>().Status.State.Should().Be(McpServerState.Stopped);
         host.Container.Resolve<IMqttClientService>().Status.State.Should().Be(MqttState.Stopped);
-        host.Container.Resolve<IEnumerable<ISettingsItem>>().Select(i => i.GroupId).Distinct().Should().BeEquivalentTo("MCP", "MQTT");
-        host.Container.Resolve<ExtensionRegistry>().StatusLines().Should().Equal("MCP: stopped", "MQTT: switched off");
+        host.Container.Resolve<IEnumerable<ISettingsItem>>().Select(i => i.GroupId).Distinct().Should().BeEquivalentTo("MCP", "MQTT", "Git storage");
+        host.Container.Resolve<ExtensionRegistry>().StatusLines().Should().Equal("MCP: stopped", "MQTT: switched off", "Git storage: not connected");
     }
 
     [Fact]

@@ -1,6 +1,11 @@
-// LinuxExtension: the ILinuxHostExtension that brings the MCP server and the MQTT client into the Linux host.
+// LinuxExtension: the ILinuxHostExtension that brings the MCP server, the MQTT client and the git storage into the Linux host.
 using System.Collections.Generic;
 using Autofac;
+using BrickController2.CreationManagement.Sync;
+using BrickController2.GitStorage.DI;
+using BrickController2.GitStorage.Security;
+using BrickController2.GitStorage.Settings;
+using BrickController2.Linux.Ext.GitStorage;
 using BrickController2.Linux.Ext.Mcp;
 using BrickController2.Linux.Ext.Mqtt;
 using BrickController2.Linux.Ext.Secrets;
@@ -14,19 +19,20 @@ using BrickController2.McpServer.Tools;
 using BrickController2.Mqtt.Connection;
 using BrickController2.Mqtt.DI;
 using BrickController2.Mqtt.Settings;
+using BrickController2.UI.Services.Navigation;
 using Module = Autofac.Module;
 
 namespace BrickController2.Linux.Ext;
 
 /// <summary>
-/// Registers the MCP and MQTT blocks in the mandatory order and replaces everything MAUI bound by Linux
-/// implementations. Both services are switched off by default and are configured on the web settings page through the
-/// generic settings rows of the blocks.
+/// Registers the MCP, MQTT and git storage blocks in the mandatory order and replaces everything MAUI bound by Linux
+/// implementations. MCP and MQTT are switched off by default and, like the git storage (repository and login), are
+/// configured on the web settings page through the generic settings rows of the blocks.
 /// </summary>
 public sealed class LinuxExtension : ILinuxHostExtension
 {
     /// <inheritdoc />
-    public string Name => "MCP + MQTT";
+    public string Name => "MCP + MQTT + Git storage";
 
     /// <inheritdoc />
     public IEnumerable<Module> CreateModules(LinuxExtensionContext context)
@@ -41,6 +47,9 @@ public sealed class LinuxExtension : ILinuxHostExtension
         yield return new MqttValuesModule(context.Dispatch);
         yield return new MqttControlModule(context.Dispatch);
 
+        // the git storage decorates nothing, so its place among the blocks does not matter
+        yield return new GitStorageModule();
+
         // the seams come after ALL block modules: Autofac lets the last registration win. They do not decorate anything,
         // so the BLE decorator order above stays as required.
         yield return new LinuxSeamsModule(context);
@@ -51,6 +60,7 @@ public sealed class LinuxExtension : ILinuxHostExtension
     {
         var mcp = services.Resolve<IMcpServerService>().Status;
         var mqtt = services.Resolve<IMqttClientService>().Status;
+        var repository = services.Resolve<GitStorageSettings>().Repository;
         return
         [
             mcp.State switch
@@ -61,6 +71,7 @@ public sealed class LinuxExtension : ILinuxHostExtension
             },
             // the stopped state has no text of its own
             mqtt.State == MqttState.Stopped ? "MQTT: switched off" : $"MQTT: {mqtt.Text.ToLowerInvariant()}",
+            repository is null ? "Git storage: not connected" : $"Git storage: {repository}",
         ];
     }
 
@@ -76,6 +87,15 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterInstance(new SecretFile(context.DataDirectory)).AsSelf();
             builder.RegisterType<McpFileSecretStore>().As<BrickController2.McpServer.Security.ISecretStore>().SingleInstance();
             builder.RegisterType<MqttFileSecretStore>().As<BrickController2.Mqtt.Settings.ISecretStore>().SingleInstance();
+            // the git credentials: the same 0600 file, "stored without encryption" is shown on the Login row
+            builder.RegisterType<GitFileSecretStore>().As<IGitSecretStore>().SingleInstance();
+            builder.Register(_ => new LinuxGitStorageEnvironment(context.DataDirectory)).As<IGitStorageEnvironment>().SingleInstance();
+            builder.Register(_ => new LinuxGitSignInPlatform(context.CopyText)).As<IGitSignInPlatform>().SingleInstance();
+            // the "Repository browser" row opens the repository page of the web UI
+            builder.RegisterType<LinuxNavigationService>().As<INavigationService>().SingleInstance();
+            // create the sync service at start: it watches the creation lists and asks whether the repository file goes too when
+            // a linked item is deleted, also when that happens through MCP before any page was opened
+            builder.RegisterBuildCallback(container => container.Resolve<IItemSyncService>());
 
             builder.RegisterType<LinuxAppEnvironment>().As<IAppEnvironment>().SingleInstance();
             builder.RegisterType<LinuxUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();

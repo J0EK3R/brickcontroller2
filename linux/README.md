@@ -51,12 +51,14 @@ the generic settings rows of the core and the blocks, web access / token, with t
 the topic is in the URL `/settings/<topic>`, a drop-down replaces the tree on phones), Status (host, Bluetooth, devices, play session, integrations, filterable log) and About.
 The Settings page renders the generic settings rows of the core (`ISettingsItem`) with the same dialogs as the app.
 
-## MCP server and MQTT client (optional extension)
+## MCP server, MQTT client and git storage (optional extension)
 
-The MCP server and the MQTT client of the feature blocks `featureblock/mcp` and `featureblock/mqtt` run in this host
+The MCP server, the MQTT client and the git storage of the feature blocks `featureblock/mcp`, `featureblock/mqtt` and
+`featureblock/git-storage` run in this host
 as the extension `BrickController2.Linux.Ext` (an assembly `BrickController2.Linux.Ext*.dll` next to the host is
-loaded at start; `--no-extensions` skips it). Both are off by default and are switched on in Settings. See
-`docs/mcp-mqtt.md`. The Ext project only exists on a build that contains the two blocks (the channel `build/linux-web`);
+loaded at start; `--no-extensions` skips it). MCP and MQTT are off by default and are switched on in Settings, the git storage
+works once a repository and a login are set. See `docs/mcp-mqtt.md`. The Ext project only exists on a build that contains the
+blocks (the channel `build/linux-web`);
 without it the host builds and runs as before. `scripts/run-tests-ext.sh` runs all tests including the glue tests.
 
 ## Command line

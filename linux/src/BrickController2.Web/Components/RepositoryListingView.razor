@@ -1,0 +1,50 @@
+@* The content of the repository browser: the header line (repository, branch, time of the check) and one section per kind with a
+   row per stored file. A row shows the name and the state text; pressing it asks the page to open the actions of that row. *@
+<p class="muted" id="repository-header">@Listing.Header</p>
+@if (Listing.Creations.Count == 0 && Listing.Sequences.Count == 0)
+{
+    <EmptyState Icon="cloud" Title="@Title" Text="@EmptyText" />
+}
+
+@Section(C["Creations"], Listing.Creations, "repository-creations")
+@Section(C["Sequences"], Listing.Sequences, "repository-sequences")
+
+@code {
+    /// <summary>
+    /// What the repository holds.
+    /// </summary>
+    [Parameter, EditorRequired] public RepositoryListing Listing { get; set; } = default!;
+
+    /// <summary>
+    /// Headline of the empty state.
+    /// </summary>
+    [Parameter] public string Title { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Text of the empty state.
+    /// </summary>
+    [Parameter] public string EmptyText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Raised when a row was pressed.
+    /// </summary>
+    [Parameter] public EventCallback<RepositoryEntry> OnOpen { get; set; }
+
+    // One section (creations or sequences); nothing is drawn for an empty one.
+    private RenderFragment Section(string title, IReadOnlyList<RepositoryEntry> entries, string id) => @<div>
+        @if (entries.Count > 0)
+        {
+            <h2>@title</h2>
+            <div class="setting-list" id="@id">
+                @foreach (var entry in entries)
+                {
+                    <button type="button" class="setting-row" data-entry="@entry.Id" disabled="@(entry.Actions.Count == 0)" @onclick="() => OnOpen.InvokeAsync(entry)">
+                        <span class="label">@entry.Name</span>
+                        <span class="value">@entry.StateText</span>
+                        <Icon Name="chevron" />
+                    </button>
+                }
+            </div>
+        }
+    </div>;
+}

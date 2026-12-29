@@ -889,6 +889,9 @@
   <data name="Tiles" xml:space="preserve">
     <value>Kacheln</value>
   </data>
+  <data name="Creations and sequences kept in the connected git repository" xml:space="preserve">
+    <value>Kreationen und Sequenzen im verbundenen Git-Repository</value>
+  </data>
   <data name="Timed value series for buttons and axes" xml:space="preserve">
     <value>Zeitgesteuerte Wertereihen für Tasten und Achsen</value>
   </data>

@@ -6,7 +6,7 @@
 # Needs a built host (dotnet build linux/BrickController2.Linux.slnx -c Release) and curl.
 # --ui additionally runs ui-smoke.py and the specs in linux/tests/ui, each against a freshly started host (they change
 # the saved devices). Needs python playwright; on the dev container use PLAYWRIGHT_PYTHON=~/tools/imgvenv/bin/python.
-# m2_integrations.py only runs when the MCP + MQTT extension is built next to the host.
+# m2_integrations.py and m12_git_storage.py only run when the extension (MCP + MQTT + git storage) is built next to the host.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -59,9 +59,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")
 stop_host
 
 if [ "$ui" = 1 ]; then
-    for spec in ui-smoke.py m1_shell.py m3_devices.py m4_device_detail.py m5_creations.py m6_sequences.py m7_help_status.py m9_views.py m10_settings_tree.py m11_input.py m2_integrations.py; do
+    for spec in ui-smoke.py m1_shell.py m3_devices.py m4_device_detail.py m5_creations.py m6_sequences.py m7_help_status.py m9_views.py m10_settings_tree.py m11_input.py m2_integrations.py m12_git_storage.py; do
         # the integrations spec needs the extension assembly next to the host
-        if [ "$spec" = m2_integrations.py ] && ! ls "$(dirname "$dll")"/BrickController2.Linux.Ext*.dll >/dev/null 2>&1; then continue; fi
+        if { [ "$spec" = m2_integrations.py ] || [ "$spec" = m12_git_storage.py ]; } && ! ls "$(dirname "$dll")"/BrickController2.Linux.Ext*.dll >/dev/null 2>&1; then continue; fi
         start_host --require-token
         path="$here/$spec"
         [ -f "$path" ] || path="$root/linux/tests/ui/$spec"

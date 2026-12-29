@@ -889,6 +889,9 @@
   <data name="Tiles" xml:space="preserve">
     <value>Tiles</value>
   </data>
+  <data name="Creations and sequences kept in the connected git repository" xml:space="preserve">
+    <value>Creations and sequences kept in the connected git repository</value>
+  </data>
   <data name="Timed value series for buttons and axes" xml:space="preserve">
     <value>Timed value series for buttons and axes</value>
   </data>
