@@ -14,6 +14,7 @@ using BrickController2.InputDeviceManagement.DI;
 using BrickController2.McpServer.DI;
 using BrickController2.Mqtt.DI;
 using BrickController2.iOS.UI.Services.DI;
+using BrickController2.GitStorage.DI;
 using BrickController2.UI.DI;
 using BrickController2.iOS.UI.CustomHandlers;
 using BrickController2.UI.Controls;
@@ -56,6 +57,7 @@ namespace BrickController2.iOS
                     autofacBuilder.RegisterModule(new McpOutputsModule()); // MCP outputs extension: adds no BLE decorator
                     // MCP device control and raw send: after the server module so its BLE decorator is the outermost one.
                     autofacBuilder.RegisterModule(new McpControlModule());
+                    autofacBuilder.RegisterModule(new GitStorageModule());
                 });
 
             return builder.Build();

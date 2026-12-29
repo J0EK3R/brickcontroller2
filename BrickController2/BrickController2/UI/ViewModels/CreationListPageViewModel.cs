@@ -5,6 +5,7 @@ using System.Windows.Input;
 using Microsoft.Maui.ApplicationModel;
 using BrickController2.BusinessLogic;
 using BrickController2.CreationManagement;
+using BrickController2.CreationManagement.Sync;
 using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.Permission;
 using BrickController2.PlatformServices.SharedFileStorage;
@@ -46,9 +47,12 @@ namespace BrickController2.UI.ViewModels
             ICommandFactory<Creation> commandFactory,
             IBluetoothPermission bluetoothPermission,
             ICameraPermission cameraPermission,
-            IReadWriteExternalStoragePermission readWriteExternalStoragePermission)
+            IReadWriteExternalStoragePermission readWriteExternalStoragePermission,
+            IItemSyncService syncService)
             : base(navigationService, translationService)
         {
+            SyncService = syncService;
+            SyncCommand = new SafeCommand<Creation>(async creation => await RunSyncActionAsync(creation));
             _creationManager = creationManager;
             _deviceManager = deviceManager;
             _playLogic = playLogic;
@@ -76,6 +80,31 @@ namespace BrickController2.UI.ViewModels
 
         public ObservableCollection<Creation> Creations => _creationManager.Creations;
 
+        // optional external storage (git repository); inactive unless a module replaces the service
+        public IItemSyncService SyncService { get; }
+        public int SyncVersion => SyncService.Version;
+        public bool IsSyncActive => SyncService.IsActive;
+        public string SyncActionTitle => SyncService.ActionTitle;
+        public ICommand SyncCommand { get; }
+
+        private void OnSyncChanged(object? sender, EventArgs e)
+        {
+            RaisePropertyChanged(nameof(SyncVersion));
+            RaisePropertyChanged(nameof(IsSyncActive));
+            RaisePropertyChanged(nameof(SyncActionTitle));
+        }
+
+        private async Task RunSyncActionAsync(Creation creation)
+        {
+            try
+            {
+                await SyncService.RunPrimaryActionAsync(creation, DisappearingToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
         public ISharedFileStorageService SharedFileStorageService { get; }
 
         public ICommand OpenSettingsPageCommand { get; }
@@ -99,6 +128,10 @@ namespace BrickController2.UI.ViewModels
             {
                 base.OnAppearing();
 
+                SyncService.Changed += OnSyncChanged;
+                _ = SyncService.RefreshAsync(DisappearingToken);
+                OnSyncChanged(this, EventArgs.Empty);
+
                 // the settings command depends on the dialog state, which may have changed while another page
                 // (e.g. the settings page after a language change) was shown
                 OpenSettingsPageCommand.RaiseCanExecuteChanged();
@@ -112,6 +145,7 @@ namespace BrickController2.UI.ViewModels
         {
             if (!_isRequestingPermission)
             {
+                SyncService.Changed -= OnSyncChanged;
                 base.OnDisappearing();
             }
         }
