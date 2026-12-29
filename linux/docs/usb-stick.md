@@ -70,6 +70,14 @@ The firmware is built on another machine (ESP-IDF is too heavy for the Pi) and c
 * esptool is searched in `$BC2_ESPTOOL`, then `/opt/brickcontroller2-tools/venv/bin/esptool`, then the PATH.
 * When the chip does not enter its bootloader: unplug the stick, hold its button while plugging it in (ROM download mode, same USB identity) and flash again.
 
+## Limitation: whitened telegrams and the Flags field
+
+The stick starts every set with an AD Flags field in front of the manufacturer data (the data sits at PDU byte 15). The platform services of this
+host whiten MouldKing, JieStar, PowerBox and CaDA Rev1 telegrams for byte 12 (no Flags field, as on Android), so these devices will probably not
+react through the stick; the host logs a warning once. CaDA Rev2 telegrams are not position dependent and work. Use `UsbAdvertiser=Off` for the other
+families. The stick protocol itself has a start flag without the Flags field (`usb_stick_test_advertise` with `flagsAd=false`); using it for the devices
+needs a small change in the shared set start, which is not part of this host.
+
 ## Troubleshooting
 
 * `no_stick` / state `not_found`: `ls -l /dev/serial/by-id`, `id` of the service user (`dialout`), `udevadm test` of the rule.

@@ -57,8 +57,12 @@ public interface IAdvertisingInstanceCleaner
 }
 
 /// <summary>
-/// Builds the AD structure bytes of a legacy connectable-style advertisement exactly like Android does: a flags AD
-/// (02 01 06) followed by the manufacturer specific AD, so the platform services written for Android can be reused.
+/// Builds the AD structure bytes of a legacy advertisement exactly like Android does, so the platform services written
+/// for Android (they whiten the payload for the position it has inside the PDU) can be reused. A telegram of the
+/// <see cref="AdvertisingKind.NonConnectable"/> kind (all but CaDA Rev2) is the manufacturer specific AD alone, which puts
+/// the manufacturer data at PDU byte 12 (<see cref="AdvertisingHeaderOffset.WithoutFlags"/>). A telegram of the
+/// <see cref="AdvertisingKind.Connectable"/> kind (CaDA Rev2, not whitened for a position) gets a flags AD (02 01 06) in
+/// front of it, like on a connectable Android set.
 /// </summary>
 public static class AdvertisementBuilder
 {
@@ -70,26 +74,29 @@ public static class AdvertisementBuilder
     private static readonly byte[] FlagsAd = [0x02, 0x01, 0x06];
 
     /// <summary>
-    /// Builds flags + manufacturer data.
+    /// Builds the manufacturer data AD, preceded by the flags AD for telegrams of the connectable kind.
     /// </summary>
     /// <param name="manufacturerId">Company id (little endian on air).</param>
     /// <param name="data">Payload after the company id.</param>
     /// <exception cref="ArgumentException">The data does not fit into 31 bytes.</exception>
     public static byte[] Build(ushort manufacturerId, byte[] data)
     {
-        var total = FlagsAd.Length + 2 + 2 + data.Length; // flags + (len, type) + company id + payload
+        // the telegram itself decides, like for the sets of the shaper
+        var flags = AdvertisingKinds.Of(manufacturerId, data) == AdvertisingKind.Connectable ? FlagsAd : [];
+        var total = flags.Length + 2 + 2 + data.Length; // flags + (len, type) + company id + payload
         if (total > MaxLength)
         {
             throw new ArgumentException($"Advertisement data of {total} bytes does not fit into {MaxLength} bytes (payload {data.Length} bytes).", nameof(data));
         }
 
         var result = new byte[total];
-        FlagsAd.CopyTo(result, 0);
-        result[3] = (byte)(data.Length + 3); // type + company id + payload
-        result[4] = 0xFF;
-        result[5] = (byte)(manufacturerId & 0xFF);
-        result[6] = (byte)(manufacturerId >> 8);
-        data.CopyTo(result, 7);
+        flags.CopyTo(result, 0);
+        var at = flags.Length;
+        result[at] = (byte)(data.Length + 3); // type + company id + payload
+        result[at + 1] = 0xFF;
+        result[at + 2] = (byte)(manufacturerId & 0xFF);
+        result[at + 3] = (byte)(manufacturerId >> 8);
+        data.CopyTo(result, at + 4);
         return result;
     }
 }

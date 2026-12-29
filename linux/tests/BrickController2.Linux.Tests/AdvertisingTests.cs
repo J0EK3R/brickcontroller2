@@ -4,11 +4,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using BrickController2.DeviceManagement.MouldKing;
+using BrickController2.Droid.PlatformServices.DeviceManagement.CaDA;
+using BrickController2.Droid.PlatformServices.DeviceManagement.JieStar;
 using BrickController2.Droid.PlatformServices.DeviceManagement.MouldKing;
+using BrickController2.Droid.PlatformServices.DeviceManagement.PowerBox;
 using BrickController2.Linux.BlueZ;
 using BrickController2.Linux.Bluetooth;
 using BrickController2.Linux.Composition;
 using BrickController2.PlatformServices.BluetoothLE;
+using BrickController2.Protocols;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -18,26 +22,73 @@ namespace BrickController2.Linux.Tests;
 public class AdvertisementBuilderTests
 {
     [Fact]
-    public void LayoutIsFlagsThenManufacturerData()
+    public void TelegramOfTheNonConnectableKindIsTheManufacturerDataAlone()
     {
+        // no Flags field: the manufacturer data starts at PDU byte 12, the position the Android platform services whiten for
         var bytes = AdvertisementBuilder.Build(0xFFF0, [0xAA, 0xBB]);
 
-        bytes.Should().Equal(0x02, 0x01, 0x06, /* flags */ 0x05, 0xFF, 0xF0, 0xFF, 0xAA, 0xBB);
+        bytes.Should().Equal(0x05, 0xFF, 0xF0, 0xFF, 0xAA, 0xBB);
     }
 
     [Fact]
-    public void AndroidPlatformServicePayloadFitsExactlyInto31Bytes()
+    public void CaDARev2TelegramGetsTheFlagsField()
+    {
+        // the Rev2 telegram (company id 0xC200, 16 bytes) is not whitened for a position and needs the Flags field
+        var bytes = AdvertisementBuilder.Build(CaDAProtocol.ManufacturerID, new byte[16]);
+
+        bytes.Take(3).Should().Equal(0x02, 0x01, 0x06);
+        bytes.Length.Should().Be(3 + 4 + 16);
+    }
+
+    /// <summary>
+    /// PDU byte of the first payload byte: 2 bytes header + 6 bytes advertiser address + the AD structure in front of it.
+    /// </summary>
+    private static int PayloadPduPosition(ushort manufacturerId, byte[] payload)
+    {
+        var ad = AdvertisementBuilder.Build(manufacturerId, payload);
+        return 2 + 6 + ad.Length - payload.Length;
+    }
+
+    public static IEnumerable<object[]> WhitenedFamilies()
+    {
+        // the real payloads of the platform services, which whiten for AdvertisingHeaderOffset.WithoutFlags
+        new MKPlatformService().TryGetRfPayload(new byte[10], out var mk);
+        new JieStarPlatformService().TryGetRfPayload(0x12, new byte[10], out var jiestar);
+        new PowerBoxPlatformService().TryGetRfPayload(new byte[10], out var powerBox);
+        new CaDAPlatformService().TryGetRfPayload(new byte[18], out var cadaRev1);
+        yield return ["MouldKing", MKProtocol.ManufacturerID, mk];
+        yield return ["JieStar", JieStarProtocol.ManufacturerID, jiestar];
+        yield return ["PowerBox", PowerBoxProtocol.ManufacturerID, powerBox];
+        yield return ["CaDA Rev1", CaDAProtocol.ManufacturerID, cadaRev1];
+    }
+
+    [Theory]
+    [MemberData(nameof(WhitenedFamilies))]
+    public void WhitenedFamiliesStartAtPduByte12(string family, ushort manufacturerId, byte[] payload)
+    {
+        family.Should().NotBeEmpty();
+        PayloadPduPosition(manufacturerId, payload).Should().Be(AdvertisingHeaderOffset.WithoutFlags).And.Be(12);
+    }
+
+    [Fact]
+    public void CaDARev2StartsAtPduByte15()
+    {
+        PayloadPduPosition(CaDAProtocol.ManufacturerID, new byte[16]).Should().Be(AdvertisingHeaderOffset.WithFlags).And.Be(15);
+    }
+
+    [Fact]
+    public void AndroidPlatformServicePayloadFitsIntoTheAdvertisement()
     {
         // the payload MK devices send is what the (reused) Android platform service produces: 24 bytes
         new MKPlatformService().TryGetRfPayload(new byte[40], out var payload).Should().BeTrue();
 
-        AdvertisementBuilder.Build(0xF0FF, payload).Length.Should().Be(31);
+        AdvertisementBuilder.Build(0xF0FF, payload).Length.Should().Be(28);
     }
 
     [Fact]
     public void TooLongDataIsRejectedWithAClearError()
     {
-        var act = () => AdvertisementBuilder.Build(0x1234, new byte[25]);
+        var act = () => AdvertisementBuilder.Build(0x1234, new byte[28]);
 
         act.Should().Throw<ArgumentException>().WithMessage("*32 bytes*31*");
     }
@@ -198,8 +249,8 @@ public class AdvertisingTransportTests
         // flags: intervals (bit 14) + timeout (bit 13); timeout 3 s at offset 7 of the parameters (packet offset 13)
         BitConverter.ToUInt32(channel.Sent[0], 7).Should().Be(0x6000u);
         BitConverter.ToUInt16(channel.Sent[0], 13).Should().Be(3);
-        // the second data packet carries the new payload inside flags + manufacturer data
-        channel.Sent[3].TakeLast(9).Should().Equal(0x02, 0x01, 0x06, 0x05, 0xFF, 0xFF, 0xF0, 3, 4);
+        // the second data packet carries the new payload inside the manufacturer data (no Flags field for a whitened telegram)
+        channel.Sent[3].TakeLast(6).Should().Equal(0x05, 0xFF, 0xFF, 0xF0, 3, 4);
     }
 
     [Fact]
@@ -267,6 +318,61 @@ public class AdvertisingTransportTests
         await transport.RemoveAsync(1);
 
         client.Calls.Should().Equal("adv 1 F0FF AB 20", "unadv 1");
+    }
+
+    [Fact]
+    public async Task BlueZTransportBroadcastsWhitenedTelegramsAndAdvertisesRev2AsPeripheral()
+    {
+        // "broadcast" never gets a Flags field from BlueZ (the data starts at PDU byte 12); "peripheral" is connectable
+        var client = new FakeBlueZClient();
+        var transport = new BlueZAdvertisingTransport(client);
+
+        await transport.SetAsync(1, 0xFFF0, [0xAB, 0xCD], AdvertisingInterval.Min, TxPowerLevel.Max);
+        await transport.SetAsync(2, CaDAProtocol.ManufacturerID, new byte[16], AdvertisingInterval.Min, TxPowerLevel.Max);
+
+        client.AdvertisementConnectable.Should().Equal(false, true);
+    }
+
+    [Fact]
+    public async Task FallingBackFromAutoToBlueZIsLoggedAsAWarning()
+    {
+        var logger = new CapturingLogger();
+
+        await AdvertisingTransportSelector.SelectAsync(AdvertiserKind.Auto, () => null,
+            () => Task.FromResult<IAdvertisingTransport?>(new BlueZAdvertisingTransport(new FakeBlueZClient())), logger);
+
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("falls back to BlueZ");
+    }
+
+    [Fact]
+    public async Task AskingForBlueZExplicitlyDoesNotWarn()
+    {
+        var logger = new CapturingLogger();
+
+        await AdvertisingTransportSelector.SelectAsync(AdvertiserKind.BlueZ, () => null,
+            () => Task.FromResult<IAdvertisingTransport?>(new BlueZAdvertisingTransport(new FakeBlueZClient())), logger);
+
+        logger.Warnings.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Logger that keeps the warnings.
+    /// </summary>
+    private sealed class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
     }
 
     [Theory]

@@ -49,6 +49,23 @@ transmitting the last telegram, for example a motor command, and rotates between
   timeout is whole seconds, and 1 s would expire between two keep-alive ticks with a single instance), so this is documented
   instead of tuned.
 
+## Advertising: Flags field and transports
+
+The platform services of the app whiten the telegrams of MouldKing, JieStar, PowerBox and CaDA Rev1 for the position they have in the
+advertising PDU: byte 12 when no Flags field precedes the manufacturer data (Android advertises these telegrams non-connectable, and so does
+this host). Only the CaDA Rev2 telegram (company id 0xC200, 16 bytes) is not position dependent and is sent with a Flags field (`02 01 06`).
+The host decides per telegram (`AdvertisingKinds.Of`), with the shaper on or off.
+
+| Advertising path | Whitened telegrams (MK, JieStar, PowerBox, CaDA Rev1) | CaDA Rev2 |
+|---|---|---|
+| Management transport (kernel instances, the default with `CAP_NET_ADMIN`) | no Flags field, byte 12 | Flags field |
+| BlueZ D-Bus fallback (`Advertiser=Auto` without the management socket, or `BlueZ`) | registered as `Type=broadcast`: BlueZ adds no Flags field, byte 12 | registered as `peripheral`; BlueZ adds Flags only while the adapter is discoverable |
+| USB stick | **limitation**: the stick starts every set with a Flags field (byte 15), so these devices will probably not react; a warning is logged once | works |
+
+Limits: the BlueZ path is slow (every data change is an unregister/register round trip) and takes the interval only as a request;
+`Auto` logs a warning when it falls back to it. The stick limitation comes from the shared stick set start, which always asks for the
+Flags field; use `UsbAdvertiser=Off` for the whitened device families until that is changed.
+
 ## USB advertiser stick
 
 The host can advertise through our USB stick instead of the kernel (setting `UsbAdvertiser` = Off | Auto | Only, default Off): five real
