@@ -108,8 +108,8 @@ internal class PfxBrickDevice : BluetoothMacroBasedDevice
             choices: [.. LightEffectBrightnessLevels.Select(MacroChoice.Create)])),
     ];
 
-    private readonly OutputValuesGroup<short> _motorOutputs = new(PF_CHANNELS);
-    private readonly OutputValuesGroup<short> _lightOutputs = new(LIGHT_CHANNELS);
+    private readonly OutputValuesGroup<short> _motorOutputs = new(PF_CHANNELS, resendUntilCommitted: true);
+    private readonly OutputValuesGroup<short> _lightOutputs = new(LIGHT_CHANNELS, resendUntilCommitted: true);
     private readonly ConcurrentDictionary<string, byte> _macroFileIds = [];
     private readonly SemaphoreSlim _fileDirSemaphore = new(1, 1);
 
@@ -362,6 +362,11 @@ internal class PfxBrickDevice : BluetoothMacroBasedDevice
                         _motorOutputs.Commit();
                         await Task.Delay(5, token).ConfigureAwait(false);
                     }
+                    else
+                    {
+                        // the changes stay pending, retry them but do not spin on a failing link
+                        await Task.Delay(10, token).ConfigureAwait(false);
+                    }
                     changed = true;
                 }
 
@@ -373,6 +378,11 @@ internal class PfxBrickDevice : BluetoothMacroBasedDevice
                         // confirm successfull sending
                         _lightOutputs.Commit();
                         await Task.Delay(5, token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // the changes stay pending, retry them but do not spin on a failing link
+                        await Task.Delay(10, token).ConfigureAwait(false);
                     }
                     changed = true;
                 }
