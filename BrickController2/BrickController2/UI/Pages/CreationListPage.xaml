@@ -18,6 +18,7 @@
         <ResourceDictionary>
             <converters:TextToCapitalInitialConverter x:Key="TextToCapitalInitial"/>
             <converters:IntToColorConverter x:Key="IntToColor"/>
+            <converters:ItemSyncBadgeConverter x:Key="ItemSyncBadge"/>
         </ResourceDictionary>
     </local:PageBase.Resources>
 
@@ -55,6 +56,9 @@
                                                             Command="{Binding ShareCreationCommand, Source={RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}, x:DataType=viewModels:CreationListPageViewModel}" CommandParameter="{Binding .}"/>
                                         <controls:SwipeIcon Text="{extensions:Translate Play}" Icon="play_arrow" BackgroundColor="{DynamicResource SwipeItemBackgroundColor}"
                                                             Command="{Binding PlayCreationCommand, Source={RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}, x:DataType=viewModels:CreationListPageViewModel}" CommandParameter="{Binding .}"/>
+                                        <controls:SwipeIcon Text="{Binding SyncActionTitle, Source={RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}, x:DataType=viewModels:CreationListPageViewModel}" Icon="cloud_sync" BackgroundColor="{DynamicResource SwipeItemBackgroundColor}"
+                                                            IsVisible="{Binding IsSyncActive, Source={RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}, x:DataType=viewModels:CreationListPageViewModel}"
+                                                            Command="{Binding SyncCommand, Source={RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}, x:DataType=viewModels:CreationListPageViewModel}" CommandParameter="{Binding .}"/>
                                     </SwipeItems>
                                 </SwipeView.RightItems>
                                 <VerticalStackLayout>
@@ -69,7 +73,26 @@
                                         <Border Grid.Column="0" WidthRequest="40" HeightRequest="40" BackgroundColor="{Binding Id, Converter={StaticResource IntToColor}}" StrokeShape="RoundRectangle 20" Padding="0" VerticalOptions="Center">
                                             <Label Text="{Binding Name, Converter={StaticResource TextToCapitalInitial}}" TextColor="White" FontSize="Medium" HorizontalOptions="Center" VerticalOptions="Center"/>
                                         </Border>
-                                        <Label Grid.Column="1" Text="{Binding Name}" FontSize="Large" FontAttributes="Bold" VerticalOptions="CenterAndExpand"/>
+                                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                                            <Label Text="{Binding Name}" FontSize="Large" FontAttributes="Bold"/>
+                                            <!-- state of the item in the external store (git repository); empty and hidden when sync is not active -->
+                                            <Label FontSize="Small">
+                                                <Label.IsVisible>
+                                                    <MultiBinding Converter="{StaticResource ItemSyncBadge}" ConverterParameter="visible">
+                                                        <Binding Path="."/>
+                                                        <Binding Path="SyncService" Source="{RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}" x:DataType="viewModels:CreationListPageViewModel"/>
+                                                        <Binding Path="SyncVersion" Source="{RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}" x:DataType="viewModels:CreationListPageViewModel"/>
+                                                    </MultiBinding>
+                                                </Label.IsVisible>
+                                                <Label.Text>
+                                                    <MultiBinding Converter="{StaticResource ItemSyncBadge}">
+                                                        <Binding Path="."/>
+                                                        <Binding Path="SyncService" Source="{RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}" x:DataType="viewModels:CreationListPageViewModel"/>
+                                                        <Binding Path="SyncVersion" Source="{RelativeSource AncestorType={x:Type viewModels:CreationListPageViewModel}}" x:DataType="viewModels:CreationListPageViewModel"/>
+                                                    </MultiBinding>
+                                                </Label.Text>
+                                            </Label>
+                                        </VerticalStackLayout>
                                     </Grid>
                                     <BoxView Style="{StaticResource DividerBoxViewStyle}" Margin="6,6,6,0"/>
                                 </VerticalStackLayout>

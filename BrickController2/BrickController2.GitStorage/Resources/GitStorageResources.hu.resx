@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Git storage" xml:space="preserve"><value>Git-tár</value></data>
+  <data name="Repository" xml:space="preserve"><value>Tárolóhely</value></data>
+  <data name="Not connected" xml:space="preserve"><value>Nincs csatlakoztatva</value></data>
+  <data name="Branch" xml:space="preserve"><value>Ág</value></data>
+  <data name="default" xml:space="preserve"><value>alapértelmezett</value></data>
+  <data name="default ({0})" xml:space="preserve"><value>alapértelmezett ({0})</value></data>
+  <data name="Branch (empty = default)" xml:space="preserve"><value>Ág (üres = alapértelmezett)</value></data>
+  <data name="Login" xml:space="preserve"><value>Bejelentkezés</value></data>
+  <data name="GitHub" xml:space="preserve"><value>GitHub</value></data>
+  <data name="Not signed in" xml:space="preserve"><value>Nincs bejelentkezve</value></data>
+  <data name="Stored without encryption on this device." xml:space="preserve"><value>Ezen az eszközön titkosítás nélkül tárolva.</value></data>
+  <data name="Sign in with GitHub" xml:space="preserve"><value>Bejelentkezés GitHubbal</value></data>
+  <data name="Use an access token" xml:space="preserve"><value>Hozzáférési token használata</value></data>
+  <data name="Disconnect (remove login and repository)" xml:space="preserve"><value>Leválasztás (bejelentkezés és tárolóhely eltávolítása)</value></data>
+  <data name="Fine-grained access token" xml:space="preserve"><value>Finomhangolt hozzáférési token</value></data>
+  <data name="A classic token can do far more than needed. A fine-grained token for this repository only is safer. Use it anyway?" xml:space="preserve"><value>A klasszikus token a szükségesnél jóval többet tud. Biztonságosabb egy finomhangolt token csak ehhez a tárolóhelyhez. Mégis használja?</value></data>
+  <data name="Your code: {0}" xml:space="preserve"><value>A kódod: {0}</value></data>
+  <data name="Enter it on {0}" xml:space="preserve"><value>Add meg itt: {0}</value></data>
+  <data name="Waiting for GitHub. Code: {0}" xml:space="preserve"><value>Várakozás a GitHubra. Kód: {0}</value></data>
+  <data name="The code expired. Start the sign-in again." xml:space="preserve"><value>A kód lejárt. Indítsa újra a bejelentkezést.</value></data>
+  <data name="The sign-in was cancelled on GitHub." xml:space="preserve"><value>A bejelentkezést megszakították a GitHubon.</value></data>
+  <data name="Device Flow is not enabled for the GitHub App." xml:space="preserve"><value>A Device Flow nincs engedélyezve a GitHub alkalmazásnál.</value></data>
+  <data name="The sign-in did not work. Please try again." xml:space="preserve"><value>A bejelentkezés nem sikerült. Kérjük, próbálja újra.</value></data>
+  <data name="Check connection" xml:space="preserve"><value>Kapcsolat ellenőrzése</value></data>
+  <data name="Check" xml:space="preserve"><value>Ellenőrzés</value></data>
+  <data name="Enter the repository in the settings first." xml:space="preserve"><value>Először adja meg a tárolóhelyet a beállításokban.</value></data>
+  <data name="Not signed in. Use the Login row first." xml:space="preserve"><value>Nincs bejelentkezve. Használja előbb a Bejelentkezés sort.</value></data>
+  <data name="{0} is archived and read-only." xml:space="preserve"><value>A(z) {0} archivált és csak olvasható.</value></data>
+  <data name="Repository found: {0} ({1})" xml:space="preserve"><value>Tárolóhely megtalálva: {0} ({1})</value></data>
+  <data name="private" xml:space="preserve"><value>privát</value></data>
+  <data name="public" xml:space="preserve"><value>nyilvános</value></data>
+  <data name="Branch: {0}" xml:space="preserve"><value>Ág: {0}</value></data>
+  <data name="Writable: yes" xml:space="preserve"><value>Írható: igen</value></data>
+  <data name="Writable: no, the login cannot write here" xml:space="preserve"><value>Írható: nem, a bejelentkezés itt nem írhat</value></data>
+  <data name="Writable: not known, it is checked on the first upload" xml:space="preserve"><value>Írható: nem ismert, az első feltöltésnél derül ki</value></data>
+  <data name="The repository is empty; the first upload creates bc2/bc2.json." xml:space="preserve"><value>A tárolóhely üres; az első feltöltés létrehozza a bc2/bc2.json fájlt.</value></data>
+  <data name="Items in the repository: {0}" xml:space="preserve"><value>Elemek a tárolóhelyen: {0}</value></data>
+  <data name="Warning: this repository is public. Everyone can read your creations, including device addresses." xml:space="preserve"><value>Figyelem: ez a tárolóhely nyilvános. Bárki elolvashatja az alkotásait, az eszközcímekkel együtt.</value></data>
+  <data name="Warning: a classic token can do far more than needed. A fine-grained token for this repository only is safer." xml:space="preserve"><value>Figyelem: a klasszikus token a szükségesnél jóval többet tud. Biztonságosabb egy finomhangolt token csak ehhez a tárolóhelyhez.</value></data>
+  <data name="Repository browser" xml:space="preserve"><value>Tárolóhely-böngésző</value></data>
+  <data name="Open" xml:space="preserve"><value>Megnyitás</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Frissítés</value></data>
+  <data name="Nothing stored yet. Use the Repository swipe action on an item." xml:space="preserve"><value>Még nincs semmi tárolva. Használja az elemen a Tárolóhely csúsztatási műveletet.</value></data>
+  <data name="Up to date" xml:space="preserve"><value>Naprakész</value></data>
+  <data name="Changed locally" xml:space="preserve"><value>Helyben módosítva</value></data>
+  <data name="Changed in repository" xml:space="preserve"><value>A tárolóhelyen módosítva</value></data>
+  <data name="Conflict" xml:space="preserve"><value>Ütközés</value></data>
+  <data name="Deleted in repository" xml:space="preserve"><value>A tárolóhelyen törölve</value></data>
+  <data name="Not in repository" xml:space="preserve"><value>Nincs a tárolóhelyen</value></data>
+  <data name="Repository state unknown" xml:space="preserve"><value>A tárolóhely állapota ismeretlen</value></data>
+  <data name="Only in repository" xml:space="preserve"><value>Csak a tárolóhelyen</value></data>
+  <data name="Import" xml:space="preserve"><value>Importálás</value></data>
+  <data name="Update from repository" xml:space="preserve"><value>Frissítés a tárolóhelyről</value></data>
+  <data name="Resolve conflict" xml:space="preserve"><value>Ütközés feloldása</value></data>
+  <data name="Delete in repository" xml:space="preserve"><value>Törlés a tárolóhelyről</value></data>
+  <data name="Already up to date." xml:space="preserve"><value>Már naprakész.</value></data>
+  <data name="Contacting GitHub..." xml:space="preserve"><value>Kapcsolódás a GitHubhoz...</value></data>
+  <data name="No dialog is available right now. Open the page and try again." xml:space="preserve"><value>Jelenleg nincs elérhető párbeszédablak. Nyissa meg az oldalt, és próbálja újra.</value></data>
+  <data name="The repository is empty. Create the first file bc2/bc2.json?" xml:space="preserve"><value>A tárolóhely üres. Létrehozza az első fájlt (bc2/bc2.json)?</value></data>
+  <data name="The file is no longer in the repository." xml:space="preserve"><value>A fájl már nincs a tárolóhelyen.</value></data>
+  <data name="&#x27;{0}&#x27; was changed here and in the repository" xml:space="preserve"><value>A(z) '{0}' módosult itt és a tárolóhelyen is</value></data>
+  <data name="Keep both (recommended): import the repository version as a copy, then upload mine" xml:space="preserve"><value>Mindkettő megtartása (ajánlott): a tárolóhelyi változat importálása másolatként, majd az enyém feltöltése</value></data>
+  <data name="Use mine: replace the repository file (the old content stays in the git history)" xml:space="preserve"><value>Az enyém használata: a tárolóhelyi fájl cseréje (a régi tartalom megmarad a git előzményekben)</value></data>
+  <data name="Use the repository version: keep my version as a local backup copy" xml:space="preserve"><value>A tárolóhelyi változat használata: az én változatom megmarad helyi biztonsági másolatként</value></data>
+  <data name="&#x27;{0}&#x27; was deleted in the repository" xml:space="preserve"><value>A(z) '{0}' törölve lett a tárolóhelyről</value></data>
+  <data name="Store it in the repository again" xml:space="preserve"><value>Tárolás a tárolóhelyen újra</value></data>
+  <data name="Keep it only on this device (forget the link)" xml:space="preserve"><value>Megtartás csak ezen az eszközön (a kapcsolat elfelejtése)</value></data>
+  <data name="Delete it on this device too" xml:space="preserve"><value>Törlés ezen az eszközön is</value></data>
+  <data name="The repository file changed again while you decided. Please try again." xml:space="preserve"><value>A tárolóhelyi fájl újra módosult, amíg döntött. Kérjük, próbálja újra.</value></data>
+  <data name="Replace &#x27;{0}&#x27; on this device with the repository version?" xml:space="preserve"><value>Lecseréli a(z) '{0}' elemet ezen az eszközön a tárolóhelyi változatra?</value></data>
+  <data name="{0} (local backup)" xml:space="preserve"><value>{0} (helyi mentés)</value></data>
+  <data name="{0} (repository)" xml:space="preserve"><value>{0} (tárolóhely)</value></data>
+  <data name="Sequences missing: {0}. Import them from the repository too." xml:space="preserve"><value>Hiányzó szekvenciák: {0}. Importálja azokat is a tárolóhelyről.</value></data>
+  <data name="The name was already used, the item is called &#x27;{0}&#x27; now." xml:space="preserve"><value>A név már foglalt volt, az elem neve most '{0}'.</value></data>
+  <data name="Delete &#x27;{0}&#x27; in the repository? It stays in the git history." xml:space="preserve"><value>Törli a(z) '{0}' elemet a tárolóhelyről? Megmarad a git előzményekben.</value></data>
+  <data name="&#x27;{0}&#x27; was changed in the repository meanwhile. Delete it anyway?" xml:space="preserve"><value>A(z) '{0}' időközben módosult a tárolóhelyen. Mégis törli?</value></data>
+  <data name="&#x27;{0}&#x27; was deleted here. Delete it in the repository too? It stays in the git history." xml:space="preserve"><value>A(z) '{0}' törölve lett itt. Törli a tárolóhelyről is? Megmarad a git előzményekben.</value></data>
+  <data name="{0} - {1} - checked {2}" xml:space="preserve"><value>{0} - {1} - ellenőrizve: {2}</value></data>
+  <data name="No connection. Nothing was changed." xml:space="preserve"><value>Nincs kapcsolat. Semmi sem változott.</value></data>
+  <data name="The login expired. Sign in with GitHub again." xml:space="preserve"><value>A bejelentkezés lejárt. Jelentkezzen be újra a GitHubbal.</value></data>
+  <data name="The access token is wrong or expired. Create a new token and enter it again." xml:space="preserve"><value>A hozzáférési token hibás vagy lejárt. Hozzon létre újat, és adja meg újra.</value></data>
+  <data name="The app cannot write to this repository. Install the GitHub App on this repository (Contents: read and write)." xml:space="preserve"><value>Az alkalmazás nem írhat ebbe a tárolóhelybe. Telepítse a GitHub alkalmazást erre a tárolóhelyre (Contents: olvasás és írás).</value></data>
+  <data name="The token cannot write to this repository. It needs the permission Contents: read and write for this repository." xml:space="preserve"><value>A token nem írhat ebbe a tárolóhelybe. Contents: olvasás és írás jogosultság kell hozzá ehhez a tárolóhelyhez.</value></data>
+  <data name="Repository not found or not available to the GitHub App. Install the App on this repository." xml:space="preserve"><value>A tárolóhely nem található, vagy nem elérhető a GitHub alkalmazás számára. Telepítse az alkalmazást erre a tárolóhelyre.</value></data>
+  <data name="Repository not found, or the token has no access to it." xml:space="preserve"><value>A tárolóhely nem található, vagy a tokennek nincs hozzáférése.</value></data>
+  <data name="The branch does not exist in the repository." xml:space="preserve"><value>Az ág nem létezik a tárolóhelyen.</value></data>
+  <data name="GitHub rate limit reached. Try again at {0}." xml:space="preserve"><value>A GitHub korlát elérve. Próbálja újra ekkor: {0}.</value></data>
+  <data name="GitHub rate limit reached. Try again later." xml:space="preserve"><value>A GitHub korlát elérve. Próbálja újra később.</value></data>
+  <data name="The repository is empty." xml:space="preserve"><value>A tárolóhely üres.</value></data>
+  <data name="The repository changed again and again. Nothing was written, please try again." xml:space="preserve"><value>A tárolóhely folyamatosan változott. Semmi sem lett írva, kérjük, próbálja újra.</value></data>
+  <data name="The repository needs a newer version of this app." xml:space="preserve"><value>A tárolóhelyhez az alkalmazás újabb verziója szükséges.</value></data>
+  <data name="GitHub error {0}: {1}" xml:space="preserve"><value>GitHub hiba {0}: {1}</value></data>
+  <data name="GitHub repository (owner/name)" xml:space="preserve"><value>GitHub tárolóhely (tulajdonos/név)</value></data>
+  <data name="Token" xml:space="preserve"><value>Token</value></data>
+  <data name="None" xml:space="preserve"><value>Nincs</value></data>
+  <data name="This window closes by itself when GitHub has the code." xml:space="preserve"><value>Ez az ablak magától bezárul, amint a GitHub megkapta a kódot.</value></data>
+  <data name="Cancelled. The repository was not changed." xml:space="preserve"><value>Megszakítva. A tárolóhely nem változott.</value></data>
+  <data name="The cancel came too late: the change is already in the repository." xml:space="preserve"><value>A megszakítás túl későn érkezett: a módosítás már a tárolóhelyen van.</value></data>
+</root>
