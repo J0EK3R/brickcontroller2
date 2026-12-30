@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Autofac;
+using BrickController2.CameraView.DI;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.Extensions;
@@ -75,6 +76,9 @@ namespace BrickController2.UI.DI
             builder.RegisterSettingsItem<ThemeSettingsItem>();
             builder.RegisterSettingsItem<LanguageSettingsItem>();
             builder.RegisterSettingsItem<OrientationSensorSettingsItem>();
+
+            // Camera view feature block (live streams)
+            builder.RegisterModule<CameraViewModule>();
 
             // Register the viewmodel factory
             builder.Register<ViewModelFactory>(c =>

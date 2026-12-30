@@ -534,6 +534,102 @@
   <data name="SequenceName" xml:space="preserve">
     <value>Name der Sequenz</value>
   </data>
+  <data name="Camera" xml:space="preserve">
+    <value>Kamera</value>
+  </data>
+  <data name="CameraPanel" xml:space="preserve">
+    <value>Kamera-Panel</value>
+  </data>
+  <data name="Cameras" xml:space="preserve">
+    <value>Kameras</value>
+  </data>
+  <data name="CameraNoCameras" xml:space="preserve">
+    <value>Keine Kameras eingerichtet. Unter Einstellungen &gt; Kameras hinzufügen.</value>
+  </data>
+  <data name="CameraNoSignal" xml:space="preserve">
+    <value>KEIN SIGNAL</value>
+  </data>
+  <data name="CameraConnecting" xml:space="preserve">
+    <value>Verbinde...</value>
+  </data>
+  <data name="AddCamera" xml:space="preserve">
+    <value>Kamera hinzufügen</value>
+  </data>
+  <data name="EditCamera" xml:space="preserve">
+    <value>Bearbeiten</value>
+  </data>
+  <data name="RenameCamera" xml:space="preserve">
+    <value>Umbenennen</value>
+  </data>
+  <data name="DeleteCamera" xml:space="preserve">
+    <value>Löschen</value>
+  </data>
+  <data name="TestCamera" xml:space="preserve">
+    <value>Testen</value>
+  </data>
+  <data name="CameraSummaryOff" xml:space="preserve">
+    <value>aus</value>
+  </data>
+  <data name="CameraSummaryOn" xml:space="preserve">
+    <value>an</value>
+  </data>
+  <data name="CameraSummaryNoCameras" xml:space="preserve">
+    <value>keine Kameras</value>
+  </data>
+  <data name="CameraSummaryOneCamera" xml:space="preserve">
+    <value>1 Kamera</value>
+  </data>
+  <data name="CameraSummaryCameras" xml:space="preserve">
+    <value>{0} Kameras</value>
+  </data>
+  <data name="CameraTest" xml:space="preserve">
+    <value>Kameratest</value>
+  </data>
+  <data name="CameraName" xml:space="preserve">
+    <value>Name der Kamera</value>
+  </data>
+  <data name="CameraUrl" xml:space="preserve">
+    <value>Stream-Adresse (http://...)</value>
+  </data>
+  <data name="CameraEnabled" xml:space="preserve">
+    <value>Im Kamerapanel anzeigen</value>
+  </data>
+  <data name="CameraDeleteQuestion" xml:space="preserve">
+    <value>Möchten Sie diese Kamera wirklich löschen</value>
+  </data>
+  <data name="CameraTestOk" xml:space="preserve">
+    <value>Bild empfangen, Bilder:</value>
+  </data>
+  <data name="CameraTestFailed" xml:space="preserve">
+    <value>Kein Bild empfangen</value>
+  </data>
+  <data name="Go2RtcImport" xml:space="preserve">
+    <value>Von go2rtc importieren</value>
+  </data>
+  <data name="Go2RtcAddress" xml:space="preserve">
+    <value>go2rtc-Adresse (Host:1984)</value>
+  </data>
+  <data name="Go2RtcPick" xml:space="preserve">
+    <value>Stream hinzufügen</value>
+  </data>
+  <data name="Go2RtcAll" xml:space="preserve">
+    <value>Alle neuen Streams:</value>
+  </data>
+  <data name="Go2RtcNothingNew" xml:space="preserve">
+    <value>Keine neuen Streams.</value>
+  </data>
+  <data name="Go2RtcUnreachable" xml:space="preserve">
+    <value>go2rtc ist nicht erreichbar.</value>
+  </data>
+  <data name="Go2RtcHttpError" xml:space="preserve">
+    <value>go2rtc antwortete mit einem Fehler, Status</value>
+  </data>
+  <data name="Go2RtcBadResponse" xml:space="preserve">
+    <value>Die Antwort von go2rtc konnte nicht gelesen werden.</value>
+  </data>
+  <data name="CameraSelectHint" xml:space="preserve">
+    <value>Kameranamen oben antippen, um das Bild anzuzeigen.</value>
+  </data>
   <data name="SequenceNameCanNotBeEmpty" xml:space="preserve">
     <value>Name der Sequenz darf nicht leer bleiben</value>
   </data>

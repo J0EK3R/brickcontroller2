@@ -32,6 +32,9 @@ namespace BrickController2.UI.Pages
         {
             BindingContext = vm;
             _dialogServer = FindDialogServer();
+
+            // Camera view block: put the camera panel next to the content (the dialog server above is found first).
+            BrickController2.CameraView.UI.CameraPanelHost.Attach(this);
         }
 
         protected override void OnBindingContextChanged()

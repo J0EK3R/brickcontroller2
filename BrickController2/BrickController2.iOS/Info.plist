@@ -38,6 +38,8 @@
 	<string>Camera is required in order to import a creation via QR code from another application.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Bluetooth access is required to use SBrick, BuWizz or Powered-Up devices.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>The local network is used to show live pictures of cameras (for example from go2rtc) in the camera panel.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Allow the application to access contacts (actually not used by the app)</string>
 	<key>NSMicrophoneUsageDescription</key>

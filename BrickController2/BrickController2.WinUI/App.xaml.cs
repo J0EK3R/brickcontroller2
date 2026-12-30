@@ -37,6 +37,8 @@ public partial class App : MauiWinUIApplication
             .ConfigureLogging()
             .ConfigureMauiHandlers(handlers =>
             {
+                BrickController2.Windows.PlatformServices.CameraView.CameraSurfaceFocus.Apply(); // camera view block
+
                 handlers
                     .AddHandler<ExtendedSlider, ExtendedSliderHandler>()
                 ;
