@@ -37,6 +37,7 @@
 		<PackageReference Include="Autofac.Extensions.DependencyInjection" />
 		<PackageReference Include="Microsoft.Maui.Controls" />
 		<PackageReference Include="Microsoft.Maui.Essentials" />
+		<PackageReference Include="SkiaSharp" />
 		<ProjectReference Include="..\BrickController2\BrickController2.csproj" />
 		<ProjectReference Include="..\BrickController2.McpServer\BrickController2.McpServer.csproj" />
 		<ProjectReference Include="..\BrickController2.Mqtt\BrickController2.Mqtt.csproj" />

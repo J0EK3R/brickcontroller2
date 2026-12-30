@@ -38,6 +38,8 @@ namespace BrickController2.Droid.PlatformServices.DI
             builder.RegisterType<CaDAPlatformService>().As<ICaDAPlatformService>().SingleInstance();
             builder.RegisterType<JieStarPlatformService>().As<IJieStarPlatformService>().SingleInstance();
             builder.RegisterType<PowerBoxPlatformService>().As<IPowerBoxPlatformService>().SingleInstance();
+            builder.RegisterType<BrickController2.Droid.PlatformServices.CameraView.AndroidFrameDecoder>().As<BrickController2.CameraView.Streaming.IFrameDecoder>().InstancePerDependency(); // camera view block
+            builder.RegisterType<BrickController2.Droid.PlatformServices.CameraView.AndroidCameraSurfaceFactory>().As<BrickController2.CameraView.UI.ICameraSurfaceFactory>().SingleInstance(); // camera view block
         }
     }
 }

@@ -48,6 +48,7 @@ namespace BrickController2.Droid
                 .ConfigureMauiHandlers(handlers =>
                 {
                     handlers.AddHandler<ExtendedSlider, ExtendedSliderHandler>();
+                    handlers.AddHandler<BrickController2.CameraView.UI.NativeCameraView, BrickController2.Droid.PlatformServices.CameraView.NativeCameraViewHandler>();
                 })
                 .UseBarcodeReader()
                 .ConfigureContainer(new AutofacServiceProviderFactory(), autofacBuilder =>
