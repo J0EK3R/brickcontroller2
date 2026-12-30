@@ -18,6 +18,7 @@ using BrickController2.Mqtt.DI;
 using BrickController2.Extensions;
 using BrickController2.Droid.PlatformServices.DI;
 using BrickController2.Droid.UI.Services.DI;
+using BrickController2.GitStorage.DI;
 using BrickController2.UI.Controls;
 using BrickController2.UI.DI;
 using ZXing.Net.Maui.Controls;
@@ -70,6 +71,7 @@ namespace BrickController2.Droid
                     autofacBuilder.RegisterModule(new McpOutputsModule()); // MCP outputs extension: adds no BLE decorator
                     // MCP device control and raw send: after the server module so its BLE decorator is the outermost one.
                     autofacBuilder.RegisterModule(new McpControlModule());
+                    autofacBuilder.RegisterModule(new GitStorageModule());
                 });
 
             return builder.Build();

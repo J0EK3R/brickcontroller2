@@ -5,6 +5,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Autofac;
 using BrickController2.CreationManagement;
+using BrickController2.CreationManagement.Sync;
 using BrickController2.DeviceManagement;
 using BrickController2.Extensions;
 using BrickController2.UI.Commands;
@@ -40,6 +41,9 @@ namespace BrickController2.UI.DI
             builder.RegisterType<LocalizationService>().AsSelf().As<ILocalizationService>().SingleInstance();
             builder.RegisterType<AppIdentifierService>().AsSelf().As<IAppIdentifierService>().SingleInstance();
             builder.RegisterType<HelpService>().As<IHelpService>().SingleInstance();
+
+            // inactive default of the optional sync seam; PreserveExistingDefaults keeps a module's real service whatever the order
+            builder.RegisterType<NullItemSyncService>().As<IItemSyncService>().SingleInstance().PreserveExistingDefaults();
 
             // Register Dialogs
             builder.RegisterType<DialogService>().As<IDialogService>().As<IDialogServerHost>().SingleInstance();
