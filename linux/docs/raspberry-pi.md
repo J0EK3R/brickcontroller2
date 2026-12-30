@@ -60,11 +60,10 @@ The host decides per telegram (`AdvertisingKinds.Of`), with the shaper on or off
 |---|---|---|
 | Management transport (kernel instances, the default with `CAP_NET_ADMIN`) | no Flags field, byte 12 | Flags field |
 | BlueZ D-Bus fallback (`Advertiser=Auto` without the management socket, or `BlueZ`) | registered as `Type=broadcast`: BlueZ adds no Flags field, byte 12 | registered as `peripheral`; BlueZ adds Flags only while the adapter is discoverable |
-| USB stick | **limitation**: the stick starts every set with a Flags field (byte 15), so these devices will probably not react; a warning is logged once | works |
+| USB stick | set started without Flags field (SET_START flags 0), byte 12 | set started with Flags field |
 
 Limits: the BlueZ path is slow (every data change is an unregister/register round trip) and takes the interval only as a request;
-`Auto` logs a warning when it falls back to it. The stick limitation comes from the shared stick set start, which always asks for the
-Flags field; use `UsbAdvertiser=Off` for the whitened device families until that is changed.
+`Auto` logs a warning when it falls back to it.
 
 ## Advertising while a scan runs (connectable instances)
 

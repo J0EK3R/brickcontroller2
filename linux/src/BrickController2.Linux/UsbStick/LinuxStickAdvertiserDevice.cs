@@ -40,6 +40,7 @@ public sealed class LinuxStickAdvertiserDevice : IBluetoothLEAdvertiserDevice
     private TxPowerLevel _requestedTxPower;
     private ushort _manufacturerId;
     private byte[] _data = [];
+    private bool _adFlags;
     private ushort _intervalUnits;
     private sbyte _txPower;
     private bool _running;
@@ -93,12 +94,28 @@ public sealed class LinuxStickAdvertiserDevice : IBluetoothLEAdvertiserDevice
     /// <inheritdoc />
     public async Task UpdateAdvertisedDataAsync(ushort manufacturerId, byte[] rawData)
     {
-        if (!StickPayloadNormalizer.TryNormalize(manufacturerId, rawData, out var data))
+        var adFlags = AdvertisingKinds.Of(manufacturerId, rawData) == AdvertisingKind.Connectable;
+        if (!FitsIntoSet(rawData, adFlags))
         {
-            _logger.LogError("USB stick: payload of {Length} bytes does not fit (max {Max}), update ignored", rawData.Length, StickProtocol.MaxDataWithFlags);
+            _logger.LogError("USB stick: payload of {Length} bytes does not fit (max {Max}), update ignored", rawData.Length, MaxData(adFlags));
             return;
         }
 
+        bool flagsChanged;
+        lock (_lock)
+        {
+            // the AD flags field is fixed at SET_START: a telegram of another kind needs a new set start
+            flagsChanged = _running && adFlags != _adFlags;
+        }
+
+        if (flagsChanged)
+        {
+            await _lease.StopAsync().ConfigureAwait(false);
+            await StartCoreAsync(manufacturerId, rawData).ConfigureAwait(false);
+            return;
+        }
+
+        var data = (byte[])rawData.Clone();
         lock (_lock)
         {
             _manufacturerId = manufacturerId;
@@ -161,13 +178,17 @@ public sealed class LinuxStickAdvertiserDevice : IBluetoothLEAdvertiserDevice
     /// </summary>
     private async Task StartCoreAsync(ushort manufacturerId, byte[] rawData)
     {
-        if (!StickPayloadNormalizer.TryNormalize(manufacturerId, rawData, out var data))
+        // Same rule as the kernel advertiser and the Android shaper: no Flags field for the whitened telegrams (manufacturer data at
+        // PDU byte 12), a Flags field only for the telegrams that need one (CaDA Rev2, PDU byte 15).
+        var adFlags = AdvertisingKinds.Of(manufacturerId, rawData) == AdvertisingKind.Connectable;
+        if (!FitsIntoSet(rawData, adFlags))
         {
-            _logger.LogError("USB stick: payload of {Length} bytes does not fit (max {Max}), not advertising", rawData.Length, StickProtocol.MaxDataWithFlags);
+            _logger.LogError("USB stick: payload of {Length} bytes does not fit (max {Max}), not advertising", rawData.Length, MaxData(adFlags));
             return;
         }
 
-        WarnAboutFlagsOnce(manufacturerId, data);
+        var data = (byte[])rawData.Clone();
+        _logger.LogDebug("USB stick set {SetId}: flags={AdFlags}, data at PDU byte {Position}", _lease.SetId, adFlags, adFlags ? AdvertisingHeaderOffset.WithFlags : AdvertisingHeaderOffset.WithoutFlags);
         var tuning = _tuning();
         ushort interval;
         sbyte txPower;
@@ -180,29 +201,28 @@ public sealed class LinuxStickAdvertiserDevice : IBluetoothLEAdvertiserDevice
             _txPower = txPower;
             _manufacturerId = manufacturerId;
             _data = data;
+            _adFlags = adFlags;
             _running = true;
         }
 
         var clock = Stopwatch.StartNew();
-        await _lease.StartAsync(interval, txPower, manufacturerId, data).ConfigureAwait(false);
+        await _lease.StartAsync(interval, txPower, manufacturerId, data, adFlags).ConfigureAwait(false);
         _statistics.RecordRequest(isStart: true, clock.Elapsed);
     }
 
     /// <summary>
-    /// Set once the warning about the Flags field of the stick was logged (once per process, not per device).
+    /// Longest manufacturer data a set can carry (limits of the stick, 24 with and 27 without the Flags field).
     /// </summary>
-    private static int _flagsWarned;
+    private int MaxData(bool adFlags)
+    {
+        var info = _lease.Info;
+        return adFlags
+            ? info?.MaxDataWithFlags ?? StickProtocol.MaxDataWithFlags
+            : info?.MaxDataNoFlags ?? StickProtocol.MaxDataNoFlags;
+    }
 
     /// <summary>
-    /// The stick starts every set with an AD Flags field, which puts the manufacturer data at PDU byte 15. The platform services of
-    /// the Linux host whiten the telegrams of MouldKing, JieStar, PowerBox and CaDA Rev1 for byte 12 (no Flags field), so these
-    /// devices will not react through the stick. Only CaDA Rev2 is not position dependent. Logged once.
+    /// True when the data fits into a set with or without the Flags field.
     /// </summary>
-    private void WarnAboutFlagsOnce(ushort manufacturerId, byte[] data)
-    {
-        if (AdvertisingKinds.Of(manufacturerId, data) == AdvertisingKind.NonConnectable && Interlocked.Exchange(ref _flagsWarned, 1) == 0)
-        {
-            _logger.LogWarning("USB stick: the stick adds an AD Flags field to every set, but the telegram of this device is whitened for a PDU without one (manufacturer data at byte 12); the device will probably not react. Use UsbAdvertiser=Off for these devices (see docs/usb-stick.md)");
-        }
-    }
+    private bool FitsIntoSet(byte[] data, bool adFlags) => data.Length <= MaxData(adFlags);
 }
