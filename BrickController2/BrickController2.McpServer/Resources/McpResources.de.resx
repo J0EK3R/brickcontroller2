@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="GroupHeader" xml:space="preserve"><value>MCP</value></data>
+  <data name="MCP server" xml:space="preserve"><value>MCP-Server</value></data>
+  <data name="MCP port" xml:space="preserve"><value>MCP-Port</value></data>
+  <data name="MCP token" xml:space="preserve"><value>MCP-Token</value></data>
+  <data name="MCP trace buffer" xml:space="preserve"><value>MCP-Trace-Puffer</value></data>
+  <data name="Copy token" xml:space="preserve"><value>Token kopieren</value></data>
+  <data name="Copy claude command" xml:space="preserve"><value>Claude-Befehl kopieren</value></data>
+  <data name="Regenerate token" xml:space="preserve"><value>Token neu erzeugen</value></data>
+  <data name="Starting..." xml:space="preserve"><value>Startet...</value></data>
+  <data name="Error: {0}" xml:space="preserve"><value>Fehler: {0}</value></data>
+  <data name="MCP allow control" xml:space="preserve"><value>MCP Steuerung erlauben</value></data>
+  <data name="MCP allow raw send ⚠" xml:space="preserve"><value>MCP Rohdaten senden erlauben ⚠</value></data>
+  <data name="ConfirmControl" xml:space="preserve"><value>Erlaubt dem MCP-Client, Geräte zu verbinden und Motoren zu steuern. Jeder mit dem Token kann deine Modelle bewegen. Motoren stoppen spätestens nach 10 s ohne neuen Befehl.</value></data>
+  <data name="ConfirmRaw" xml:space="preserve"><value>Sendet freie Telegramme an ein verbundenes Gerät. Falsche Daten können ein Modul oder dessen Firmware beschädigen. Firmware-Update-Befehle sind gesperrt. Benötigt den Steuerungs-Schalter und wird mit diesem zusammen ausgeschaltet.</value></data>
+  <data name="Show QR code" xml:space="preserve"><value>QR-Code anzeigen</value></data>
+  <data name="QrWarning" xml:space="preserve"><value>Enthält den Token: Wer ihn scannt, hat vollen Zugriff. Keine Screenshots weitergeben.</value></data>
+  <data name="QrCaption" xml:space="preserve"><value>Adresse: {0}</value></data>
+  <data name="QrOthers" xml:space="preserve"><value>Weitere Adressen: {0}</value></data>
+  <data name="QrServerOff" xml:space="preserve"><value>Der MCP-Server läuft nicht. Schalte ihn zuerst ein.</value></data>
+  <data name="QrNoAddress" xml:space="preserve"><value>Dieses Gerät hat keine Netzwerkadresse, die andere Geräte erreichen. Verbinde es zuerst mit einem Netzwerk.</value></data>
+  <data name="Close" xml:space="preserve"><value>Schließen</value></data>
+  <data name="SummaryOff" xml:space="preserve"><value>aus</value></data>
+  <data name="SummaryOn" xml:space="preserve"><value>an</value></data>
+  <data name="SummaryError" xml:space="preserve"><value>Fehler</value></data>
+  <data name="SummaryControl" xml:space="preserve"><value>Steuerung erlaubt ⚠</value></data>
+  <data name="SummaryRaw" xml:space="preserve"><value>Rohdaten senden erlaubt ⚠</value></data>
+</root>
