@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Tmds.DBus.Protocol;
 
 namespace BrickController2.Linux.BlueZ;
@@ -33,21 +34,39 @@ public sealed class BlueZClient : IBlueZClient
     private const string AdvertisingManagerInterface = "org.bluez.LEAdvertisingManager1";
     private const string AdvertisementObjectPrefix = "/com/brickcontroller2/advertisement";
 
-    private readonly DBusConnection _connection;
+    private readonly string _busAddress;
+    private readonly ILogger? _logger;
     private readonly string _adapterPath;
     private readonly SemaphoreSlim _connectLock = new(1, 1);
     private readonly ConcurrentDictionary<int, AdvertisementObject> _advertisements = new();
+    private readonly ConcurrentDictionary<Subscription, Func<Task>> _watches = new();
+    private ConnectionState _state;
     private bool _connected;
+    private volatile bool _closed;
+    private bool _disposed;
+
+    /// <summary>
+    /// The connection and its generation (counted up with every new connection; subscriptions remember the generation they were made on).
+    /// </summary>
+    private sealed record ConnectionState(DBusConnection Connection, int Generation);
+
+    /// <summary>
+    /// The current connection.
+    /// </summary>
+    private DBusConnection Connection => _state.Connection;
 
     /// <summary>
     /// Creates the client (the connection is opened on first use).
     /// </summary>
     /// <param name="adapter">Adapter name like hci0.</param>
     /// <param name="busAddress">D-Bus address; null = the system bus.</param>
-    public BlueZClient(string adapter, string? busAddress = null)
+    /// <param name="logger">Logger for problems in signal handlers and connection losses (optional).</param>
+    public BlueZClient(string adapter, string? busAddress = null, ILogger? logger = null)
     {
         _adapterPath = "/org/bluez/" + adapter;
-        _connection = new DBusConnection(busAddress ?? DBusAddress.System ?? throw new InvalidOperationException("No system D-Bus address."));
+        _logger = logger;
+        _busAddress = busAddress ?? DBusAddress.System ?? throw new InvalidOperationException("No system D-Bus address.");
+        _state = new ConnectionState(new DBusConnection(_busAddress), 0);
     }
 
     /// <inheritdoc />
@@ -65,7 +84,7 @@ public sealed class BlueZClient : IBlueZClient
     }
 
     /// <inheritdoc />
-    public async Task<bool> IsPoweredAsync() => (await GetPropertyAsync(_adapterPath, AdapterInterface, "Powered").ConfigureAwait(false)).GetBool();
+    public async Task<bool> IsPoweredAsync() => VariantReading.Bool(await GetPropertyAsync(_adapterPath, AdapterInterface, "Powered").ConfigureAwait(false));
 
     /// <inheritdoc />
     public async Task<bool> HasAdvertisingManagerAsync()
@@ -79,11 +98,11 @@ public sealed class BlueZClient : IBlueZClient
     {
         try
         {
-            return (await GetPropertyAsync(_adapterPath, AdvertisingManagerInterface, "ActiveInstances").ConfigureAwait(false)).GetByte();
+            return VariantReading.Byte(await GetPropertyAsync(_adapterPath, AdvertisingManagerInterface, "ActiveInstances").ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is BlueZException or InvalidOperationException)
+        catch (Exception ex) when (ex is BlueZException or InvalidOperationException or DBusConnectionException or DBusConnectionClosedException or System.IO.IOException)
         {
-            return null; // no advertising manager, or the property is not offered by this BlueZ version
+            return null; // no advertising manager, or no D-Bus connection, or the property is not offered by this BlueZ version
         }
     }
 
@@ -182,7 +201,7 @@ public sealed class BlueZClient : IBlueZClient
         {
             if (interfaces.TryGetValue(DeviceInterface, out var props)
                 && props.TryGetValue("Address", out var value)
-                && string.Equals(value.GetString(), address, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(VariantReading.String(value), address, StringComparison.OrdinalIgnoreCase))
             {
                 return ToDeviceInfo(path, props);
             }
@@ -207,12 +226,12 @@ public sealed class BlueZClient : IBlueZClient
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline && !token.IsCancellationRequested)
         {
-            if (!(await GetPropertyAsync(devicePath, DeviceInterface, "Connected").ConfigureAwait(false)).GetBool())
+            if (!VariantReading.Bool(await GetPropertyAsync(devicePath, DeviceInterface, "Connected").ConfigureAwait(false)))
             {
                 return false;
             }
 
-            if ((await GetPropertyAsync(devicePath, DeviceInterface, "ServicesResolved").ConfigureAwait(false)).GetBool())
+            if (VariantReading.Bool(await GetPropertyAsync(devicePath, DeviceInterface, "ServicesResolved").ConfigureAwait(false)))
             {
                 return true;
             }
@@ -236,9 +255,9 @@ public sealed class BlueZClient : IBlueZClient
                 var characteristics = objects
                     .Where(o => o.Key.StartsWith(path + "/", StringComparison.Ordinal) && o.Value.ContainsKey(CharacteristicInterface))
                     .OrderBy(o => o.Key, StringComparer.Ordinal)
-                    .Select(o => new BlueZCharacteristicInfo(o.Key, Guid.Parse(o.Value[CharacteristicInterface]["UUID"].GetString())))
+                    .Select(o => new BlueZCharacteristicInfo(o.Key, Guid.Parse(VariantReading.String(o.Value[CharacteristicInterface]["UUID"]))))
                     .ToList();
-                services.Add(new BlueZServiceInfo(path, Guid.Parse(serviceProps["UUID"].GetString()), characteristics));
+                services.Add(new BlueZServiceInfo(path, Guid.Parse(VariantReading.String(serviceProps["UUID"])), characteristics));
             }
         }
 
@@ -253,7 +272,7 @@ public sealed class BlueZClient : IBlueZClient
             {
                 if (item.iface == DeviceInterface && item.props.TryGetValue("Connected", out var connected))
                 {
-                    connectedChanged(connected.GetBool());
+                    connectedChanged(VariantReading.Bool(connected));
                 }
             });
 
@@ -265,7 +284,10 @@ public sealed class BlueZClient : IBlueZClient
             {
                 if (item.iface == CharacteristicInterface && item.props.TryGetValue("Value", out var value))
                 {
-                    valueChanged(value.GetArray<byte>().ToArray());
+                    if (VariantReading.BytesOrNull(value) is { } bytes)
+                    {
+                        valueChanged(bytes);
+                    }
                 }
             });
 
@@ -297,7 +319,7 @@ public sealed class BlueZClient : IBlueZClient
 
         var path = AdvertisementObjectPrefix + advertisementId;
         var advertisement = new AdvertisementObject(path, manufacturerId, data, intervalMs);
-        _connection.AddMethodHandler(advertisement);
+        Connection.AddMethodHandler(advertisement);
         _advertisements[advertisementId] = advertisement;
         try
         {
@@ -309,7 +331,7 @@ public sealed class BlueZClient : IBlueZClient
         }
         catch
         {
-            _connection.RemoveMethodHandler(path);
+            Connection.RemoveMethodHandler(path);
             _advertisements.TryRemove(advertisementId, out _);
             throw;
         }
@@ -333,39 +355,108 @@ public sealed class BlueZClient : IBlueZClient
         }
         finally
         {
-            _connection.RemoveMethodHandler(advertisement.Path);
+            Connection.RemoveMethodHandler(advertisement.Path);
         }
     }
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
-        _connection.Dispose();
+        _disposed = true;
+        Connection.Dispose();
         return ValueTask.CompletedTask;
     }
 
     /// <summary>
-    /// Connects lazily and only once.
+    /// Connects lazily, and again with a new connection after the old one was lost (subscriptions and exported
+    /// advertisement objects are restored).
     /// </summary>
     private async Task EnsureConnectedAsync()
     {
-        if (_connected)
+        if (_connected && !_closed)
         {
             return;
         }
 
+        var reconnected = false;
         await _connectLock.WaitAsync().ConfigureAwait(false);
         try
         {
             if (!_connected)
             {
-                await _connection.ConnectAsync().ConfigureAwait(false);
+                await Connection.ConnectAsync().ConfigureAwait(false);
                 _connected = true;
+                _ = WatchDisconnectAsync(Connection);
+            }
+            else if (_closed)
+            {
+                await ReconnectAsync().ConfigureAwait(false);
+                reconnected = true;
             }
         }
         finally
         {
             _connectLock.Release();
+        }
+
+        if (reconnected)
+        {
+            // outside the lock: the subscriptions call EnsureConnectedAsync themselves
+            foreach (var start in _watches.Values)
+            {
+                _ = RunWatchStartAsync(start);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Replaces the dead connection (caller holds the connect lock). When connecting fails the old state stays and the next call tries again.
+    /// </summary>
+    private async Task ReconnectAsync()
+    {
+        _logger?.LogWarning("The D-Bus connection was lost, connecting again");
+        var fresh = new DBusConnection(_busAddress);
+        await fresh.ConnectAsync().ConfigureAwait(false);
+        foreach (var advertisement in _advertisements.Values)
+        {
+            fresh.AddMethodHandler(advertisement); // BlueZ forgot them with the old connection; the transport registers them again on its next data change
+        }
+
+        var old = _state.Connection;
+        _state = new ConnectionState(fresh, _state.Generation + 1);
+        _closed = false;
+        _ = WatchDisconnectAsync(fresh);
+        try
+        {
+            old.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Disposing the dead D-Bus connection failed");
+        }
+    }
+
+    /// <summary>
+    /// Notes when a connection ends, so the next call opens a new one.
+    /// </summary>
+    private async Task WatchDisconnectAsync(DBusConnection connection)
+    {
+        var reason = await connection.DisconnectedAsync().ConfigureAwait(false);
+        if (!_disposed && ReferenceEquals(Connection, connection))
+        {
+            _closed = true;
+            _logger?.LogWarning(reason, "The D-Bus connection ended");
+        }
+    }
+
+    /// <summary>
+    /// A call failed because the connection is closed: the next call (or the retry) opens a new one.
+    /// </summary>
+    private void MarkClosed(DBusConnection failed)
+    {
+        if (ReferenceEquals(Connection, failed))
+        {
+            _closed = true;
         }
     }
 
@@ -380,10 +471,31 @@ public sealed class BlueZClient : IBlueZClient
     /// </summary>
     private async Task<T> CallAsync<T>(string path, string iface, string member, string? signature, WriteBody? body, MessageValueReader<T> reader)
     {
-        await EnsureConnectedAsync().ConfigureAwait(false);
+        for (var attempt = 1; ; attempt++)
+        {
+            await EnsureConnectedAsync().ConfigureAwait(false);
+            var connection = Connection;
+            try
+            {
+                return await CallOnceAsync(connection, path, iface, member, signature, body, reader).ConfigureAwait(false);
+            }
+            catch (DBusConnectionClosedException) when (attempt == 1)
+            {
+                MarkClosed(connection); // one retry on a fresh connection
+            }
+            catch (DBusConnectionClosedException)
+            {
+                MarkClosed(connection);
+                throw;
+            }
+        }
+    }
+
+    private static async Task<T> CallOnceAsync<T>(DBusConnection connection, string path, string iface, string member, string? signature, WriteBody? body, MessageValueReader<T> reader)
+    {
         MessageBuffer message;
         // no "using": a using variable is readonly and cannot be passed by reference to the body writer
-        var writer = _connection.GetMessageWriter();
+        var writer = connection.GetMessageWriter();
         try
         {
             writer.WriteMethodCallHeader(destination: Service, path: path, @interface: iface, member: member, signature: signature);
@@ -397,7 +509,7 @@ public sealed class BlueZClient : IBlueZClient
 
         try
         {
-            return await _connection.CallMethodAsync(message, reader).ConfigureAwait(false);
+            return await connection.CallMethodAsync(message, reader).ConfigureAwait(false);
         }
         catch (DBusErrorReplyException ex)
         {
@@ -472,40 +584,48 @@ public sealed class BlueZClient : IBlueZClient
     }
 
     /// <summary>
-    /// Converts the properties of a Device1 object.
+    /// Converts the properties of a Device1 object. A property of an unexpected shape is left out, the others are kept.
     /// </summary>
-    private static BlueZDeviceInfo ToDeviceInfo(string path, Dictionary<string, VariantValue> p)
+    internal static BlueZDeviceInfo ToDeviceInfo(string path, Dictionary<string, VariantValue> p)
     {
-        string? Str(string key) => p.TryGetValue(key, out var v) ? v.GetString() : null;
-        bool Flag(string key) => p.TryGetValue(key, out var v) && v.GetBool();
+        T? Read<T>(string key, Func<VariantValue, T> read)
+        {
+            try
+            {
+                return p.TryGetValue(key, out var v) ? read(v) : default;
+            }
+            catch (InvalidOperationException)
+            {
+                return default; // unexpected type: treat as absent
+            }
+        }
 
         var manufacturer = new Dictionary<ushort, byte[]>();
         if (p.TryGetValue("ManufacturerData", out var md))
         {
-            foreach (var pair in md.GetDictionary<ushort, VariantValue>())
+            foreach (var pair in VariantReading.ByteDictionary(md, k => k.GetUInt16()))
             {
-                manufacturer[pair.Key] = pair.Value.GetVariantValue().GetArray<byte>().ToArray();
+                manufacturer[pair.Key] = pair.Value;
             }
         }
 
         var serviceData = new Dictionary<Guid, byte[]>();
         if (p.TryGetValue("ServiceData", out var sd))
         {
-            foreach (var pair in sd.GetDictionary<string, VariantValue>())
+            foreach (var pair in VariantReading.ByteDictionary(sd, k => k.GetString()))
             {
                 if (Guid.TryParse(pair.Key, out var uuid))
                 {
-                    serviceData[uuid] = pair.Value.GetVariantValue().GetArray<byte>().ToArray();
+                    serviceData[uuid] = pair.Value;
                 }
             }
         }
 
-        var uuids = p.TryGetValue("UUIDs", out var u)
-            ? u.GetArray<string>().Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList()
-            : [];
+        var uuids = (Read("UUIDs", VariantReading.Strings) ?? [])
+            .Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToList();
 
-        return new BlueZDeviceInfo(path, Str("Address") ?? string.Empty, Str("Name"), Str("Alias"),
-            p.TryGetValue("RSSI", out var rssi) ? rssi.GetInt16() : null, Flag("Connected"), Flag("ServicesResolved"), manufacturer, serviceData, uuids);
+        return new BlueZDeviceInfo(path, Read("Address", VariantReading.String) ?? string.Empty, Read("Name", VariantReading.String), Read("Alias", VariantReading.String),
+            Read("RSSI", v => (short?)VariantReading.Int16(v)), Read("Connected", VariantReading.Bool), Read("ServicesResolved", VariantReading.Bool), manufacturer, serviceData, uuids);
     }
 
     /// <summary>
@@ -515,30 +635,79 @@ public sealed class BlueZClient : IBlueZClient
         => WatchAsync(rule, read, (_, item) => handler(item));
 
     /// <summary>
-    /// Starts a signal subscription whose handler also receives the object path of the signal.
+    /// Starts a signal subscription whose handler also receives the object path of the signal. The subscription is
+    /// remembered and made again on a new connection after the old one was lost.
     /// </summary>
     private IDisposable WatchAsync<T>(MatchRule rule, MessageValueReaderDelegate<T> read, Action<string, T> handler)
     {
-        var holder = new Subscription(() => { });
-        _ = StartWatchAsync(rule, read, handler, holder);
+        Subscription? holder = null;
+        holder = new Subscription(() => _watches.TryRemove(holder!, out _));
+        Func<Task> start = () => StartWatchAsync(rule, read, handler, holder);
+        _watches[holder] = start;
+        _ = RunWatchStartAsync(start);
         return holder;
     }
 
+    /// <summary>
+    /// Starts (or restarts) one subscription; a failure is logged and the next reconnect tries again.
+    /// </summary>
+    private async Task RunWatchStartAsync(Func<Task> start)
+    {
+        try
+        {
+            await start().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Subscribing to a BlueZ signal failed");
+        }
+    }
+
+    /// <summary>
+    /// Adds the match on the current connection, unless this subscription already sits on it.
+    /// </summary>
+    /// <remarks>
+    /// No exception may leave the callbacks: an exception in a signal callback makes the D-Bus library close the whole
+    /// connection (that is how a wrongly decoded property once took every later call down).
+    /// </remarks>
     private async Task StartWatchAsync<T>(MatchRule rule, MessageValueReaderDelegate<T> read, Action<string, T> handler, Subscription holder)
     {
         await EnsureConnectedAsync().ConfigureAwait(false);
-        var disposable = await _connection.AddMatchAsync<(string Path, T Value)>(
+        var state = _state;
+        if (!holder.TryEnter(state.Generation))
+        {
+            return; // made on this connection already (a reconnect restarts all subscriptions)
+        }
+
+        var disposable = await state.Connection.AddMatchAsync<(string Path, T Value, bool Ok)>(
             rule,
             (Message message, object? _) =>
             {
-                var reader = message.GetBodyReader();
-                return (message.PathAsString ?? string.Empty, read(ref reader));
+                try
+                {
+                    var reader = message.GetBodyReader();
+                    return (message.PathAsString ?? string.Empty, read(ref reader), true);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "A BlueZ signal ({Member}) could not be decoded and was ignored", rule.Member);
+                    return (message.PathAsString ?? string.Empty, default!, false);
+                }
             },
-            (Exception? ex, (string Path, T Value) item, object? _, object? _) =>
+            (Exception? ex, (string Path, T Value, bool Ok) item, object? _, object? _) =>
             {
-                if (ex is null)
+                if (ex is not null || !item.Ok)
+                {
+                    return;
+                }
+
+                try
                 {
                     handler(item.Path, item.Value);
+                }
+                catch (Exception handlerEx)
+                {
+                    _logger?.LogWarning(handlerEx, "A handler of the BlueZ signal {Member} failed", rule.Member);
                 }
             },
             ObserverFlags.None,
@@ -561,8 +730,27 @@ public sealed class BlueZClient : IBlueZClient
         private readonly Action _onDispose;
         private IDisposable? _inner;
         private bool _disposed;
+        private int _generation = -1;
 
         public Subscription(Action onDispose) => _onDispose = onDispose;
+
+        /// <summary>
+        /// Claims the subscription for a connection generation.
+        /// </summary>
+        /// <returns>False when it already sits on that generation.</returns>
+        public bool TryEnter(int generation)
+        {
+            lock (this)
+            {
+                if (_disposed || _generation == generation)
+                {
+                    return false;
+                }
+
+                _generation = generation;
+                return true;
+            }
+        }
 
         public void SetInner(IDisposable inner)
         {
@@ -574,7 +762,7 @@ public sealed class BlueZClient : IBlueZClient
                 }
                 else
                 {
-                    _inner = inner;
+                    _inner = inner; // after a reconnect the previous inner belonged to the dead connection and is simply dropped
                 }
             }
         }

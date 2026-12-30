@@ -50,10 +50,17 @@ public sealed class AdvertisingLifecycleService : IHostedService
             return;
         }
 
-        var removed = await _bluetooth.RemoveOrphanedInstancesAsync().ConfigureAwait(false);
-        if (removed.Count > 0)
+        try
         {
-            _logger.LogWarning("Removed {Count} advertising instance(s) of an earlier run: {Instances}", removed.Count, string.Join(",", removed));
+            var removed = await _bluetooth.RemoveOrphanedInstancesAsync().ConfigureAwait(false);
+            if (removed.Count > 0)
+            {
+                _logger.LogWarning("Removed {Count} advertising instance(s) of an earlier run: {Instances}", removed.Count, string.Join(",", removed));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Clearing the advertising instances at start failed");
         }
     }
 
@@ -66,7 +73,15 @@ public sealed class AdvertisingLifecycleService : IHostedService
         }
 
         await DisconnectAllAsync().ConfigureAwait(false);
-        await _bluetooth.ShutdownAdvertisingAsync().ConfigureAwait(false);
+        try
+        {
+            await _bluetooth.ShutdownAdvertisingAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // e.g. a dead D-Bus connection: the host must still end cleanly (no SIGABRT), so only log
+            _logger.LogWarning(ex, "Removing the advertising instances at shutdown failed");
+        }
     }
 
     /// <summary>

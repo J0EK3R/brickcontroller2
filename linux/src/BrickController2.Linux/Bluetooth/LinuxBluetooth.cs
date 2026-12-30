@@ -21,7 +21,7 @@ public static class LinuxBluetooth
     /// <param name="builder">Container builder.</param>
     public static void Register(ContainerBuilder builder)
     {
-        builder.Register(c => new BlueZClient(c.Resolve<LinuxHostOptions>().Adapter)).As<IBlueZClient>().SingleInstance();
+        builder.Register(c => new BlueZClient(c.Resolve<LinuxHostOptions>().Adapter, null, c.Resolve<ILogger<BlueZClient>>())).As<IBlueZClient>().SingleInstance();
         builder.Register(c =>
         {
             var options = c.Resolve<LinuxHostOptions>();
