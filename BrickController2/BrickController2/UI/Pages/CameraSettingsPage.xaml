@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Camera list page: one row per camera with checkbox / rename / edit / test / delete, buttons to add and to import from go2rtc. -->
+<local:PageBase
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:BrickController2.UI.Controls"
+    xmlns:extensions="clr-namespace:BrickController2.UI.MarkupExtensions"
+    xmlns:local="clr-namespace:BrickController2.UI.Pages"
+    xmlns:viewModels="clr-namespace:BrickController2.UI.ViewModels"
+    x:Class="BrickController2.UI.Pages.CameraSettingsPage"
+    x:DataType="viewModels:CameraSettingsPageViewModel"
+    Title="{extensions:Translate Cameras}"
+    BackgroundColor="{DynamicResource PageBackgroundColor}">
+
+    <local:PageBase.Content>
+        <AbsoluteLayout HorizontalOptions="FillAndExpand" VerticalOptions="FillAndExpand">
+            <ScrollView AbsoluteLayout.LayoutBounds="0, 0, 1, 1" AbsoluteLayout.LayoutFlags="All">
+                <VerticalStackLayout Margin="20" Spacing="8">
+
+                    <HorizontalStackLayout Spacing="10">
+                        <Button AutomationId="AddCameraButton" Text="{extensions:Translate AddCamera}" Command="{Binding AddCommand}" />
+                        <Button AutomationId="ImportCamerasButton" Text="{extensions:Translate Go2RtcImport}" Command="{Binding ImportCommand}" />
+                    </HorizontalStackLayout>
+
+                    <!-- One block per camera -->
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Cameras}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="viewModels:CameraListItem">
+                                <VerticalStackLayout Spacing="4" Margin="0,8,0,0">
+                                    <!-- Checkbox (shows the state only) and label: a tap anywhere on this line toggles the camera -->
+                                    <HorizontalStackLayout Spacing="8" AutomationId="CameraEnabledCheckBox">
+                                        <HorizontalStackLayout.GestureRecognizers>
+                                            <TapGestureRecognizer
+                                                Command="{Binding ToggleEnabledCommand, Source={RelativeSource AncestorType={x:Type viewModels:CameraSettingsPageViewModel}}, x:DataType=viewModels:CameraSettingsPageViewModel}"
+                                                CommandParameter="{Binding .}"/>
+                                        </HorizontalStackLayout.GestureRecognizers>
+                                        <controls:CheckBox Checked="{Binding Enabled, Mode=OneWay}" ReadOnly="True" VerticalOptions="Center"/>
+                                        <Label Text="{extensions:Translate CameraEnabled}" FontSize="Small" VerticalOptions="Center"/>
+                                    </HorizontalStackLayout>
+                                    <Label Text="{Binding Name}" FontSize="Large" FontAttributes="Bold" Opacity="{Binding RowOpacity}"/>
+                                    <Label Text="{Binding Url}" FontSize="Small" LineBreakMode="MiddleTruncation" Opacity="{Binding RowOpacity}"/>
+                                    <HorizontalStackLayout Spacing="10">
+                                        <Button Text="{extensions:Translate TestCamera}"
+                                                Command="{Binding TestCommand, Source={RelativeSource AncestorType={x:Type viewModels:CameraSettingsPageViewModel}}, x:DataType=viewModels:CameraSettingsPageViewModel}"
+                                                CommandParameter="{Binding .}"/>
+                                        <Button AutomationId="RenameCameraButton" Text="{extensions:Translate RenameCamera}"
+                                                Command="{Binding RenameCommand, Source={RelativeSource AncestorType={x:Type viewModels:CameraSettingsPageViewModel}}, x:DataType=viewModels:CameraSettingsPageViewModel}"
+                                                CommandParameter="{Binding .}"/>
+                                        <Button Text="{extensions:Translate EditCamera}"
+                                                Command="{Binding EditCommand, Source={RelativeSource AncestorType={x:Type viewModels:CameraSettingsPageViewModel}}, x:DataType=viewModels:CameraSettingsPageViewModel}"
+                                                CommandParameter="{Binding .}"/>
+                                        <Button Text="{extensions:Translate DeleteCamera}"
+                                                Command="{Binding DeleteCommand, Source={RelativeSource AncestorType={x:Type viewModels:CameraSettingsPageViewModel}}, x:DataType=viewModels:CameraSettingsPageViewModel}"
+                                                CommandParameter="{Binding .}"/>
+                                    </HorizontalStackLayout>
+                                    <BoxView Style="{StaticResource DividerBoxViewStyle}" Margin="0,6,0,0"/>
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                </VerticalStackLayout>
+            </ScrollView>
+
+            <controls:Dialogs x:Name="Dialogs" AbsoluteLayout.LayoutBounds="0, 0, 1, 1" AbsoluteLayout.LayoutFlags="All"/>
+        </AbsoluteLayout>
+    </local:PageBase.Content>
+</local:PageBase>

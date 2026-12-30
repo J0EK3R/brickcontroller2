@@ -55,5 +55,6 @@ public class PlatformServicesModule : Module
         builder.RegisterType<CaDAPlatformService>().As<ICaDAPlatformService>().SingleInstance();
         builder.RegisterType<JieStarPlatformService>().As<IJieStarPlatformService>().SingleInstance();
         builder.RegisterType<PowerBoxPlatformService>().As<IPowerBoxPlatformService>().SingleInstance();
+        builder.RegisterType<BrickController2.Windows.PlatformServices.CameraView.WinUiFrameDecoder>().As<BrickController2.CameraView.Streaming.IFrameDecoder>().InstancePerDependency(); // camera view block
     }
 }
