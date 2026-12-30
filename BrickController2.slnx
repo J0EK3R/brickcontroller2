@@ -22,4 +22,5 @@
     <Deploy />
   </Project>
   <Project Path="BrickController2/BrickController2/BrickController2.csproj" />
+  <Project Path="BrickController2/BrickController2.McpServer/BrickController2.McpServer.csproj" />
 </Solution>
