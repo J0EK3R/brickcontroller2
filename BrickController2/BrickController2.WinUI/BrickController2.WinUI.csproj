@@ -26,6 +26,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\BrickController2\BrickController2.csproj" />
+		<ProjectReference Include="..\BrickController2.GitStorage\BrickController2.GitStorage.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -16,6 +16,7 @@ using BrickController2.InputDeviceManagement.DI;
 using BrickController2.Extensions;
 using BrickController2.Droid.PlatformServices.DI;
 using BrickController2.Droid.UI.Services.DI;
+using BrickController2.GitStorage.DI;
 using BrickController2.UI.Controls;
 using BrickController2.UI.DI;
 using ZXing.Net.Maui.Controls;
@@ -59,6 +60,7 @@ namespace BrickController2.Droid
                     autofacBuilder.RegisterModule(new DeviceManagementModule());
                     autofacBuilder.RegisterModule(new InputDeviceManagementModule());
                     autofacBuilder.RegisterModule(new UiModule());
+                    autofacBuilder.RegisterModule(new GitStorageModule());
                 });
 
             return builder.Build();

@@ -12,6 +12,7 @@ using BrickController2.DeviceManagement.DI;
 using BrickController2.iOS.PlatformServices.DI;
 using BrickController2.InputDeviceManagement.DI;
 using BrickController2.iOS.UI.Services.DI;
+using BrickController2.GitStorage.DI;
 using BrickController2.UI.DI;
 using BrickController2.iOS.UI.CustomHandlers;
 using BrickController2.UI.Controls;
@@ -46,6 +47,7 @@ namespace BrickController2.iOS
                     autofacBuilder.RegisterModule(new DeviceManagementModule());
                     autofacBuilder.RegisterModule(new InputDeviceManagementModule());
                     autofacBuilder.RegisterModule(new UiModule());
+                    autofacBuilder.RegisterModule(new GitStorageModule());
                 });
 
             return builder.Build();

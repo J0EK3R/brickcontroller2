@@ -21,5 +21,6 @@
     <Platform Solution="*|x64" Project="x64" />
     <Deploy />
   </Project>
+  <Project Path="BrickController2/BrickController2.GitStorage/BrickController2.GitStorage.csproj" />
   <Project Path="BrickController2/BrickController2/BrickController2.csproj" />
 </Solution>
