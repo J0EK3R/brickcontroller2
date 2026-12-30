@@ -32,6 +32,7 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
     private int? _instance;
     private bool _active;
     private bool _lostRaised;
+    private bool _failing; // the last data command failed: later failures of the same run are only logged at debug level
     private bool _disposed;
     private AdvertisingInterval _interval;
     private TxPowerLevel _txPower;
@@ -115,11 +116,12 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Starting advertising instance {Instance} failed", instance);
+                LogFailure(ex, "Starting", instance);
                 ReleaseNumber(instance);
                 return false;
             }
 
+            LogRecovered(instance);
             bool stoppedMeanwhile;
             lock (_lock)
             {
@@ -177,7 +179,7 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Updating advertising instance {Instance} failed", instance);
+                LogFailure(ex, "Updating", instance);
                 if (ex is MgmtCommandException mgmt && Array.IndexOf(LostStatuses, mgmt.Status) >= 0)
                 {
                     await MarkLostAsync(instance).ConfigureAwait(false);
@@ -186,11 +188,53 @@ public sealed class LinuxAdvertisingSlot : IAdvertisingSlot
                 return false;
             }
 
+            LogRecovered(instance);
             return true;
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Logs a failed data command: a warning (message only, no stack trace) for the first failure of a run, debug output for the
+    /// following ones, so a controller that refuses commands for a while does not fill the log once per second.
+    /// </summary>
+    private void LogFailure(Exception ex, string what, int instance)
+    {
+        bool first;
+        lock (_lock)
+        {
+            first = !_failing;
+            _failing = true;
+        }
+
+        if (first)
+        {
+            _logger.LogWarning("{What} advertising instance {Instance} failed: {Reason} (further failures are logged at debug level until a command works)", what, instance, ex.Message);
+        }
+        else
+        {
+            _logger.LogDebug("{What} advertising instance {Instance} failed again: {Reason}", what, instance, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Logs once that commands work again after a failed run.
+    /// </summary>
+    private void LogRecovered(int instance)
+    {
+        bool was;
+        lock (_lock)
+        {
+            was = _failing;
+            _failing = false;
+        }
+
+        if (was)
+        {
+            _logger.LogInformation("Advertising instance {Instance} works again", instance);
         }
     }
 

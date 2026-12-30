@@ -277,3 +277,159 @@ public class ScanAdvertisingTests
         return packet;
     }
 }
+
+/// <summary>
+/// The shaper on one hardware set while a discovery runs (the controller refuses non-connectable data during LE scan).
+/// </summary>
+public class ShaperDuringScanTests
+{
+    private static (LinuxBluetoothLEService Service, KernelLikeMgmtChannel Kernel) Create()
+    {
+        var kernel = new KernelLikeMgmtChannel();
+        var transport = MgmtAdvertisingTransport.TryCreate(kernel, 0, runTimer: false)!;
+        var service = new LinuxBluetoothLEService(new FakeBlueZClient(), "hci0", () => Task.FromResult<IAdvertisingTransport?>(transport),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<LinuxBluetoothLEService>.Instance, true, 1);
+        return (service, kernel);
+    }
+
+    /// <summary>
+    /// Waits until a payload that ends with the given data has been accepted by the "controller".
+    /// </summary>
+    private static async Task<bool> WaitForPayload(KernelLikeMgmtChannel kernel, params byte[] tail)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            lock (kernel.Payloads)
+            {
+                if (kernel.Payloads.ToArray().Any(p => p.AsSpan().EndsWith(tail)))
+                {
+                    return true;
+                }
+            }
+
+            await Task.Delay(50);
+        }
+
+        return false;
+    }
+
+    [Fact]
+    public async Task AMotorTelegramKeepsFlowingWhenAScanStartsAndAfterItEnds()
+    {
+        var (service, kernel) = Create();
+        var stream = service.CreateBluetoothLEAdvertiserDevice()!;
+        await stream.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, 0xFFF0, [0x01]);
+        (await WaitForPayload(kernel, 0x01)).Should().BeTrue();
+
+        kernel.Scanning = true;
+        await stream.UpdateAdvertisedDataAsync(0xFFF0, [0x02]);
+        (await WaitForPayload(kernel, 0x02)).Should().BeTrue("the update must reach the air while the scan runs");
+        kernel.ConnectableInstances.Should().NotBeEmpty();
+
+        kernel.Scanning = false;
+        await Task.Delay(1200); // beyond the keep-alive interval, the shaper re-sends the held telegram
+        await stream.UpdateAdvertisedDataAsync(0xFFF0, [0x03]);
+        (await WaitForPayload(kernel, 0x03)).Should().BeTrue();
+        kernel.ConnectableInstances.Should().BeEmpty("back to non-connectable after the scan");
+
+        await stream.StopAdvertiseAsync();
+        kernel.Active.Should().BeEmpty();
+        stream.Dispose();
+    }
+
+    [Fact]
+    public async Task SeveralStreamsOnOneSetAllReachTheAirDuringAScan()
+    {
+        var (service, kernel) = Create();
+        kernel.Scanning = true;
+        var streams = Enumerable.Range(0, 3).Select(_ => service.CreateBluetoothLEAdvertiserDevice()!).ToArray();
+
+        for (var i = 0; i < streams.Length; i++)
+        {
+            await streams[i].StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, (ushort)(0xFFF0 + i), [(byte)(0x10 * (i + 1))]);
+        }
+
+        (await WaitForPayload(kernel, 0x10)).Should().BeTrue();
+        (await WaitForPayload(kernel, 0x20)).Should().BeTrue();
+        (await WaitForPayload(kernel, 0x30)).Should().BeTrue();
+        kernel.Active.Should().HaveCount(1, "one hardware set");
+        foreach (var stream in streams)
+        {
+            stream.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task TheScanTelegramOfACaDARev1CarGoesOutWhileTheScanRuns()
+    {
+        var (service, kernel) = Create();
+        var motor = service.CreateBluetoothLEAdvertiserDevice()!;
+        await motor.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, 0xFFF0, [0x01]);
+        kernel.Scanning = true;
+
+        // what the discovery of the CaDA device manager advertises: an 18 byte telegram of company 0xC200
+        var scanTelegram = Enumerable.Range(0xA0, 18).Select(i => (byte)i).ToArray();
+        var scanStream = service.CreateBluetoothLEAdvertiserDevice()!;
+        await scanStream.StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.Max, 0xC200, scanTelegram);
+
+        (await WaitForPayload(kernel, scanTelegram)).Should().BeTrue("the car answers only when it hears the scan telegram");
+        motor.Dispose();
+        scanStream.Dispose();
+    }
+
+    [Fact]
+    public async Task OneFailureRunIsLoggedOnceNotOncePerCommand()
+    {
+        var transport = new ScriptedTransport();
+        var logger = new CountingLogger();
+        using var slot = new LinuxAdvertisingSlot(transport, new AdvertisingInstancePool(), logger);
+        await slot.StartAdvertisingForTest();
+        transport.FailSets = new MgmtCommandException(MgmtProtocol.OpAddExtAdvData, 0x03);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await slot.UpdateAsync(0xFFF0, [(byte)i]);
+        }
+
+        logger.Warnings.Should().Be(1);
+        transport.FailSets = null;
+        await slot.UpdateAsync(0xFFF0, [9]);
+        logger.Informations.Should().Be(1, "one line that it works again");
+        transport.FailSets = new MgmtCommandException(MgmtProtocol.OpAddExtAdvData, 0x03);
+        await slot.UpdateAsync(0xFFF0, [10]);
+        logger.Warnings.Should().Be(2, "a new run is announced again");
+    }
+
+    /// <summary>
+    /// Counts warnings and informations.
+    /// </summary>
+    private sealed class CountingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public int Warnings { get; private set; }
+
+        public int Informations { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Warnings += logLevel == Microsoft.Extensions.Logging.LogLevel.Warning ? 1 : 0;
+            Informations += logLevel == Microsoft.Extensions.Logging.LogLevel.Information ? 1 : 0;
+            exception.Should().BeNull("failures are logged without a stack trace");
+        }
+    }
+}
+
+/// <summary>
+/// Helper of the slot tests.
+/// </summary>
+internal static class SlotTestExtensions
+{
+    /// <summary>
+    /// Starts the slot with a fixed telegram of a whitened family.
+    /// </summary>
+    public static Task<bool> StartAdvertisingForTest(this LinuxAdvertisingSlot slot)
+        => slot.StartAsync(AdvertisingInterval.Min, TxPowerLevel.Max, 0xFFF0, [0]);
+}
