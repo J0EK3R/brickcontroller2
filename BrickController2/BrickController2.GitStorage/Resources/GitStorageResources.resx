@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Git storage" xml:space="preserve"><value>Git storage</value></data>
+  <data name="Repository" xml:space="preserve"><value>Repository</value></data>
+  <data name="Not connected" xml:space="preserve"><value>Not connected</value></data>
+  <data name="Branch" xml:space="preserve"><value>Branch</value></data>
+  <data name="default" xml:space="preserve"><value>default</value></data>
+  <data name="default ({0})" xml:space="preserve"><value>default ({0})</value></data>
+  <data name="Branch (empty = default)" xml:space="preserve"><value>Branch (empty = default)</value></data>
+  <data name="Login" xml:space="preserve"><value>Login</value></data>
+  <data name="GitHub" xml:space="preserve"><value>GitHub</value></data>
+  <data name="Not signed in" xml:space="preserve"><value>Not signed in</value></data>
+  <data name="Stored without encryption on this device." xml:space="preserve"><value>Stored without encryption on this device.</value></data>
+  <data name="Sign in with GitHub" xml:space="preserve"><value>Sign in with GitHub</value></data>
+  <data name="Use an access token" xml:space="preserve"><value>Use an access token</value></data>
+  <data name="Disconnect (remove login and repository)" xml:space="preserve"><value>Disconnect (remove login and repository)</value></data>
+  <data name="Fine-grained access token" xml:space="preserve"><value>Fine-grained access token</value></data>
+  <data name="A classic token can do far more than needed. A fine-grained token for this repository only is safer. Use it anyway?" xml:space="preserve"><value>A classic token can do far more than needed. A fine-grained token for this repository only is safer. Use it anyway?</value></data>
+  <data name="Your code: {0}" xml:space="preserve"><value>Your code: {0}</value></data>
+  <data name="Enter it on {0}" xml:space="preserve"><value>Enter it on {0}</value></data>
+  <data name="Waiting for GitHub. Code: {0}" xml:space="preserve"><value>Waiting for GitHub. Code: {0}</value></data>
+  <data name="The code expired. Start the sign-in again." xml:space="preserve"><value>The code expired. Start the sign-in again.</value></data>
+  <data name="The sign-in was cancelled on GitHub." xml:space="preserve"><value>The sign-in was cancelled on GitHub.</value></data>
+  <data name="Device Flow is not enabled for the GitHub App." xml:space="preserve"><value>Device Flow is not enabled for the GitHub App.</value></data>
+  <data name="The sign-in did not work. Please try again." xml:space="preserve"><value>The sign-in did not work. Please try again.</value></data>
+  <data name="Check connection" xml:space="preserve"><value>Check connection</value></data>
+  <data name="Check" xml:space="preserve"><value>Check</value></data>
+  <data name="Enter the repository in the settings first." xml:space="preserve"><value>Enter the repository in the settings first.</value></data>
+  <data name="Not signed in. Use the Login row first." xml:space="preserve"><value>Not signed in. Use the Login row first.</value></data>
+  <data name="{0} is archived and read-only." xml:space="preserve"><value>{0} is archived and read-only.</value></data>
+  <data name="Repository found: {0} ({1})" xml:space="preserve"><value>Repository found: {0} ({1})</value></data>
+  <data name="private" xml:space="preserve"><value>private</value></data>
+  <data name="public" xml:space="preserve"><value>public</value></data>
+  <data name="Branch: {0}" xml:space="preserve"><value>Branch: {0}</value></data>
+  <data name="Writable: yes" xml:space="preserve"><value>Writable: yes</value></data>
+  <data name="Writable: no, the login cannot write here" xml:space="preserve"><value>Writable: no, the login cannot write here</value></data>
+  <data name="Writable: not known, it is checked on the first upload" xml:space="preserve"><value>Writable: not known, it is checked on the first upload</value></data>
+  <data name="The repository is empty; the first upload creates bc2/bc2.json." xml:space="preserve"><value>The repository is empty; the first upload creates bc2/bc2.json.</value></data>
+  <data name="Items in the repository: {0}" xml:space="preserve"><value>Items in the repository: {0}</value></data>
+  <data name="Warning: this repository is public. Everyone can read your creations, including device addresses." xml:space="preserve"><value>Warning: this repository is public. Everyone can read your creations, including device addresses.</value></data>
+  <data name="Warning: a classic token can do far more than needed. A fine-grained token for this repository only is safer." xml:space="preserve"><value>Warning: a classic token can do far more than needed. A fine-grained token for this repository only is safer.</value></data>
+  <data name="Repository browser" xml:space="preserve"><value>Repository browser</value></data>
+  <data name="Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Nothing stored yet. Use the Repository swipe action on an item." xml:space="preserve"><value>Nothing stored yet. Use the Repository swipe action on an item.</value></data>
+  <data name="Up to date" xml:space="preserve"><value>Up to date</value></data>
+  <data name="Changed locally" xml:space="preserve"><value>Changed locally</value></data>
+  <data name="Changed in repository" xml:space="preserve"><value>Changed in repository</value></data>
+  <data name="Conflict" xml:space="preserve"><value>Conflict</value></data>
+  <data name="Deleted in repository" xml:space="preserve"><value>Deleted in repository</value></data>
+  <data name="Not in repository" xml:space="preserve"><value>Not in repository</value></data>
+  <data name="Repository state unknown" xml:space="preserve"><value>Repository state unknown</value></data>
+  <data name="Only in repository" xml:space="preserve"><value>Only in repository</value></data>
+  <data name="Import" xml:space="preserve"><value>Import</value></data>
+  <data name="Update from repository" xml:space="preserve"><value>Update from repository</value></data>
+  <data name="Resolve conflict" xml:space="preserve"><value>Resolve conflict</value></data>
+  <data name="Delete in repository" xml:space="preserve"><value>Delete in repository</value></data>
+  <data name="Already up to date." xml:space="preserve"><value>Already up to date.</value></data>
+  <data name="'{0}' was stored, but its share code is too large for a QR image." xml:space="preserve"><value>'{0}' was stored, but its share code is too large for a QR image.</value></data>
+  <data name="'{0}' is up to date, but its share code is too large for a QR image." xml:space="preserve"><value>'{0}' is up to date, but its share code is too large for a QR image.</value></data>
+  <data name="The QR image was added to the repository." xml:space="preserve"><value>The QR image was added to the repository.</value></data>
+  <data name="Contacting GitHub..." xml:space="preserve"><value>Contacting GitHub...</value></data>
+  <data name="No dialog is available right now. Open the page and try again." xml:space="preserve"><value>No dialog is available right now. Open the page and try again.</value></data>
+  <data name="The repository is empty. Create the first file bc2/bc2.json?" xml:space="preserve"><value>The repository is empty. Create the first file bc2/bc2.json?</value></data>
+  <data name="The file is no longer in the repository." xml:space="preserve"><value>The file is no longer in the repository.</value></data>
+  <data name="&#x27;{0}&#x27; was changed here and in the repository" xml:space="preserve"><value>'{0}' was changed here and in the repository</value></data>
+  <data name="Keep both (recommended): import the repository version as a copy, then upload mine" xml:space="preserve"><value>Keep both (recommended): import the repository version as a copy, then upload mine</value></data>
+  <data name="Use mine: replace the repository file (the old content stays in the git history)" xml:space="preserve"><value>Use mine: replace the repository file (the old content stays in the git history)</value></data>
+  <data name="Use the repository version: keep my version as a local backup copy" xml:space="preserve"><value>Use the repository version: keep my version as a local backup copy</value></data>
+  <data name="&#x27;{0}&#x27; was deleted in the repository" xml:space="preserve"><value>'{0}' was deleted in the repository</value></data>
+  <data name="Store it in the repository again" xml:space="preserve"><value>Store it in the repository again</value></data>
+  <data name="Keep it only on this device (forget the link)" xml:space="preserve"><value>Keep it only on this device (forget the link)</value></data>
+  <data name="Delete it on this device too" xml:space="preserve"><value>Delete it on this device too</value></data>
+  <data name="The repository file changed again while you decided. Please try again." xml:space="preserve"><value>The repository file changed again while you decided. Please try again.</value></data>
+  <data name="Replace &#x27;{0}&#x27; on this device with the repository version?" xml:space="preserve"><value>Replace '{0}' on this device with the repository version?</value></data>
+  <data name="{0} (local backup)" xml:space="preserve"><value>{0} (local backup)</value></data>
+  <data name="{0} (repository)" xml:space="preserve"><value>{0} (repository)</value></data>
+  <data name="Sequences missing: {0}. Import them from the repository too." xml:space="preserve"><value>Sequences missing: {0}. Import them from the repository too.</value></data>
+  <data name="The name was already used, the item is called &#x27;{0}&#x27; now." xml:space="preserve"><value>The name was already used, the item is called '{0}' now.</value></data>
+  <data name="Delete &#x27;{0}&#x27; in the repository? It stays in the git history." xml:space="preserve"><value>Delete '{0}' in the repository? It stays in the git history.</value></data>
+  <data name="&#x27;{0}&#x27; was changed in the repository meanwhile. Delete it anyway?" xml:space="preserve"><value>'{0}' was changed in the repository meanwhile. Delete it anyway?</value></data>
+  <data name="&#x27;{0}&#x27; was deleted here. Delete it in the repository too? It stays in the git history." xml:space="preserve"><value>'{0}' was deleted here. Delete it in the repository too? It stays in the git history.</value></data>
+  <data name="{0} - {1} - checked {2}" xml:space="preserve"><value>{0} - {1} - checked {2}</value></data>
+  <data name="No connection. Nothing was changed." xml:space="preserve"><value>No connection. Nothing was changed.</value></data>
+  <data name="The login expired. Sign in with GitHub again." xml:space="preserve"><value>The login expired. Sign in with GitHub again.</value></data>
+  <data name="The access token is wrong or expired. Create a new token and enter it again." xml:space="preserve"><value>The access token is wrong or expired. Create a new token and enter it again.</value></data>
+  <data name="The app cannot write to this repository. Install the GitHub App on this repository (Contents: read and write)." xml:space="preserve"><value>The app cannot write to this repository. Install the GitHub App on this repository (Contents: read and write).</value></data>
+  <data name="The token cannot write to this repository. It needs the permission Contents: read and write for this repository." xml:space="preserve"><value>The token cannot write to this repository. It needs the permission Contents: read and write for this repository.</value></data>
+  <data name="Repository not found or not available to the GitHub App. Install the App on this repository." xml:space="preserve"><value>Repository not found or not available to the GitHub App. Install the App on this repository.</value></data>
+  <data name="Repository not found, or the token has no access to it." xml:space="preserve"><value>Repository not found, or the token has no access to it.</value></data>
+  <data name="The branch does not exist in the repository." xml:space="preserve"><value>The branch does not exist in the repository.</value></data>
+  <data name="GitHub rate limit reached. Try again at {0}." xml:space="preserve"><value>GitHub rate limit reached. Try again at {0}.</value></data>
+  <data name="GitHub rate limit reached. Try again later." xml:space="preserve"><value>GitHub rate limit reached. Try again later.</value></data>
+  <data name="The repository is empty." xml:space="preserve"><value>The repository is empty.</value></data>
+  <data name="The repository changed again and again. Nothing was written, please try again." xml:space="preserve"><value>The repository changed again and again. Nothing was written, please try again.</value></data>
+  <data name="The repository needs a newer version of this app." xml:space="preserve"><value>The repository needs a newer version of this app.</value></data>
+  <data name="GitHub error {0}: {1}" xml:space="preserve"><value>GitHub error {0}: {1}</value></data>
+  <data name="GitHub repository (owner/name)" xml:space="preserve"><value>GitHub repository (owner/name)</value></data>
+  <data name="Token" xml:space="preserve"><value>Token</value></data>
+  <data name="None" xml:space="preserve"><value>None</value></data>
+  <data name="This window closes by itself when GitHub has the code." xml:space="preserve"><value>This window closes by itself when GitHub has the code.</value></data>
+  <data name="Cancelled. The repository was not changed." xml:space="preserve"><value>Cancelled. The repository was not changed.</value></data>
+  <data name="The cancel came too late: the change is already in the repository." xml:space="preserve"><value>The cancel came too late: the change is already in the repository.</value></data>
+  <data name="Not configured" xml:space="preserve"><value>Not configured</value></data>
+</root>

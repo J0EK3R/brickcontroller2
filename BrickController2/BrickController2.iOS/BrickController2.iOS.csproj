@@ -27,6 +27,7 @@
 		<ProjectReference Include="..\BrickController2\BrickController2.csproj" />
 		<ProjectReference Include="..\BrickController2.McpServer\BrickController2.McpServer.csproj" />
 		<ProjectReference Include="..\BrickController2.Mqtt\BrickController2.Mqtt.csproj" />
+		<ProjectReference Include="..\BrickController2.GitStorage\BrickController2.GitStorage.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

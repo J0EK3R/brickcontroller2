@@ -1,4 +1,5 @@
 ﻿using BrickController2.CreationManagement;
+using BrickController2.CreationManagement.Sync;
 using BrickController2.PlatformServices.Permission;
 using BrickController2.UI.Commands;
 using BrickController2.UI.Services.Dialog;
@@ -28,9 +29,12 @@ namespace BrickController2.UI.ViewModels
             ICreationManager creationManager,
             IDialogService dialogService,
             ICameraPermission cameraPermission,
-            ICommandFactory<Sequence> commandFactory)
+            ICommandFactory<Sequence> commandFactory,
+            IItemSyncService syncService)
             : base(navigationService, translationService)
         {
+            SyncService = syncService;
+            SyncCommand = new SafeCommand<Sequence>(async sequence => await RunSyncActionAsync(sequence));
             _creationManager = creationManager;
             _dialogService = dialogService;
             _cameraPermission = cameraPermission;
@@ -45,6 +49,31 @@ namespace BrickController2.UI.ViewModels
         }
 
         public ObservableCollection<Sequence> Sequences => _creationManager.Sequences;
+
+        // optional external storage (git repository); inactive unless a module replaces the service
+        public IItemSyncService SyncService { get; }
+        public int SyncVersion => SyncService.Version;
+        public bool IsSyncActive => SyncService.IsActive;
+        public string SyncActionTitle => SyncService.ActionTitle;
+        public ICommand SyncCommand { get; }
+
+        private void OnSyncChanged(object? sender, EventArgs e)
+        {
+            RaisePropertyChanged(nameof(SyncVersion));
+            RaisePropertyChanged(nameof(IsSyncActive));
+            RaisePropertyChanged(nameof(SyncActionTitle));
+        }
+
+        private async Task RunSyncActionAsync(Sequence sequence)
+        {
+            try
+            {
+                await SyncService.RunPrimaryActionAsync(sequence, DisappearingToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
 
         public ICommand ImportSequenceCommand { get; }
         public ICommand ImportSequenceFromFileCommand { get; }
@@ -61,6 +90,9 @@ namespace BrickController2.UI.ViewModels
             if (!_isRequestingPermission)
             {
                 base.OnAppearing();
+                SyncService.Changed += OnSyncChanged;
+                _ = SyncService.RefreshAsync(DisappearingToken);
+                OnSyncChanged(this, EventArgs.Empty);
             }
         }
 
@@ -68,6 +100,7 @@ namespace BrickController2.UI.ViewModels
         {
             if (!_isRequestingPermission)
             {
+                SyncService.Changed -= OnSyncChanged;
                 base.OnDisappearing();
             }
         }
