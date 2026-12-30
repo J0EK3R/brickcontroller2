@@ -95,8 +95,9 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
             await _client.StopDiscoveryAsync().ConfigureAwait(false);
             return true;
         }
-        catch (Exception ex) when (ex is BlueZException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // any failure (a BlueZ error, a lost D-Bus connection, ...) ends the scan with false, but never silently
             _logger.LogWarning(ex, "Scan failed");
             return false;
         }
@@ -196,8 +197,9 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
 
             return removed;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or BlueZException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // also a dead D-Bus connection (reading the count of bluetoothd's instances): log and carry on
             _logger.LogWarning(ex, "Clearing the advertising instances failed");
             return [];
         }
@@ -214,12 +216,31 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// </summary>
     public async Task ShutdownAdvertisingAsync()
     {
-        if (_stick is not null)
+        try
         {
-            await _stick.ShutdownAsync().ConfigureAwait(false);
+            if (_stick is not null)
+            {
+                await _stick.ShutdownAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Shutting down the USB stick advertiser failed");
         }
 
-        if (await GetTransportAsync().ConfigureAwait(false) is null)
+        IAdvertisingTransport? transport;
+        try
+        {
+            transport = await GetTransportAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // e.g. the BlueZ fallback needs a D-Bus connection that is gone: the kernel instances of the mgmt transport cannot exist then
+            _logger.LogWarning(ex, "No advertising transport at shutdown, nothing to remove");
+            return;
+        }
+
+        if (transport is null)
         {
             return;
         }
@@ -278,7 +299,7 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
             var done = await Task.WhenAny(found.Task, Task.Delay(KnownDeviceDiscoveryTimeout)).ConfigureAwait(false);
             return done == found.Task ? found.Task.Result : null;
         }
-        catch (BlueZException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Discovery for {Address} failed", address);
             return null;
@@ -291,9 +312,9 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
                 {
                     await _client.StopDiscoveryAsync().ConfigureAwait(false);
                 }
-                catch (BlueZException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // best effort
+                    _logger.LogDebug(ex, "Stopping the discovery failed (best effort)");
                 }
 
                 _scanLock.Release();
