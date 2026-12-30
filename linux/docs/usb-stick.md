@@ -70,13 +70,19 @@ The firmware is built on another machine (ESP-IDF is too heavy for the Pi) and c
 * esptool is searched in `$BC2_ESPTOOL`, then `/opt/brickcontroller2-tools/venv/bin/esptool`, then the PATH.
 * When the chip does not enter its bootloader: unplug the stick, hold its button while plugging it in (ROM download mode, same USB identity) and flash again.
 
-## Limitation: whitened telegrams and the Flags field
+## On-air layout: the Flags field per telegram kind
 
-The stick starts every set with an AD Flags field in front of the manufacturer data (the data sits at PDU byte 15). The platform services of this
-host whiten MouldKing, JieStar, PowerBox and CaDA Rev1 telegrams for byte 12 (no Flags field, as on Android), so these devices will probably not
-react through the stick; the host logs a warning once. CaDA Rev2 telegrams are not position dependent and work. Use `UsbAdvertiser=Off` for the other
-families. The stick protocol itself has a start flag without the Flags field (`usb_stick_test_advertise` with `flagsAd=false`); using it for the devices
-needs a small change in the shared set start, which is not part of this host.
+The platform services of this host whiten MouldKing, JieStar, PowerBox and CaDA Rev1 telegrams for PDU byte 12 (no AD Flags field in front of the
+manufacturer data, as on Android). The host therefore starts the set of such a telegram **without** the Flags field (SET_START flags bit 0 = 0,
+ADV_IND), exactly like the kernel advertiser. Only the CaDA Rev2 telegram (company id 0xC200, 16 bytes) is not position dependent and gets the
+Flags field (`02 01 06`, data at byte 15). The decision is `AdvertisingKinds.Of`; a telegram of another kind on a running set restarts the set
+(stop, start). Up to 27 bytes of data fit without, 24 with the Flags field. The Windows host keeps the Flags field for everything (its services
+whiten for byte 15); the shared set lease takes the choice as an optional argument.
+
+| Telegram | Flags field | Manufacturer data at PDU byte |
+|---|---|---|
+| MouldKing, JieStar, PowerBox, CaDA Rev1 | no | 12 |
+| CaDA Rev2 | yes | 15 |
 
 ## Troubleshooting
 

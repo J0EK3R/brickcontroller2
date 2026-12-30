@@ -55,7 +55,7 @@ public sealed class LinuxStickServiceTests
         var set = rig.Stick!.Sets.Single();
         set.Value.Interval.Should().Be(32);                  // AdvertisingInterval.Min = 20 ms
         set.Value.Tx.Should().Be(127);                       // TxPowerLevel.Max
-        set.Value.Flags.Should().Be(1);                      // AD flags field on, ADV_IND
+        set.Value.Flags.Should().Be(0);                      // no AD flags field (unknown telegram = whitened kind, data at PDU byte 12), ADV_IND
         set.Value.Data.Should().Equal(1, 2, 3);
 
         await device.UpdateAdvertisedDataAsync(0xFF00, [4, 5]);
