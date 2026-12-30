@@ -7,6 +7,7 @@ using BrickController2.DeviceManagement.DI;
 using BrickController2.Extensions;
 using BrickController2.InputDeviceManagement.DI;
 using BrickController2.McpServer.DI;
+using BrickController2.Mqtt.DI;
 using BrickController2.UI.Controls;
 using BrickController2.UI.DI;
 using BrickController2.Windows.PlatformServices.DI;
@@ -60,6 +61,10 @@ public partial class App : MauiWinUIApplication
                 autofacBuilder.RegisterModule<DeviceManagementModule>();
                 autofacBuilder.RegisterModule<InputDeviceManagementModule>();
                 autofacBuilder.RegisterModule<UiModule>();
+                // MQTT client (bolt-on, off by default); keep it registered after all core modules.
+                autofacBuilder.RegisterModule<MqttModule>();
+                autofacBuilder.RegisterModule<MqttValuesModule>();
+                autofacBuilder.RegisterModule<MqttControlModule>();
                 // MCP diagnostics server: must stay the last module that decorates IBluetoothLEService (its capture decorator has to wrap all other BLE decorators).
                 autofacBuilder.RegisterModule<McpServerModule>();
                 autofacBuilder.RegisterModule<McpOutputsModule>(); // MCP outputs extension: adds no BLE decorator
