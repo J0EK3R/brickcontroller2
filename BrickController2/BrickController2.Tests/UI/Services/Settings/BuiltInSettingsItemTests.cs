@@ -163,4 +163,20 @@ public class BuiltInSettingsItemTests
     {
         protected override void ReloadRootPage() => onReload();
     }
+
+    [Fact]
+    public void GeneralSummary_ShowsThemeAndLanguage_AndFollowsTheServices()
+    {
+        var theme = new Mock<IThemeService>();
+        theme.SetupGet(t => t.CurrentTheme).Returns(ThemeType.Light);
+        var localization = new Mock<ILocalizationService>();
+        localization.SetupGet(l => l.CurrentLanguage).Returns(Language.English);
+        var summary = new GeneralSettingsGroupSummary(theme.Object, localization.Object);
+
+        summary.GroupId.Should().Be(SettingsGroupIds.General);
+        summary.Summary.Should().Be("Light \u00B7 English");
+
+        theme.SetupGet(t => t.CurrentTheme).Returns(ThemeType.Dark);
+        summary.Summary.Should().Be("Dark \u00B7 English");
+    }
 }

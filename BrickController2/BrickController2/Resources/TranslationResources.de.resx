@@ -567,6 +567,15 @@
   <data name="Theme" xml:space="preserve">
     <value>Thema</value>
   </data>
+  <data name="Advanced" xml:space="preserve">
+    <value>Erweitert</value>
+  </data>
+  <data name="ExpandGroup" xml:space="preserve">
+    <value>Zum Aufklappen tippen</value>
+  </data>
+  <data name="CollapseGroup" xml:space="preserve">
+    <value>Zum Zuklappen tippen</value>
+  </data>
   <data name="TurnOnBluetoothToConnect" xml:space="preserve">
     <value>Bluetooth einschalten, um eine Verbindung zu einem Bluetooth-Gerät herzustellen</value>
   </data>
