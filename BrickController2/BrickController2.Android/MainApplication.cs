@@ -13,6 +13,7 @@ using BrickController2.CreationManagement.DI;
 using BrickController2.Database.DI;
 using BrickController2.DeviceManagement.DI;
 using BrickController2.InputDeviceManagement.DI;
+using BrickController2.McpServer.DI;
 using BrickController2.Extensions;
 using BrickController2.Droid.PlatformServices.DI;
 using BrickController2.Droid.UI.Services.DI;
@@ -59,6 +60,11 @@ namespace BrickController2.Droid
                     autofacBuilder.RegisterModule(new DeviceManagementModule());
                     autofacBuilder.RegisterModule(new InputDeviceManagementModule());
                     autofacBuilder.RegisterModule(new UiModule());
+                    // MCP diagnostics server: must stay the last module that decorates IBluetoothLEService (its capture decorator has to wrap all other BLE decorators).
+                    autofacBuilder.RegisterModule(new McpServerModule());
+                    autofacBuilder.RegisterModule(new McpOutputsModule()); // MCP outputs extension: adds no BLE decorator
+                    // MCP device control and raw send: after the server module so its BLE decorator is the outermost one.
+                    autofacBuilder.RegisterModule(new McpControlModule());
                 });
 
             return builder.Build();
