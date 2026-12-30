@@ -72,6 +72,30 @@ transmitting the last telegram, for example a motor command, and rotates between
   timeout is whole seconds, and 1 s would expire between two keep-alive ticks with a single instance), so this is documented
   instead of tuned.
 
+## Advertising while a scan runs (connectable instances)
+
+Measured on a Raspberry Pi 5 (BCM43455, kernel 6.12): while LE scanning is enabled (every `scan_devices` / discovery) the kernel cannot
+start a non-connectable instance. For it the kernel first programs a fresh non-resolvable private address ("LE Set Random Address"),
+the controller refuses that with "Command Disallowed" as long as the scan runs, the data command fails with status "Failed" and the
+kernel removes the instance. Without a workaround every motor stops 2-4 s after a scan starts, and a CaDA Rev1 car cannot be found
+(the app has to advertise its scan telegram during the scan).
+
+The management transport therefore works in two modes:
+
+- **Non-connectable** (default): no scan, nothing changes.
+- **Connectable** (`MGMT_ADV_FLAG_CONNECTABLE`): when a data command fails with "Failed" it is repeated at once with that flag
+  (public address, no random address needed; no Flags field is added, so the telegram stays at PDU byte 12). The transport stays
+  connectable while the scan runs; updates and keep-alive refreshes take the same path. A controller that failed once is
+  remembered: while the kernel reports a scan (management event Discovering), the flag is used straight away. After the scan the
+  next telegram is non-connectable again at once (event seen), otherwise one non-connectable attempt per second finds the way back
+  (a scan of another program is not reported if it started before the host; the attempt fails and falls back at once).
+
+Why not always connectable: a connectable instance (ADV_IND) can be connected to by any central in range and answers scan requests.
+Limiting that to the seconds of a scan keeps the Pi invisible to strangers while driving. When a central does connect to a connectable
+instance the controller stops advertising it; the keep-alive refresh (parameters and data, at most one second later) starts it again.
+Stop, the 3 s kernel timeout and the dwell of the shaper are unchanged. The log shows one line per switch ("Advertising instances are
+now connectable/non-connectable") and one warning per run of failing commands.
+
 ## USB advertiser stick
 
 The host can advertise through our USB stick instead of the kernel (setting `UsbAdvertiser` = Off | Auto | Only, default Off): five real

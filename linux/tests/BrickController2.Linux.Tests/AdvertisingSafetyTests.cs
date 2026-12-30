@@ -82,7 +82,9 @@ internal sealed class ScriptedTransport(int max = 5) : IAdvertisingTransport
 /// <summary>
 /// Management channel that behaves like the kernel: it keeps the set of active instances, answers Remove Advertising for an
 /// instance that is not there with "invalid parameters" and lists only the instances whose number is not above the number of
-/// active instances (net/bluetooth/mgmt.c, read_adv_features), so a single high number is invisible.
+/// active instances (net/bluetooth/mgmt.c, read_adv_features), so a single high number is invisible. It also models the controller
+/// that refuses a random address while LE scanning is on (measured on a BCM43455): while <see cref="Scanning"/> is true the data
+/// command of a non-connectable instance fails with "Failed" and the kernel removes the instance; a connectable one works.
 /// </summary>
 internal sealed class KernelLikeMgmtChannel : IMgmtChannel
 {
@@ -95,6 +97,62 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
     public List<int> Removed { get; } = [];
 
     private readonly Dictionary<int, double> _remaining = new();
+    private readonly HashSet<int> _connectable = [];
+
+    /// <summary>True while LE scan is enabled on the "controller" (a discovery is running).</summary>
+    public bool Scanning { get; set; }
+
+    /// <summary>True: <see cref="IsDiscovering"/> reports <see cref="Scanning"/> like the Discovering events do; false: the scan is invisible to the transport.</summary>
+    public bool ReportsScanEvents { get; set; }
+
+    /// <summary>Number of data commands that failed because of the scan.</summary>
+    public int ScanFailures { get; private set; }
+
+    /// <summary>Instances that are transmitting right now (a central that connected stops them until the next data command).</summary>
+    public HashSet<int> OnAir { get; } = [];
+
+    /// <summary>The instances that are active and connectable.</summary>
+    public IReadOnlyCollection<int> ConnectableInstances => _connectable;
+
+    /// <summary>Advertising data of every data command that the controller accepted, in order.</summary>
+    public List<byte[]> Payloads { get; } = [];
+
+    /// <summary>Flags of every parameters / Add Advertising command, in order.</summary>
+    public List<uint> SentFlags { get; } = [];
+
+    /// <inheritdoc />
+    public bool IsDiscovering(ushort controller) => ReportsScanEvents && Scanning;
+
+    /// <summary>A central connects to a connectable instance: the controller stops advertising it.</summary>
+    public void CentralConnects(int instance) => OnAir.Remove(instance);
+
+    private void NoteFlags(int instance, uint flags)
+    {
+        SentFlags.Add(flags);
+        if ((flags & 1u) != 0)
+        {
+            _connectable.Add(instance);
+        }
+        else
+        {
+            _connectable.Remove(instance);
+        }
+    }
+
+    /// <summary>The controller refuses a non-connectable instance while it scans; the kernel then removes the instance.</summary>
+    private bool RefusedByScan(int instance)
+    {
+        if (!Scanning || _connectable.Contains(instance))
+        {
+            return false;
+        }
+
+        ScanFailures++;
+        Active.Remove(instance);
+        _remaining.Remove(instance);
+        OnAir.Remove(instance);
+        return true;
+    }
 
     private void SetLifetime(int instance, uint flags, ushort timeout)
     {
@@ -160,19 +218,42 @@ internal sealed class KernelLikeMgmtChannel : IMgmtChannel
                     }
 
                     _remaining.Remove(instance);
+                    _connectable.Remove(instance);
+                    OnAir.Remove(instance);
                     Removed.Add(instance);
                     return new MgmtReply(opcode, 0, []);
                 case MgmtProtocol.OpAddExtAdvParams:
                     ParamsCommands++;
                     Active.Add(instance);
+                    NoteFlags(instance, BitConverter.ToUInt32(packet, 7));
                     SetLifetime(instance, BitConverter.ToUInt32(packet, 7), BitConverter.ToUInt16(packet, 13)); // kernel: hci_add_adv_instance resets the lifetime
                     return new MgmtReply(opcode, 0, []);
                 case MgmtProtocol.OpAddExtAdvData:
                     // the kernel answers invalid parameters for an instance that does not exist; the data does NOT touch the lifetime
-                    return Active.Contains(instance) ? new MgmtReply(opcode, 0, []) : new MgmtReply(opcode, 0x0D, []);
+                    if (!Active.Contains(instance))
+                    {
+                        return new MgmtReply(opcode, 0x0D, []);
+                    }
+
+                    if (RefusedByScan(instance))
+                    {
+                        return new MgmtReply(opcode, 0x03, []);
+                    }
+
+                    OnAir.Add(instance);
+                    lock (Payloads) { Payloads.Add(packet[9..(9 + packet[7])]); } // ext data: instance, length, scan response length, data
+                    return new MgmtReply(opcode, 0, []);
                 default:
                     Active.Add(instance); // legacy Add Advertising carries data and timeout
+                    NoteFlags(instance, BitConverter.ToUInt32(packet, 7));
                     SetLifetime(instance, 1u << 13, BitConverter.ToUInt16(packet, 13));
+                    if (RefusedByScan(instance))
+                    {
+                        return new MgmtReply(opcode, 0x03, []);
+                    }
+
+                    OnAir.Add(instance);
+                    lock (Payloads) { Payloads.Add(packet[17..(17 + packet[15])]); } // legacy Add Advertising: data after 11 parameter bytes
                     return new MgmtReply(opcode, 0, []);
             }
         }
