@@ -11,6 +11,7 @@ using BrickController2.Extensions;
 using BrickController2.DeviceManagement.DI;
 using BrickController2.iOS.PlatformServices.DI;
 using BrickController2.InputDeviceManagement.DI;
+using BrickController2.Mqtt.DI;
 using BrickController2.iOS.UI.Services.DI;
 using BrickController2.UI.DI;
 using BrickController2.iOS.UI.CustomHandlers;
@@ -46,6 +47,10 @@ namespace BrickController2.iOS
                     autofacBuilder.RegisterModule(new DeviceManagementModule());
                     autofacBuilder.RegisterModule(new InputDeviceManagementModule());
                     autofacBuilder.RegisterModule(new UiModule());
+                    // MQTT client (bolt-on, off by default); keep it registered after all core modules.
+                    autofacBuilder.RegisterModule(new MqttModule());
+                    autofacBuilder.RegisterModule(new MqttValuesModule());
+                    autofacBuilder.RegisterModule(new MqttControlModule());
                 });
 
             return builder.Build();
