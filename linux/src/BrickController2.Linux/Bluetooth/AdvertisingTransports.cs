@@ -70,6 +70,13 @@ public interface IMgmtChannel : IDisposable
     /// <param name="packet">Full command packet.</param>
     /// <param name="opcode">Opcode of the command (to match the reply).</param>
     MgmtReply Execute(byte[] packet, ushort opcode);
+
+    /// <summary>
+    /// True while the kernel reported (Discovering event) that a scan is running on the controller; the answer may be a few
+    /// hundred milliseconds old. Channels that do not see events report false (the transport then learns from failed commands).
+    /// </summary>
+    /// <param name="controller">Controller index.</param>
+    bool IsDiscovering(ushort controller) => false;
 }
 
 /// <summary>
@@ -85,7 +92,13 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     private readonly Dictionary<int, TrackedInstance> _tracked = new();
     private readonly Func<TimeSpan> _clock;
     private readonly bool _runTimer;
+    private readonly ILogger? _logger;
     private Thread? _keepAliveThread;
+
+    // state of the scan workaround, guarded by _lock (see SendAdaptive)
+    private bool _connectable;          // the instances are currently sent with the connectable flag
+    private bool _scanNeedsConnectable; // learned: this controller refuses non-connectable data while it scans
+    private TimeSpan? _lastProbe;       // when a return to non-connectable was tried last; null = due at once
 
     /// <summary>
     /// Lifetime the kernel gives every instance, in seconds (timeout field of the parameters). When the process dies or hangs
@@ -111,8 +124,10 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     /// <param name="features">Advertising features of the controller.</param>
     /// <param name="clock">Monotonic clock (tests pass a fake one), default: a stopwatch.</param>
     /// <param name="runTimer">False in tests that call <see cref="KeepAliveOnce"/> themselves.</param>
-    public MgmtAdvertisingTransport(IMgmtChannel channel, ushort controller, MgmtAdvertisingFeatures features, Func<TimeSpan>? clock = null, bool runTimer = true)
+    /// <param name="logger">Logger for the switches between connectable and non-connectable (optional).</param>
+    public MgmtAdvertisingTransport(IMgmtChannel channel, ushort controller, MgmtAdvertisingFeatures features, Func<TimeSpan>? clock = null, bool runTimer = true, ILogger? logger = null)
     {
+        _logger = logger;
         _channel = channel;
         _controller = controller;
         _features = features;
@@ -133,7 +148,8 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     /// <param name="controller">Controller index.</param>
     /// <param name="clock">Monotonic clock (tests), default: a stopwatch.</param>
     /// <param name="runTimer">False in tests that call <see cref="KeepAliveOnce"/> themselves.</param>
-    public static MgmtAdvertisingTransport? TryCreate(IMgmtChannel channel, ushort controller, Func<TimeSpan>? clock = null, bool runTimer = true)
+    /// <param name="logger">Logger for the switches between connectable and non-connectable (optional).</param>
+    public static MgmtAdvertisingTransport? TryCreate(IMgmtChannel channel, ushort controller, Func<TimeSpan>? clock = null, bool runTimer = true, ILogger? logger = null)
     {
         var reply = channel.Execute(MgmtProtocol.Command(MgmtProtocol.OpReadAdvertisingFeatures, controller, []), MgmtProtocol.OpReadAdvertisingFeatures);
         if (reply.Status != 0 || MgmtProtocol.ParseAdvertisingFeatures(reply.Parameters) is not { MaxInstances: > 0 } features)
@@ -141,7 +157,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
             return null;
         }
 
-        return new MgmtAdvertisingTransport(channel, controller, features, clock, runTimer);
+        return new MgmtAdvertisingTransport(channel, controller, features, clock, runTimer, logger);
     }
 
     /// <inheritdoc />
@@ -188,10 +204,12 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
 
     /// <inheritdoc />
     /// <remarks>
-    /// Measured on a Raspberry Pi 5 (BCM43455): when a discovery is started at the same moment, the kernel's
-    /// "LE Set Random Address" for the new instance is rejected by the controller ("Command Disallowed" - scanning is
-    /// already enabled) and Add Advertising fails with status "Failed". The same command succeeds a few milliseconds
-    /// later, so a failed attempt is simply repeated.
+    /// Measured on a Raspberry Pi 5 (BCM43455): while LE scanning is enabled the kernel's "LE Set Random Address" for a
+    /// non-connectable instance (a fresh non-resolvable private address) is rejected by the controller ("Command Disallowed")
+    /// and the data command fails with status "Failed"; the kernel then removes the instance. A scan lasts seconds, so repeating
+    /// the same command does not help. <see cref="SendAdaptive"/> therefore repeats it at once as a connectable instance
+    /// (public address, no random address needed); the repetitions here only cover short busy phases of the controller
+    /// (a scan that is just being switched on or off).
     /// </remarks>
     public async Task SetAsync(int instance, ushort manufacturerId, byte[] data, AdvertisingInterval interval, TxPowerLevel txPower)
     {
@@ -217,10 +235,104 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     {
         lock (_lock)
         {
-            Send(instance, adData, interval);
+            SendAdaptive(instance, adData, interval);
             _tracked[instance] = new TrackedInstance(adData, interval, _clock());
             StartTimer();
         }
+    }
+
+    /// <summary>
+    /// Sends an instance non-connectable, or connectable while a scan makes the controller refuse the non-connectable one
+    /// (caller holds the lock). Every path that sends data (updates and keep-alive refreshes) goes through here.
+    /// </summary>
+    /// <remarks>
+    /// Rules: (1) an instance is non-connectable, as before. (2) When that fails with "Failed" it is repeated at once with the
+    /// connectable flag; when this works, the transport stays connectable (the other instances follow with their next data
+    /// command or refresh). (3) A controller that failed once is remembered: while the kernel reports a scan (Discovering event) the
+    /// connectable flag is used straight away, without the failing attempt. (4) Back to non-connectable: when no scan is reported, a
+    /// non-connectable attempt is made once per keep-alive interval, at once after the scan ended; if the controller still refuses
+    /// it (a scan started by another program that the transport did not see) the connectable attempt follows. Stop, the 3 s kernel
+    /// timeout and the keep-alive are not touched. Connectable instances can be connected to by any central in range, the exposure
+    /// is limited to the duration of a scan; when a central connects the controller stops that advertising, the next refresh
+    /// (at most one keep-alive interval later) starts it again.
+    /// </remarks>
+    private void SendAdaptive(int instance, byte[] adData, AdvertisingInterval interval)
+    {
+        var discovering = _channel.IsDiscovering(_controller);
+        if (discovering)
+        {
+            _lastProbe = null; // a probe is due as soon as the scan has ended
+        }
+
+        if (_connectable)
+        {
+            if (!discovering && ProbeDue() && TryNonConnectable(instance, adData, interval))
+            {
+                return;
+            }
+
+            Send(instance, adData, interval, connectable: true);
+            return;
+        }
+
+        if (discovering && _scanNeedsConnectable)
+        {
+            Send(instance, adData, interval, connectable: true);
+            SwitchTo(connectable: true, "a scan is running");
+            return;
+        }
+
+        try
+        {
+            Send(instance, adData, interval, connectable: false);
+        }
+        catch (MgmtCommandException ex) when (ex.Status == StatusFailed)
+        {
+            // the kernel removed the instance after the failed data command; create it again, connectable
+            Send(instance, adData, interval, connectable: true);
+            _scanNeedsConnectable = true;
+            _lastProbe = discovering ? null : _clock(); // first return attempt: when the scan ended (event), else one keep-alive interval later
+            SwitchTo(connectable: true, "the controller refused a non-connectable instance (scan active)");
+        }
+    }
+
+    /// <summary>
+    /// True when a return to non-connectable may be tried now (at most once per keep-alive interval).
+    /// </summary>
+    private bool ProbeDue() => _lastProbe is not { } last || _clock() - last >= KeepAliveInterval;
+
+    /// <summary>
+    /// Tries the non-connectable form while the transport is connectable.
+    /// </summary>
+    /// <returns>True when it worked (the transport is non-connectable again); false when the controller still refuses it.</returns>
+    private bool TryNonConnectable(int instance, byte[] adData, AdvertisingInterval interval)
+    {
+        _lastProbe = _clock();
+        try
+        {
+            Send(instance, adData, interval, connectable: false);
+        }
+        catch (MgmtCommandException ex) when (ex.Status == StatusFailed)
+        {
+            return false;
+        }
+
+        SwitchTo(connectable: false, "no scan is running");
+        return true;
+    }
+
+    /// <summary>
+    /// Records the mode and logs a change once.
+    /// </summary>
+    private void SwitchTo(bool connectable, string reason)
+    {
+        if (_connectable == connectable)
+        {
+            return;
+        }
+
+        _connectable = connectable;
+        _logger?.LogInformation("Advertising instances are now {Mode}: {Reason}", connectable ? "connectable" : "non-connectable", reason);
     }
 
     /// <summary>
@@ -239,20 +351,21 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     /// telegram), exactly like every ordinary update. For a single instance timeout and duration only interact in that the expiry
     /// timer fires every duration and removes the instance when the remaining time is used up.
     /// </remarks>
-    private void Send(int instance, byte[] adData, AdvertisingInterval interval)
+    private void Send(int instance, byte[] adData, AdvertisingInterval interval, bool connectable)
     {
+        var flags = connectable ? MgmtProtocol.FlagConnectable : 0;
         if (_features.SupportsIntervals)
         {
             var units = MgmtProtocol.IntervalUnits(BlueZAdvertisingTransport.IntervalMilliseconds(interval));
             Check(_channel.Execute(
-                MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, MgmtProtocol.FlagParamIntervals, units, units, 127, KernelTimeoutSeconds),
+                MgmtProtocol.AddExtendedAdvertisingParameters(_controller, (byte)instance, flags | MgmtProtocol.FlagParamIntervals, units, units, 127, KernelTimeoutSeconds),
                 MgmtProtocol.OpAddExtAdvParams));
             Check(_channel.Execute(MgmtProtocol.AddExtendedAdvertisingData(_controller, (byte)instance, adData), MgmtProtocol.OpAddExtAdvData));
         }
         else
         {
             // one command carries data and timeout and resets the lifetime
-            Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, 0, adData, KernelTimeoutSeconds), MgmtProtocol.OpAddAdvertising));
+            Check(_channel.Execute(MgmtProtocol.AddAdvertising(_controller, (byte)instance, flags, adData, KernelTimeoutSeconds), MgmtProtocol.OpAddAdvertising));
         }
     }
 
@@ -292,8 +405,9 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
     /// Refreshes every tracked instance that got no command for half a keep-alive interval (a tick follows every full interval,
     /// so an update that was just sent does not delay the next refresh by almost two intervals), so a value that is merely held does not
     /// run into the kernel timeout. Runs under the same lock as every other command: a stop that removed the instance before
-    /// has also untracked it, so nothing is re-created after a stop. A failed refresh (for example "Failed" while a scan starts)
-    /// is only retried at the next tick; the kernel timeout leaves room for two missed ticks.
+    /// has also untracked it, so nothing is re-created after a stop. A refresh takes the same connectable / non-connectable path as
+    /// an update (<see cref="SendAdaptive"/>), which also re-starts an instance that stopped advertising because a central connected.
+    /// A refresh that still fails is only retried at the next tick; the kernel timeout leaves room for two missed ticks.
     /// </summary>
     /// <returns>The number of instances that were refreshed.</returns>
     public int KeepAliveOnce()
@@ -311,7 +425,7 @@ public sealed class MgmtAdvertisingTransport : IAdvertisingTransport, IAdvertisi
 
                 try
                 {
-                    Send(instance, tracked.AdData, tracked.Interval);
+                    SendAdaptive(instance, tracked.AdData, tracked.Interval);
                     _tracked[instance] = tracked with { LastSent = now };
                     refreshed++;
                 }
@@ -381,6 +495,7 @@ public sealed class MgmtSocketChannel : IMgmtChannel
     private readonly byte[] _buffer = new byte[1024];
     private readonly ManualResetEventSlim _stop = new(false);
     private readonly Thread? _drainThread;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, bool> _discovering = new();
     private bool _disposed;
 
     /// <summary>
@@ -405,6 +520,9 @@ public sealed class MgmtSocketChannel : IMgmtChannel
     /// </summary>
     public static MgmtSocketChannel? TryOpen()
         => LibcMgmtSocketApi.TryOpen() is { } api ? new MgmtSocketChannel(api, drainInterval: DefaultDrainInterval) : null;
+
+    /// <inheritdoc />
+    public bool IsDiscovering(ushort controller) => _discovering.TryGetValue(controller, out var discovering) && discovering;
 
     /// <summary>
     /// Throws away everything that is queued on the socket without waiting.
@@ -474,7 +592,12 @@ public sealed class MgmtSocketChannel : IMgmtChannel
                 throw new InvalidOperationException("Reading from the management socket failed: errno " + -count);
             }
 
-            // other events (index added, new settings, ...) arrive on the same socket: skip them
+            // other events (index added, new settings, ...) arrive on the same socket: skip them (the scan state is noted)
+            if (count > 0)
+            {
+                NoteEvent(count);
+            }
+
             if (count > 0 && MgmtProtocol.ParseReply(_buffer.AsSpan(0, count)) is { } reply && reply.Opcode == opcode)
             {
                 return reply;
@@ -493,12 +616,25 @@ public sealed class MgmtSocketChannel : IMgmtChannel
     private int DrainLocked()
     {
         var discarded = 0;
-        while (_api.Receive(_buffer, TimeSpan.Zero) > 0)
+        int count;
+        while ((count = _api.Receive(_buffer, TimeSpan.Zero)) > 0)
         {
             discarded++;
+            NoteEvent(count);
         }
 
         return discarded;
+    }
+
+    /// <summary>
+    /// Remembers the scan state of a Discovering event that is in the buffer (caller holds the lock).
+    /// </summary>
+    private void NoteEvent(int count)
+    {
+        if (MgmtProtocol.ParseDiscovering(_buffer.AsSpan(0, count)) is { } state)
+        {
+            _discovering[state.Controller] = state.Discovering;
+        }
     }
 
     /// <summary>

@@ -80,6 +80,18 @@ public static class MgmtProtocol
     public const ushort EventCommandStatus = 0x0002;
 
     /// <summary>
+    /// Event code: Discovering (a scan was started or stopped on a controller; parameters: address type, discovering).
+    /// </summary>
+    public const ushort EventDiscovering = 0x0013;
+
+    /// <summary>
+    /// Advertising flag <c>MGMT_ADV_FLAG_CONNECTABLE</c> (bit 0): the instance is advertised as connectable (ADV_IND). The kernel then
+    /// advertises with the public address and does not have to program a new random address, which a controller refuses while it scans.
+    /// It adds no Flags AD field (only the discoverable / managed flags do), so the data stays at the same PDU position.
+    /// </summary>
+    public const uint FlagConnectable = 1u << 0;
+
+    /// <summary>
     /// Advertising flag: include the TX power AD.
     /// </summary>
     public const uint FlagTxPower = 1u << 4;
@@ -199,6 +211,22 @@ public static class MgmtProtocol
 
         var opcode = BinaryPrimitives.ReadUInt16LittleEndian(body);
         return new MgmtReply(opcode, body[2], eventCode == EventCommandComplete ? body[3..].ToArray() : []);
+    }
+
+    /// <summary>
+    /// Parses a Discovering event.
+    /// </summary>
+    /// <returns>The controller index and whether a scan is running now; null for every other packet.</returns>
+    public static (ushort Controller, bool Discovering)? ParseDiscovering(ReadOnlySpan<byte> packet)
+    {
+        // header (6) + address type (1) + discovering (1)
+        if (packet.Length < 8 || BinaryPrimitives.ReadUInt16LittleEndian(packet) != EventDiscovering
+            || BinaryPrimitives.ReadUInt16LittleEndian(packet[4..]) < 2)
+        {
+            return null;
+        }
+
+        return (BinaryPrimitives.ReadUInt16LittleEndian(packet[2..]), packet[7] != 0);
     }
 
     /// <summary>
