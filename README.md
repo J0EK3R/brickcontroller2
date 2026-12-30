@@ -9,10 +9,10 @@ publishing needs the explicit approval of the product owner.
 | Name | Meaning |
 |---|---|
 | `vicocz/default` (ref `refs/remotes/vicocz/default`) | upstream; there is no `vicocz` remote, the scripts fetch it by URL |
-| `featureblock/<name>` | one block, few commits (ideally 1), based on `vicocz/default` or on the block it `needs` |
+| `featureblock/<name>` | one block, EXACTLY ONE commit with subject prefix `[FEATUREBLOCK] ` (fixes are squashed into it), based on `vicocz/default` or on the block it `needs` |
 | `featureblock/workflows` | the CI workflow commit (`J0EK3R-*` files only); appended automatically, always LAST |
 | `featureblock/_meta` | this branch: channel files, scripts, selftest (checked out as worktree `brickcontroller2.meta`) |
-| `PR/vicocz/<name>` | pull request to vicocz: only the upstream-relevant change, no workflow commit |
+| `PR/vicocz/<name>` | pull request to vicocz: only the upstream-relevant change, EXACTLY ONE commit with subject prefix `[PRUPS] `, no workflow commit |
 | `wip/<name>` | work in progress (e.g. `wip/MKH4.0_MKH6.0`, `wip/DISettings`). NEVER in `main`; MAY be in `build/*` channels. When finished it becomes a `featureblock/*` or `PR/vicocz/*` |
 | `backlog/<name>` | parked work, never built, in no channel file |
 | `main`, `build/<name>` | GENERATED channels |
