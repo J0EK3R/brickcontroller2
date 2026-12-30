@@ -36,7 +36,10 @@ public static class LinuxBluetooth
                     async () => await client.HasAdvertisingManagerAsync() ? new BlueZAdvertisingTransport(client) : null,
                     logger),
                 logger,
-                c.ResolveOptional<IStickAdvertiserSelector>());
+                options.AdvertisingShaper,
+                options.AdvertisingSets,
+                options.AdvertisingDwellMs,
+                stick: c.ResolveOptional<IStickAdvertiserSelector>());
         }).AsSelf().As<IBluetoothLEService>().SingleInstance(); // also as itself: the lifecycle service needs the real service
     }
 

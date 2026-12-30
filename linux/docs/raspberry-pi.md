@@ -12,12 +12,41 @@ protection), see the Security section of the README for the limits.
 - A single legacy advertising set is shared: several advertising vendors in parallel are time-sliced.
 - The connection is plain HTTP; use it in a trusted network or put a reverse proxy in front.
 
+## Advertising shaper
+
+Settings in `settings.json` (section `Bluetooth`) or environment variables (a systemd drop-in works), read at start:
+
+| Setting | Environment | Default | Meaning |
+|---|---|---|---|
+| `AdvertisingShaper` | `BC2_ADVERTISING_SHAPER=on\|off` | off | on: all advertising devices share the hardware sets through the shaper; off: one kernel instance per device |
+| `AdvertisingSets` | `BC2_ADVERTISING_SETS=n` | 1 | hardware sets the shaper may use (1..32; the CYW43455 has one legacy set) |
+| `AdvertisingDwellMs` | `BC2_ADVERTISING_DWELL_MS=ms` | 40 | time a telegram stays on a set before the next stream gets it (20..1000); Android keeps its own 120 ms |
+
+Why the shaper matters on a Raspberry Pi (task 238): the CYW43455 has no extended advertising, so the kernel ignores the interval of an
+instance (also the 20 ms of `AdvertisingInterval.Min`) and sends one event per 100..150 ms, about 8 telegrams per second and device; with
+several devices the kernel also rotates the instances. Without the shaper a hub such as the MK6.0 therefore does not follow. Check
+`journalctl -u brickcontroller2` for "Advertising shaper: on" and look at the Status page; a systemd drop-in with
+`BC2_ADVERTISING_SHAPER=on` is the setting for motor control on a Pi.
+
+On a legacy controller every data update restarts the advertising and sends at once, so a short dwell gives each device many
+more telegrams. Measured on a Raspberry Pi 5 with five devices (telegrams per device and second, longest gap): 120 ms 1.6/s, up to
+1237 ms; 60 ms 3.2/s, 322 ms; 30 ms 6.1/s, 328 ms.
+
+The shaper knows two kinds of telegrams: whitened ones (all devices but CaDA Rev2) go out without a Flags field, so their manufacturer
+data starts at PDU byte 12 like on Android; CaDA Rev2 telegrams get a Flags field in front. On Linux a set is one kernel instance whose data is
+replaced in place, so both kinds share the hardware sets (with one set they take turns). This applies with the shaper off, too. The MCP tool
+`advertising_shaper` (read-only) reports streams, running sets per kind, the set limit and the mode.
+
+The mode is logged at start and shown on the status page. Example: `sudo systemctl edit brickcontroller2` and add
+`[Service]` / `Environment=BC2_ADVERTISING_SHAPER=on`, then `sudo systemctl restart brickcontroller2`.
+
 ## Timers and the thread pool
 
 The thread pool creates threads at once only up to its minimum (the number of cores, four on a Pi) and then adds one every 0.5 to 1 s.
 A few blocked pool threads therefore delay every timer of the process by up to a second (measured: eight blocked threads delay a
 100 ms timer by 900 ms with four cores, by 3 ms with a minimum of 32). The host raises the minimum to 32 at start, runs the keep-alive
-of the advertising instances on its own thread, and does not log ASP.NET page requests (below Warning).
+of the advertising instances on its own thread, and logs neither ASP.NET page requests (below Warning) nor every MCP request (warnings and errors of the MCP web server stay;
+`BC2_MCP_REQUEST_LOG=on` brings the request lines back).
 
 ## Advertising instances outlive the process
 
