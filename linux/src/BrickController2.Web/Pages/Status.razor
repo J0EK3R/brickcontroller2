@@ -31,6 +31,7 @@
             <dt>@L["State"]</dt><dd id="st-bt"><span class="badge @(_bluetoothOn ? "ok" : "bad")">@(_bluetoothOn ? C["On"] : L["off / no adapter"])</span>@(Info.Simulate ? " " + L["(simulated)"] : "")</dd>
             <dt>@L["Adapter"]</dt><dd>@Info.Adapter</dd>
             <dt>@L["Advertiser"]</dt><dd>@Info.Advertiser</dd>
+            <dt>@L["Advertising shaper"]</dt><dd id="st-shaper">@Info.Shaper</dd>
             <dt>@C["UsbStick"]</dt><dd id="st-usb">@UsbStickText.Describe(L, Stick.GetStatus())</dd>
         </dl>
     </div>
