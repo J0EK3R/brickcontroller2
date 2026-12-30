@@ -5,6 +5,7 @@ using BrickController2.CreationManagement.DI;
 using BrickController2.Database.DI;
 using BrickController2.DeviceManagement.DI;
 using BrickController2.Extensions;
+using BrickController2.GitStorage.DI;
 using BrickController2.InputDeviceManagement.DI;
 using BrickController2.McpServer.DI;
 using BrickController2.Mqtt.DI;
@@ -70,6 +71,7 @@ public partial class App : MauiWinUIApplication
                 autofacBuilder.RegisterModule<McpOutputsModule>(); // MCP outputs extension: adds no BLE decorator
                 // MCP device control and raw send: after the server module so its BLE decorator is the outermost one.
                 autofacBuilder.RegisterModule<McpControlModule>();
+                autofacBuilder.RegisterModule<GitStorageModule>();
             });
 
         return builder.Build();

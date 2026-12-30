@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Bolt-on git storage: keeps creations and sequences in a folder (bc2/) of a GitHub repository.
+    Plain net11.0 like the core project, so the three platform heads, the Linux host and the unit tests can all reference it.
+    Registered through one Autofac module (DI/GitStorageModule.cs). No third-party package: the few REST calls use HttpClient + Newtonsoft.Json.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>BrickController2.GitStorage</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BrickController2\BrickController2.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrickController2.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+</Project>
