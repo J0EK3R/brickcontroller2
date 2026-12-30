@@ -42,6 +42,7 @@
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
     <Capability Name="internetClient"/>
+    <Capability Name="privateNetworkClientServer"/>
     <uap:Capability Name="removableStorage"/>
     <DeviceCapability Name="location"/>
     <DeviceCapability Name="bluetooth"/>

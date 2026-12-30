@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="GroupHeader" xml:space="preserve"><value>MCP</value></data>
+  <data name="MCP server" xml:space="preserve"><value>MCP server</value></data>
+  <data name="MCP port" xml:space="preserve"><value>MCP port</value></data>
+  <data name="MCP token" xml:space="preserve"><value>MCP token</value></data>
+  <data name="MCP trace buffer" xml:space="preserve"><value>MCP trace buffer</value></data>
+  <data name="Copy token" xml:space="preserve"><value>Copy token</value></data>
+  <data name="Copy claude command" xml:space="preserve"><value>Copy claude command</value></data>
+  <data name="Regenerate token" xml:space="preserve"><value>Regenerate token</value></data>
+  <data name="Starting..." xml:space="preserve"><value>Starting...</value></data>
+  <data name="Error: {0}" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="MCP allow control" xml:space="preserve"><value>MCP allow control</value></data>
+  <data name="MCP allow raw send ⚠" xml:space="preserve"><value>MCP allow raw send ⚠</value></data>
+  <data name="ConfirmControl" xml:space="preserve"><value>Lets the MCP client connect devices and drive motors. Anyone with the token can move your models. Motors stop after at most 10 s without a new command.</value></data>
+  <data name="ConfirmRaw" xml:space="preserve"><value>Sends free telegrams to a connected device. Wrong data can damage a module or its firmware. Firmware update commands are blocked. Needs the control switch and is switched off together with it.</value></data>
+  <data name="Show QR code" xml:space="preserve"><value>Show QR code</value></data>
+  <data name="QrWarning" xml:space="preserve"><value>Contains the token: whoever scans it has full access. Do not share screenshots.</value></data>
+  <data name="QrCaption" xml:space="preserve"><value>Address: {0}</value></data>
+  <data name="QrOthers" xml:space="preserve"><value>Other addresses: {0}</value></data>
+  <data name="QrServerOff" xml:space="preserve"><value>The MCP server is not running. Switch it on first.</value></data>
+  <data name="QrNoAddress" xml:space="preserve"><value>This device has no network address other devices can reach. Connect to a network first.</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="SummaryOff" xml:space="preserve"><value>off</value></data>
+  <data name="SummaryOn" xml:space="preserve"><value>on</value></data>
+  <data name="SummaryError" xml:space="preserve"><value>error</value></data>
+  <data name="SummaryControl" xml:space="preserve"><value>control allowed ⚠</value></data>
+  <data name="SummaryRaw" xml:space="preserve"><value>raw send allowed ⚠</value></data>
+</root>
