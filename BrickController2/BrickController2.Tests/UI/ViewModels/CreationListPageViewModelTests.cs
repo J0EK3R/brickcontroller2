@@ -2,6 +2,7 @@
 // enabled again as soon as the dialogs are closed, whatever way the page's loading and permission flow ended.
 using BrickController2.BusinessLogic;
 using BrickController2.CreationManagement;
+using BrickController2.CreationManagement.Sync;
 using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.Permission;
 using BrickController2.PlatformServices.SharedFileStorage;
@@ -57,7 +58,9 @@ public class CreationListPageViewModelTests
             Mock.Of<ICommandFactory<Creation>>(),
             _bluetoothPermissionMock.Object,
             _cameraPermissionMock.Object,
-            _storagePermissionMock.Object);
+            _storagePermissionMock.Object,
+            // the git storage service is not part of these tests, an inactive mock keeps its page elements hidden
+            Mock.Of<IItemSyncService>());
         _toolbar = new FakeToolbarButton(_viewModel.OpenSettingsPageCommand);
     }
 
