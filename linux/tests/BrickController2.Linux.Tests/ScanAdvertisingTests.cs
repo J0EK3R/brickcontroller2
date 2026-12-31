@@ -313,6 +313,25 @@ public class ShaperDuringScanTests
         return false;
     }
 
+    /// <summary>
+    /// Polls (every 20 ms, up to <paramref name="timeoutMs"/>) until the condition holds. The shaper releases the slot of a
+    /// stopped stream asynchronously on its pump, so a state check right after the stop would race it.
+    /// </summary>
+    private static async Task<bool> WaitUntil(Func<bool> condition, int timeoutMs = 3000)
+    {
+        for (var waited = 0; waited < timeoutMs; waited += 20)
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            await Task.Delay(20);
+        }
+
+        return condition();
+    }
+
     [Fact]
     public async Task AMotorTelegramKeepsFlowingWhenAScanStartsAndAfterItEnds()
     {
@@ -333,7 +352,7 @@ public class ShaperDuringScanTests
         kernel.ConnectableInstances.Should().BeEmpty("back to non-connectable after the scan");
 
         await stream.StopAdvertiseAsync();
-        kernel.Active.Should().BeEmpty();
+        (await WaitUntil(() => kernel.Active.Count == 0)).Should().BeTrue("the slot is released after the stop");
         stream.Dispose();
     }
 
