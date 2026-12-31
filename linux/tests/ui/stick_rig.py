@@ -9,6 +9,7 @@ every fake tty, answers the stick protocol on the pty masters (HELLO, PING) like
     env = rig.environment()          # environment variables for the host process
     rig.close()
 """
+import json
 import os
 import re
 import select
@@ -20,6 +21,13 @@ import tty
 
 OLD_MAC = "9C:CC:01:E0:5E:1C"
 NEW_MAC = "70:AF:09:DF:54:68"
+
+
+def shipped_version():
+    """Version (major, minor, patch) of the firmware image in linux/firmware/stick, from its manifest."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "firmware", "stick", "manifest.json")
+    with open(path) as manifest:
+        return tuple(int(part) for part in json.load(manifest)["version"].split("."))
 
 
 def crc16(data):
@@ -92,7 +100,7 @@ class FakeStick:
                 self._answer(msg_type, seq)
 
     def _answer(self, msg_type, seq):
-        version = self.version or (0, 4, 0)  # a flashed stick runs the shipped 0.4.0
+        version = self.version or shipped_version()  # a flashed stick runs the shipped firmware
         if msg_type == 0x01:  # HELLO
             os.write(self.master, frame(0x81, seq, hello_rsp(version)))
         elif msg_type == 0x02:  # PING

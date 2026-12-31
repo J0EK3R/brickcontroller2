@@ -20,6 +20,10 @@ from stick_rig import NEW_MAC, OLD_MAC, StickRig
 from ui_common import Session, check
 
 dll, shots = sys.argv[1], sys.argv[2]
+# version of the firmware image that the package ships: the fake sticks report it after a flash, the panel has to show it
+FIRMWARE_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "firmware", "stick")
+with open(os.path.join(FIRMWARE_FOLDER, "manifest.json")) as manifest:
+    BUNDLED = json.load(manifest)["version"]
 os.makedirs(shots, exist_ok=True)
 port = int(os.environ.get("BC2_SMOKE_PORT", "8792"))
 base = f"http://127.0.0.1:{port}"
@@ -54,7 +58,7 @@ try:
     new_card = s.page.locator(f".stick-card[data-mac='{NEW_MAC}']")
     old_card = s.page.locator(f".stick-card[data-mac='{OLD_MAC}']")
     check("0.3.0" in old_card.inner_text(), "the old stick shows its firmware 0.3.0")
-    check(old_card.locator("[data-action='update']").count() == 1 and "0.4.0" in old_card.locator("[data-action='update']").inner_text(), "an update to 0.4.0 is offered for the old stick")
+    check(old_card.locator("[data-action='update']").count() == 1 and BUNDLED in old_card.locator("[data-action='update']").inner_text(), f"an update to {BUNDLED} is offered for the old stick")
     check(new_card.locator("[data-action='update']").count() == 0, "no update for a stick without BC2 firmware")
     check(new_card.locator("[data-action='install']").inner_text().strip() == "Install firmware", "the new stick offers Install firmware")
     check(s.page.is_visible("#stick-hint"), "two sticks without a choice show the hint")
@@ -81,13 +85,13 @@ try:
     s.page.wait_for_selector("#stick-job[data-phase='writing']", timeout=15000)
     s.shot("stick-firmware-writing-en-desktop")
     s.page.wait_for_selector("#stick-job[data-state='done']", timeout=60000)
-    check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "the new stick answers with 0.4.0 after the flash")
+    check(s.page.inner_text("#stick-job-new").strip() == BUNDLED, f"the new stick answers with {BUNDLED} after the flash")
     check(s.page.inner_text("#stick-job-old").strip() == "none", "old -> new: no firmware before")
-    s.page.wait_for_function("document.querySelector(\"[data-mac='%s'] .stick-state\").textContent.includes('0.4.0')" % NEW_MAC, timeout=10000)
+    s.page.wait_for_function("document.querySelector(\"[data-mac='%s'] .stick-state\").textContent.includes('%s')" % (NEW_MAC, BUNDLED), timeout=10000)
     check(new_card.locator("[data-action='install']").inner_text().strip() == "Reinstall firmware", "the flashed stick now offers a reinstall")
     s.shot("stick-firmware-done-en-desktop")
 
-    # reinstall on the same stick: it runs 0.4.0 now, so the job has to report 0.4.0 as the firmware before (regression: it showed "none")
+    # reinstall on the same stick: it runs the bundled version now, so the job has to report it as the firmware before (regression: it showed "none")
     new_card.locator("[data-action='install']").click()
     s.page.wait_for_selector("#stick-confirm")
     if s.page.locator("#stick-overwrite").count() and s.page.is_disabled("#stick-start"):
@@ -96,8 +100,8 @@ try:
     # the panel still shows the finished first job until the new one replaces it: wait for the new job to write, then to finish
     s.page.wait_for_selector("#stick-job[data-phase='writing']", timeout=15000)
     s.page.wait_for_selector("#stick-job[data-state='done']", timeout=60000)
-    check(s.page.inner_text("#stick-job-old").strip() == "0.4.0", "reinstall: the firmware before is 0.4.0, not none")
-    check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "reinstall: the stick answers with 0.4.0 again")
+    check(s.page.inner_text("#stick-job-old").strip() == BUNDLED, f"reinstall: the firmware before is {BUNDLED}, not none")
+    check(s.page.inner_text("#stick-job-new").strip() == BUNDLED, f"reinstall: the stick answers with {BUNDLED} again")
 
     # own file: upload the bundled image of the package (about 0.5 MB) through the file input and install it (task 242 follow-up: upload limits)
     bundled = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "firmware", "stick")
@@ -115,7 +119,7 @@ try:
     s.page.click("#stick-start")
     s.page.wait_for_selector("#stick-job[data-phase='writing']", timeout=15000)
     s.page.wait_for_selector("#stick-job[data-state='done']", timeout=60000)
-    check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "the stick answers with 0.4.0 after the own-file install")
+    check(s.page.inner_text("#stick-job-new").strip() == BUNDLED, f"the stick answers with {BUNDLED} after the own-file install")
 
     # an image chosen for the last install is gone when the next install is opened
     new_card.locator("[data-action='install']").click()
