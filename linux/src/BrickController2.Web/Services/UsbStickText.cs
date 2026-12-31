@@ -49,4 +49,106 @@ public static class UsbStickText
         LinuxUsbAdvertiserMode.Only => L["Stick only"],
         _ => off,
     };
+
+    /// <summary>
+    /// What is known about one stick, in one line.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="stick">The stick.</param>
+    public static string StickState(IStringLocalizer<Strings> L, StickCandidateInfo stick) => stick.State switch
+    {
+        StickCandidateState.InUse => L["In use for advertising: firmware {0}", stick.Firmware ?? "?"],
+        StickCandidateState.Bc2Firmware => L["BC2 firmware {0} (protocol {1})", stick.Firmware ?? "?", stick.Protocol ?? "?"],
+        StickCandidateState.Incompatible => L["BC2 firmware with an incompatible protocol version"],
+        StickCandidateState.NoAnswer => L["No BC2 firmware (the stick does not answer)"],
+        StickCandidateState.Busy => L["The port is held by another program"],
+        StickCandidateState.Flashing => L["Being flashed"],
+        _ => L["Not checked yet"],
+    };
+
+    /// <summary>
+    /// The hint about how the stick for advertising is chosen; null when there is nothing to say (no stick, or one stick).
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="status">What the stick service reports.</param>
+    public static string? ChoiceHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Choice switch
+    {
+        StickChoice.Pinned => L["BC2 advertises through the chosen stick {0}.", status.PreferredId ?? "?"],
+        StickChoice.PinnedMissing => L["The chosen stick {0} is not plugged in: BC2 uses no stick.", status.PreferredId ?? "?"],
+        StickChoice.AutomaticMultiple => L["{0} sticks are plugged in and none is chosen: BC2 uses the one with the lowest MAC address ({1}). Choose one with \"Use for advertising\".",
+            status.Candidates.Count, status.ChosenId ?? "?"],
+        _ => null,
+    };
+
+    /// <summary>
+    /// The step of a flash job.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="phase">The phase.</param>
+    public static string Phase(IStringLocalizer<Strings> L, StickFlashPhase phase) => phase switch
+    {
+        StickFlashPhase.Resolving => L["Looking up the stick"],
+        StickFlashPhase.Prechecking => L["Checking chip, MAC address and flash size"],
+        StickFlashPhase.Writing => L["Writing the image"],
+        StickFlashPhase.Waiting => L["Waiting for the stick to come back"],
+        StickFlashPhase.Verifying => L["Asking the stick for its firmware"],
+        StickFlashPhase.Done => L["Done"],
+        _ => L["Failed"],
+    };
+
+    /// <summary>
+    /// Where an image comes from.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="origin">The origin.</param>
+    public static string Origin(IStringLocalizer<Strings> L, StickImageOrigin origin) => origin switch
+    {
+        StickImageOrigin.Bundled => L["Bundled image"],
+        StickImageOrigin.Release => L["Newest release"],
+        _ => L["Own file"],
+    };
+
+    /// <summary>
+    /// A readable sentence for an error code of the flasher; the message of the exception itself (English) when the code has no text.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="code">Stable error code.</param>
+    /// <param name="message">The English message.</param>
+    public static string Error(IStringLocalizer<Strings> L, string code, string message) => code switch
+    {
+        "esptool_missing" => L["esptool is not installed. Install the stick tools with install-linux.sh --with-stick-tools."],
+        "sets_in_use" => L["Devices advertise through this stick: disconnect them first."],
+        "flash_busy" => L["Another firmware job is still running."],
+        "target_not_found" => L["The stick is not plugged in (any more)."],
+        "target_ambiguous" => L["More than one stick is plugged in: choose the stick to flash."],
+        "target_no_mac" => L["This stick reports no MAC address, so it cannot be told apart safely and is not flashed."],
+        "stick_busy" => L["The port of the stick is held by another program."],
+        "not_esp32s3" => L["This is not an ESP32-S3: nothing was written."],
+        "mac_mismatch" => L["esptool talked to another stick than the chosen one: nothing was written."],
+        "flash_too_small" => L["The flash of the stick is too small for this image: nothing was written."],
+        "precheck_failed" => L["esptool could not read the stick: nothing was written. Unplug the stick, hold its button while plugging it in and try again."],
+        "flash_failed" => L["Writing failed or the stick did not answer afterwards. Unplug it, hold its button while plugging it in and flash again."],
+        "sha_mismatch" => L["The checksum of the image does not match: nothing was written."],
+        "invalid_image" => L["This is not a valid firmware image for the ESP32-S3."],
+        "no_bundled_image" => L["The package contains no firmware image."],
+        "release_unavailable" => L["The newest release cannot be installed (no release, no checksum or offline)."],
+        "needs_confirmation_overwrite" or "needs_confirmation_foreign_image" => L["Confirm that the current firmware may be overwritten."],
+        _ => message,
+    };
+
+    /// <summary>
+    /// The answer of "Check for updates".
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="check">The check result.</param>
+    public static string ReleaseCheck(IStringLocalizer<Strings> L, StickReleaseCheck check) => check.Code switch
+    {
+        "ok" => L["Newest release: {0}", check.Image?.Tag ?? "?"],
+        "no_checksum" => L["Release {0} has no checksum: it is not offered for installation.", check.Image?.Tag ?? "?"],
+        "no_asset" => L["The newest release has no stick image."],
+        "no_release" => L["There is no release yet."],
+        "offline" => L["GitHub cannot be reached."],
+        "rate_limited" => L["GitHub refused the request, try again later."],
+        _ => L["The answer of GitHub could not be read."],
+    };
 }

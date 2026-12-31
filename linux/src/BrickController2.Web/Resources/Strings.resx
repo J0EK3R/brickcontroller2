@@ -1129,4 +1129,235 @@
   <data name="Stick only" xml:space="preserve">
     <value>Stick only</value>
   </data>
+  <data name="Stick firmware" xml:space="preserve">
+    <value>Stick firmware</value>
+  </data>
+  <data name="No stick found" xml:space="preserve">
+    <value>No stick found</value>
+  </data>
+  <data name="no MAC address" xml:space="preserve">
+    <value>no MAC address</value>
+  </data>
+  <data name="in use for advertising" xml:space="preserve">
+    <value>in use for advertising</value>
+  </data>
+  <data name="chosen" xml:space="preserve">
+    <value>chosen</value>
+  </data>
+  <data name="flashing" xml:space="preserve">
+    <value>flashing</value>
+  </data>
+  <data name="Port" xml:space="preserve">
+    <value>Port</value>
+  </data>
+  <data name="Clear the choice" xml:space="preserve">
+    <value>Clear the choice</value>
+  </data>
+  <data name="Use for advertising" xml:space="preserve">
+    <value>Use for advertising</value>
+  </data>
+  <data name="Update to {0}" xml:space="preserve">
+    <value>Update to {0}</value>
+  </data>
+  <data name="Reinstall firmware" xml:space="preserve">
+    <value>Reinstall firmware</value>
+  </data>
+  <data name="Install firmware" xml:space="preserve">
+    <value>Install firmware</value>
+  </data>
+  <data name="Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Check for updates" xml:space="preserve">
+    <value>Check for updates</value>
+  </data>
+  <data name="Write firmware to the stick {0}" xml:space="preserve">
+    <value>Write firmware to the stick {0}</value>
+  </data>
+  <data name="Firmware image" xml:space="preserve">
+    <value>Firmware image</value>
+  </data>
+  <data name="Own file" xml:space="preserve">
+    <value>Own file</value>
+  </data>
+  <data name="This image is older than the installed firmware {0}: it is a downgrade." xml:space="preserve">
+    <value>This image is older than the installed firmware {0}: it is a downgrade.</value>
+  </data>
+  <data name="Install now" xml:space="preserve">
+    <value>Install now</value>
+  </data>
+  <data name="Firmware job" xml:space="preserve">
+    <value>Firmware job</value>
+  </data>
+  <data name="Stick" xml:space="preserve">
+    <value>Stick</value>
+  </data>
+  <data name="Firmware before" xml:space="preserve">
+    <value>Firmware before</value>
+  </data>
+  <data name="Firmware after" xml:space="preserve">
+    <value>Firmware after</value>
+  </data>
+  <data name="No bundled image" xml:space="preserve">
+    <value>No bundled image</value>
+  </data>
+  <data name="Bundled version {0}" xml:space="preserve">
+    <value>Bundled version {0}</value>
+  </data>
+  <data name="Bundled image {0}" xml:space="preserve">
+    <value>Bundled image {0}</value>
+  </data>
+  <data name="Newest release {0}" xml:space="preserve">
+    <value>Newest release {0}</value>
+  </data>
+  <data name="Newest release (use Check for updates first)" xml:space="preserve">
+    <value>Newest release (use Check for updates first)</value>
+  </data>
+  <data name="{0}: BC2 stick image {1}" xml:space="preserve">
+    <value>{0}: BC2 stick image {1}</value>
+  </data>
+  <data name="{0}: not a BC2 stick image" xml:space="preserve">
+    <value>{0}: not a BC2 stick image</value>
+  </data>
+  <data name="This stick does not run BC2 firmware. I confirm that its current firmware may be overwritten." xml:space="preserve">
+    <value>This stick does not run BC2 firmware. I confirm that its current firmware may be overwritten.</value>
+  </data>
+  <data name="The image is not a BC2 stick image. I confirm that it may be written." xml:space="preserve">
+    <value>The image is not a BC2 stick image. I confirm that it may be written.</value>
+  </data>
+  <data name="The choice was cleared." xml:space="preserve">
+    <value>The choice was cleared.</value>
+  </data>
+  <data name="BC2 now advertises through the stick {0}." xml:space="preserve">
+    <value>BC2 now advertises through the stick {0}.</value>
+  </data>
+  <data name="In use for advertising: firmware {0}" xml:space="preserve">
+    <value>In use for advertising: firmware {0}</value>
+  </data>
+  <data name="BC2 firmware {0} (protocol {1})" xml:space="preserve">
+    <value>BC2 firmware {0} (protocol {1})</value>
+  </data>
+  <data name="BC2 firmware with an incompatible protocol version" xml:space="preserve">
+    <value>BC2 firmware with an incompatible protocol version</value>
+  </data>
+  <data name="No BC2 firmware (the stick does not answer)" xml:space="preserve">
+    <value>No BC2 firmware (the stick does not answer)</value>
+  </data>
+  <data name="The port is held by another program" xml:space="preserve">
+    <value>The port is held by another program</value>
+  </data>
+  <data name="Being flashed" xml:space="preserve">
+    <value>Being flashed</value>
+  </data>
+  <data name="Not checked yet" xml:space="preserve">
+    <value>Not checked yet</value>
+  </data>
+  <data name="BC2 advertises through the chosen stick {0}." xml:space="preserve">
+    <value>BC2 advertises through the chosen stick {0}.</value>
+  </data>
+  <data name="The chosen stick {0} is not plugged in: BC2 uses no stick." xml:space="preserve">
+    <value>The chosen stick {0} is not plugged in: BC2 uses no stick.</value>
+  </data>
+  <data name="{0} sticks are plugged in and none is chosen: BC2 uses the one with the lowest MAC address ({1}). Choose one with &quot;Use for advertising&quot;." xml:space="preserve">
+    <value>{0} sticks are plugged in and none is chosen: BC2 uses the one with the lowest MAC address ({1}). Choose one with "Use for advertising".</value>
+  </data>
+  <data name="Looking up the stick" xml:space="preserve">
+    <value>Looking up the stick</value>
+  </data>
+  <data name="Checking chip, MAC address and flash size" xml:space="preserve">
+    <value>Checking chip, MAC address and flash size</value>
+  </data>
+  <data name="Writing the image" xml:space="preserve">
+    <value>Writing the image</value>
+  </data>
+  <data name="Waiting for the stick to come back" xml:space="preserve">
+    <value>Waiting for the stick to come back</value>
+  </data>
+  <data name="Asking the stick for its firmware" xml:space="preserve">
+    <value>Asking the stick for its firmware</value>
+  </data>
+  <data name="Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="Bundled image" xml:space="preserve">
+    <value>Bundled image</value>
+  </data>
+  <data name="Newest release" xml:space="preserve">
+    <value>Newest release</value>
+  </data>
+  <data name="esptool is not installed. Install the stick tools with install-linux.sh --with-stick-tools." xml:space="preserve">
+    <value>esptool is not installed. Install the stick tools with install-linux.sh --with-stick-tools.</value>
+  </data>
+  <data name="Devices advertise through this stick: disconnect them first." xml:space="preserve">
+    <value>Devices advertise through this stick: disconnect them first.</value>
+  </data>
+  <data name="Another firmware job is still running." xml:space="preserve">
+    <value>Another firmware job is still running.</value>
+  </data>
+  <data name="The stick is not plugged in (any more)." xml:space="preserve">
+    <value>The stick is not plugged in (any more).</value>
+  </data>
+  <data name="More than one stick is plugged in: choose the stick to flash." xml:space="preserve">
+    <value>More than one stick is plugged in: choose the stick to flash.</value>
+  </data>
+  <data name="This stick reports no MAC address, so it cannot be told apart safely and is not flashed." xml:space="preserve">
+    <value>This stick reports no MAC address, so it cannot be told apart safely and is not flashed.</value>
+  </data>
+  <data name="The port of the stick is held by another program." xml:space="preserve">
+    <value>The port of the stick is held by another program.</value>
+  </data>
+  <data name="This is not an ESP32-S3: nothing was written." xml:space="preserve">
+    <value>This is not an ESP32-S3: nothing was written.</value>
+  </data>
+  <data name="esptool talked to another stick than the chosen one: nothing was written." xml:space="preserve">
+    <value>esptool talked to another stick than the chosen one: nothing was written.</value>
+  </data>
+  <data name="The flash of the stick is too small for this image: nothing was written." xml:space="preserve">
+    <value>The flash of the stick is too small for this image: nothing was written.</value>
+  </data>
+  <data name="esptool could not read the stick: nothing was written. Unplug the stick, hold its button while plugging it in and try again." xml:space="preserve">
+    <value>esptool could not read the stick: nothing was written. Unplug the stick, hold its button while plugging it in and try again.</value>
+  </data>
+  <data name="Writing failed or the stick did not answer afterwards. Unplug it, hold its button while plugging it in and flash again." xml:space="preserve">
+    <value>Writing failed or the stick did not answer afterwards. Unplug it, hold its button while plugging it in and flash again.</value>
+  </data>
+  <data name="The checksum of the image does not match: nothing was written." xml:space="preserve">
+    <value>The checksum of the image does not match: nothing was written.</value>
+  </data>
+  <data name="This is not a valid firmware image for the ESP32-S3." xml:space="preserve">
+    <value>This is not a valid firmware image for the ESP32-S3.</value>
+  </data>
+  <data name="The package contains no firmware image." xml:space="preserve">
+    <value>The package contains no firmware image.</value>
+  </data>
+  <data name="The newest release cannot be installed (no release, no checksum or offline)." xml:space="preserve">
+    <value>The newest release cannot be installed (no release, no checksum or offline).</value>
+  </data>
+  <data name="Confirm that the current firmware may be overwritten." xml:space="preserve">
+    <value>Confirm that the current firmware may be overwritten.</value>
+  </data>
+  <data name="Newest release: {0}" xml:space="preserve">
+    <value>Newest release: {0}</value>
+  </data>
+  <data name="Release {0} has no checksum: it is not offered for installation." xml:space="preserve">
+    <value>Release {0} has no checksum: it is not offered for installation.</value>
+  </data>
+  <data name="The newest release has no stick image." xml:space="preserve">
+    <value>The newest release has no stick image.</value>
+  </data>
+  <data name="There is no release yet." xml:space="preserve">
+    <value>There is no release yet.</value>
+  </data>
+  <data name="GitHub cannot be reached." xml:space="preserve">
+    <value>GitHub cannot be reached.</value>
+  </data>
+  <data name="GitHub refused the request, try again later." xml:space="preserve">
+    <value>GitHub refused the request, try again later.</value>
+  </data>
+  <data name="The answer of GitHub could not be read." xml:space="preserve">
+    <value>The answer of GitHub could not be read.</value>
+  </data>
 </root>

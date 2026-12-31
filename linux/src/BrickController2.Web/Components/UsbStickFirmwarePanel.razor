@@ -1,0 +1,146 @@
+@* Firmware management of the USB advertiser stick: the list of the plugged in sticks, install / reinstall / update on a CHOSEN stick,
+   the choice of the stick BC2 advertises through, and the progress of the running job. The logic is in UsbStickFirmwarePanel.razor.cs. *@
+@using BrickController2.Linux.UsbStick
+@inherits PollingComponentBase
+
+<div class="stack" id="stick-firmware">
+    <h3 class="st-title">@L["Stick firmware"]</h3>
+
+    @if (_message is not null)
+    {
+        <div class="msg @(_messageIsError ? "err" : "info")" id="stick-message">@_message</div>
+    }
+
+    @if (Hint is { } hint)
+    {
+        <div class="msg warn" id="stick-hint">@hint</div>
+    }
+
+    @if (_status.Sticks is { Count: 0 })
+    {
+        <div class="card" id="stick-none"><p>@L["No stick found"]</p></div>
+    }
+    else
+    {
+        <div class="cards wide" id="stick-list">
+            @foreach (var stick in _status.Sticks ?? [])
+            {
+                <div class="card stick-card" data-mac="@stick.Mac" data-state="@stick.State.ToString().ToLowerInvariant()">
+                    <div class="row">
+                        <strong class="stick-mac">@(stick.Mac ?? L["no MAC address"])</strong>
+                        @if (stick.State == StickCandidateState.InUse)
+                        {
+                            <span class="badge ok" data-badge="in-use">@L["in use for advertising"]</span>
+                        }
+                        @if (stick.Preferred)
+                        {
+                            <span class="badge info" data-badge="chosen">@L["chosen"]</span>
+                        }
+                        @if (stick.State == StickCandidateState.Flashing)
+                        {
+                            <span class="badge warn" data-badge="flashing">@L["flashing"]</span>
+                        }
+                    </div>
+                    <dl class="kv" style="margin-top:6px">
+                        <dt>@L["State"]</dt><dd class="stick-state">@UsbStickText.StickState(L, stick)</dd>
+                        <dt>@L["Port"]</dt><dd>@stick.Candidate.Port @(stick.Candidate.ById is null ? "" : $"({stick.Candidate.ById})")</dd>
+                    </dl>
+                    <div class="actions">
+                        @if (stick.Mac is not null)
+                        {
+                            @if (stick.Preferred)
+                            {
+                                <button type="button" data-action="clear-choice" disabled="@Busy" @onclick="() => ChooseAsync(null)">@L["Clear the choice"]</button>
+                            }
+                            else
+                            {
+                                <button type="button" data-action="choose" disabled="@Busy" @onclick="() => ChooseAsync(stick.Mac)">@L["Use for advertising"]</button>
+                            }
+                            @if (UpdateOffered(stick) is { } update)
+                            {
+                                <button type="button" class="primary" data-action="update" disabled="@Busy" @onclick="() => Select(stick, update.Origin)">@L["Update to {0}", update.Version]</button>
+                            }
+                            <button type="button" data-action="install" disabled="@Busy" @onclick="() => Select(stick, StickImageOrigin.Bundled)">@(IsBc2(stick) ? L["Reinstall firmware"] : L["Install firmware"])</button>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+
+    <div class="row">
+        <button type="button" id="stick-refresh" disabled="@(Busy || _refreshing)" @onclick="RefreshAsync">@L["Refresh"]</button>
+        <button type="button" id="stick-check" disabled="@(Busy || _checking)" @onclick="CheckAsync">@L["Check for updates"]</button>
+        <span class="muted" id="stick-versions">@VersionsText</span>
+    </div>
+
+    @if (_pending is { } target)
+    {
+        <div class="card" id="stick-confirm">
+            <h3>@L["Write firmware to the stick {0}", target.Mac]</h3>
+            <p>@UsbStickText.StickState(L, target)</p>
+
+            <fieldset class="stack" style="border:0;padding:0;margin:0">
+                <legend class="muted">@L["Firmware image"]</legend>
+                <label class="row"><input type="radio" name="stick-origin" value="bundled" checked="@(_origin == StickImageOrigin.Bundled)" @onchange="() => SetOrigin(StickImageOrigin.Bundled)" />
+                    <span>@BundledText</span></label>
+                <label class="row"><input type="radio" name="stick-origin" value="release" checked="@(_origin == StickImageOrigin.Release)" disabled="@(!ReleaseInstallable)" @onchange="() => SetOrigin(StickImageOrigin.Release)" />
+                    <span>@ReleaseText</span></label>
+                <label class="row"><input type="radio" name="stick-origin" value="file" checked="@(_origin == StickImageOrigin.File)" @onchange="() => SetOrigin(StickImageOrigin.File)" />
+                    <span>@L["Own file"]</span></label>
+                @if (_origin == StickImageOrigin.File)
+                {
+                    <InputFile id="stick-upload" OnChange="OnUploadAsync" accept=".bin" />
+                    @if (_uploadInfo is not null)
+                    {
+                        <span class="muted" id="stick-upload-info">@UploadText</span>
+                    }
+                }
+            </fieldset>
+
+            @if (IsDowngrade)
+            {
+                <p class="msg warn" id="stick-downgrade">@L["This image is older than the installed firmware {0}: it is a downgrade.", target.Firmware ?? "?"]</p>
+            }
+
+            @if (NeedsConfirmation)
+            {
+                <label class="row">
+                    <input type="checkbox" id="stick-overwrite" checked="@_overwrite" @onchange="e => _overwrite = (bool)(e.Value ?? false)" />
+                    <span>@OverwriteText</span>
+                </label>
+            }
+
+            <div class="actions">
+                <button type="button" class="primary" id="stick-start" disabled="@(!CanStart)" @onclick="StartAsync">@L["Install now"]</button>
+                <button type="button" id="stick-cancel" @onclick="CancelPending">@C["Cancel"]</button>
+            </div>
+        </div>
+    }
+
+    @if (Job is { } job)
+    {
+        <div class="card" id="stick-job" data-state="@job.State.ToString().ToLowerInvariant()" data-phase="@job.Phase.ToString().ToLowerInvariant()">
+            <h3>@L["Firmware job"]</h3>
+            <p><strong id="stick-job-phase">@UsbStickText.Phase(L, job.Phase)</strong></p>
+            <div class="progress @(job.State == StickFlashState.Running && job.Phase != StickFlashPhase.Writing ? "busy" : "")"><i style="width:@(job.State == StickFlashState.Done ? 100 : job.Percent)%"></i></div>
+            <dl class="kv" style="margin-top:8px">
+                <dt>@L["Stick"]</dt><dd>@job.Target</dd>
+                <dt>@L["Firmware image"]</dt><dd>@UsbStickText.Origin(L, job.ImageOrigin) @(job.ImageVersion is null ? "" : job.ImageVersion)</dd>
+                <dt>@L["Firmware before"]</dt><dd id="stick-job-old">@(job.OldFirmware ?? L["none"])</dd>
+                @if (job.State == StickFlashState.Done)
+                {
+                    <dt>@L["Firmware after"]</dt><dd id="stick-job-new">@job.NewFirmware</dd>
+                }
+            </dl>
+            @if (job.State == StickFlashState.Failed)
+            {
+                <p class="msg err" id="stick-job-error" style="margin-top:8px">@UsbStickText.Error(L, job.ErrorCode ?? "flash_failed", job.Error ?? string.Empty)</p>
+            }
+            <details>
+                <summary>@L["Details"]</summary>
+                <pre class="log">@string.Join('\n', job.LogTail(40))</pre>
+            </details>
+        </div>
+    }
+</div>
