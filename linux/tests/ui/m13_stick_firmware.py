@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""
+M13 spec (task 242): the firmware panel of Settings, USB stick, with two fake sticks (see stick_rig.py).
+
+Starts its own host (the sticks have to exist before it starts) with --simulate, so it is not part of smoke-simulate.sh; run it with
+linux/scripts/smoke-stick.sh. It walks through: the list of both sticks, choosing the old stick for advertising, installing the bundled
+firmware on the NEW stick (progress, result), reinstalling it, and the 600 px / German views.
+
+Usage: m13_stick_firmware.py <host-dll> <screenshot-dir>
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+from stick_rig import NEW_MAC, OLD_MAC, StickRig
+from ui_common import Session, check
+
+dll, shots = sys.argv[1], sys.argv[2]
+os.makedirs(shots, exist_ok=True)
+port = int(os.environ.get("BC2_SMOKE_PORT", "8792"))
+base = f"http://127.0.0.1:{port}"
+folder = tempfile.mkdtemp(prefix="bc2-stick-ui-")
+rig = StickRig(folder)
+data = os.path.join(folder, "data")
+os.makedirs(data)
+host = subprocess.Popen(
+    ["dotnet", dll, "--simulate", "--require-token", "--data-dir", data, "--url", base],
+    env={**os.environ, **rig.environment()}, stdout=open(os.path.join(folder, "host.log"), "w"), stderr=subprocess.STDOUT)
+try:
+    for _ in range(80):
+        try:
+            urllib.request.urlopen(base + "/healthz", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.5)
+    else:
+        raise SystemExit("host did not start: " + open(os.path.join(folder, "host.log")).read())
+    token = open(os.path.join(data, "token")).read().strip()
+
+    s = Session(base, token, shots, "desktop", "light", locale="en-US")
+    s.goto("/settings/group-usbstick")
+    s.page.wait_for_selector("#stick-firmware")
+    check(s.wait_count(".stick-card", 2), "both sticks are listed")
+    # the sticks are asked once when the page opens: the old one answers, the new one has no BC2 firmware
+    s.page.wait_for_function("document.querySelector(\"[data-mac='%s'] .stick-state\").textContent.includes('No BC2 firmware')" % NEW_MAC, timeout=15000)
+    s.page.wait_for_function("document.querySelector(\"[data-mac='%s'] .stick-state\").textContent.includes('0.3.0')" % OLD_MAC, timeout=15000)
+    new_card = s.page.locator(f".stick-card[data-mac='{NEW_MAC}']")
+    old_card = s.page.locator(f".stick-card[data-mac='{OLD_MAC}']")
+    check("0.3.0" in old_card.inner_text(), "the old stick shows its firmware 0.3.0")
+    check(old_card.locator("[data-action='update']").count() == 1 and "0.4.0" in old_card.locator("[data-action='update']").inner_text(), "an update to 0.4.0 is offered for the old stick")
+    check(new_card.locator("[data-action='update']").count() == 0, "no update for a stick without BC2 firmware")
+    check(new_card.locator("[data-action='install']").inner_text().strip() == "Install firmware", "the new stick offers Install firmware")
+    check(s.page.is_visible("#stick-hint"), "two sticks without a choice show the hint")
+    s.shot("stick-firmware-list-en-desktop")
+
+    # choose the old stick for advertising (the predictable choice) before the new one is flashed
+    old_card.locator("[data-action='choose']").click()
+    s.page.wait_for_selector(f".stick-card[data-mac='{OLD_MAC}'] [data-badge='chosen']")
+    s.page.wait_for_selector("#stick-hint[data-choice='pinned']")
+    check(OLD_MAC in s.page.inner_text("#stick-hint"), "after the choice the hint names the chosen stick")
+    s.page.wait_for_selector(f".stick-card[data-mac='{OLD_MAC}'] [data-badge='in-use']")
+
+    # install the bundled firmware on the NEW stick: needs the overwrite confirmation
+    new_card.locator("[data-action='install']").click()
+    s.page.wait_for_selector("#stick-confirm")
+    check(NEW_MAC in s.page.inner_text("#stick-confirm h3"), "the confirmation names the target stick")
+    check(s.page.is_disabled("#stick-start"), "Install now stays disabled until the overwrite is confirmed")
+    s.shot("stick-firmware-confirm-en-desktop")
+    s.page.check("#stick-overwrite")
+    s.page.click("#stick-start")
+    s.page.wait_for_selector("#stick-job[data-phase='writing']", timeout=15000)
+    s.shot("stick-firmware-writing-en-desktop")
+    s.page.wait_for_selector("#stick-job[data-state='done']", timeout=60000)
+    check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "the new stick answers with 0.4.0 after the flash")
+    check(s.page.inner_text("#stick-job-old").strip() == "none", "old -> new: no firmware before")
+    s.page.wait_for_function("document.querySelector(\"[data-mac='%s'] .stick-state\").textContent.includes('0.4.0')" % NEW_MAC, timeout=10000)
+    check(new_card.locator("[data-action='install']").inner_text().strip() == "Reinstall firmware", "the flashed stick now offers a reinstall")
+    s.shot("stick-firmware-done-en-desktop")
+
+    # the stick in use was not touched: it is still connected and still the chosen one
+    check("0.3.0" in old_card.inner_text() and old_card.locator("[data-badge='in-use']").count() == 1, "the stick in use was not touched")
+    s.assert_no_errors("firmware panel en desktop")
+    s.close()
+
+    # 600 px and German views
+    s600 = Session(base, token, shots, "narrow", "light", locale="en-US")
+    s600.goto("/settings/group-usbstick")
+    s600.page.wait_for_selector("#stick-job")
+    s600.shot("stick-firmware-en-600px")
+    s600.assert_no_errors("firmware panel 600 px")
+    s600.close()
+
+    sde = Session(base, token, shots, "desktop", "light", locale="de-DE")
+    sde.goto("/settings/group-usbstick")
+    sde.page.wait_for_selector("#stick-job")
+    check("Stick-Firmware" in sde.page.inner_text("#stick-firmware") and "Firmware neu installieren" in sde.page.inner_text("#stick-firmware"), "the German panel is translated")
+    sde.shot("stick-firmware-de-desktop")
+    sde.page.locator(f".stick-card[data-mac='{NEW_MAC}'] [data-action='install']").click()
+    sde.page.wait_for_selector("#stick-confirm")
+    sde.shot("stick-firmware-confirm-de-desktop")
+    sde.assert_no_errors("firmware panel de")
+    sde.close()
+    print("m13 ok")
+finally:
+    host.terminate()
+    host.wait(timeout=10)
+    rig.close()

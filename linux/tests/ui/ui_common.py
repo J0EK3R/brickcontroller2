@@ -9,7 +9,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 # Viewports of the screenshot sweep: phone and desktop.
-VIEWPORTS = {"phone": {"width": 375, "height": 800}, "desktop": {"width": 1280, "height": 800}}
+VIEWPORTS = {"phone": {"width": 375, "height": 800}, "narrow": {"width": 600, "height": 900}, "desktop": {"width": 1280, "height": 800}}
 THEMES = ("light", "dark")
 
 
@@ -23,14 +23,14 @@ def check(condition, message):
 class Session:
     """A logged in browser session plus the console / network error collector every spec asserts on."""
 
-    def __init__(self, base, token, shots, viewport="desktop", theme="light"):
+    def __init__(self, base, token, shots, viewport="desktop", theme="light", locale=None):
         self.base = base.rstrip("/")
         self.token = token
         self.shots = shots
         self.errors = []
         self._pw = sync_playwright().start()
         self.browser = self._pw.chromium.launch()
-        self.context = self.browser.new_context(viewport=VIEWPORTS[viewport], color_scheme=theme)
+        self.context = self.browser.new_context(viewport=VIEWPORTS[viewport], color_scheme=theme, locale=locale)
         self.page = self.context.new_page()
         self.page.on("console", lambda m: self.errors.append(f"console {m.type}: {m.text}") if m.type == "error" else None)
         self.page.on("pageerror", lambda e: self.errors.append(f"pageerror: {e}"))
@@ -84,7 +84,7 @@ def sweep(base, token, shots, name, path, prepare=None):
 
     prepare(session) may click around before the shot is taken; the shot names are <name>-<viewport>-<theme>.
     """
-    for viewport in VIEWPORTS:
+    for viewport in ("phone", "desktop"):
         for theme in THEMES:
             s = Session(base, token, shots, viewport, theme)
             try:
