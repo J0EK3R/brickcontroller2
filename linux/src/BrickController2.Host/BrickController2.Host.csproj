@@ -36,6 +36,14 @@
     </PropertyGroup>
   </Target>
 
+  <!--
+    The firmware image of the USB advertiser stick (linux/firmware/stick, made by scripts/make-stick-firmware.sh) travels with the
+    program as firmware/stick next to the executable; the stick firmware catalog reads it there (offline baseline of the firmware management).
+  -->
+  <ItemGroup>
+    <None Include="..\..\firmware\stick\**" Link="firmware\stick\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="BrickController2.Linux.Tests" />
   </ItemGroup>
