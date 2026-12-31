@@ -106,12 +106,21 @@
                                         <Binding Path="Action.Channel" />
                                     </MultiBinding>
                                 </StackLayout.IsEnabled>
-                                <controls:ExtendedSlider Value="{Binding MaxServoAngle}" Minimum="0" Maximum="180" Step="5"
+                                <controls:ExtendedSlider Value="{Binding MaxServoAngleSliderValue}" Minimum="0" Maximum="180" Step="5"
                                                          HorizontalOptions="FillAndExpand" MinimumTrackColor="LightGray" VerticalOptions="Center"/>
-                                <Label Text="{Binding MaxServoAngle, Converter={StaticResource IntValueToDegreeString}}" WidthRequest="35" HorizontalOptions="End" HorizontalTextAlignment="End" VerticalOptions="Center"/>
+                                <Label Text="{Binding MaxServoAngle, Converter={StaticResource IntValueToDegreeString}}" MinimumWidthRequest="35" HorizontalOptions="End" HorizontalTextAlignment="End" VerticalOptions="Center"/>
                                 <controls:FloatingActionButton Style="{StaticResource InlineActionButtonStyle}" Icon="settings_backup_restore" ToolTipProperties.Text="{extensions:Translate Reset}"
                                                                Command="{Binding ResetMaxServoAngleCommand}" Margin="10,0,0,0" VerticalOptions="Center"/>
                             </StackLayout>
+                            <!-- Larger range of devices that offer more than the slider: number field, turns and hint -->
+                            <VerticalStackLayout IsVisible="{Binding HasExtendedServoRange}" Margin="0, 0, 0, 5">
+                                <HorizontalStackLayout Spacing="10">
+                                    <Entry Text="{Binding MaxServoAngleText}" Keyboard="Numeric" WidthRequest="110" VerticalOptions="Center" Completed="OnMaxServoAngleEntryFinished" Unfocused="OnMaxServoAngleEntryFinished"/>
+                                    <Label Text="°" VerticalOptions="Center"/>
+                                    <Label Text="{Binding MaxServoAngleTurnsText}" VerticalOptions="Center"/>
+                                </HorizontalStackLayout>
+                                <Label Text="{extensions:Translate ServoRangeLongMoveHint}" FontSize="Small" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}"/>
+                            </VerticalStackLayout>
                             <Grid ColumnDefinitions="3*,3*,2*,3*,3*" ColumnSpacing="{OnIdiom 8, Desktop=25}" >
                                 <Button Grid.Column="0" Text="-100%" Style="{StaticResource TextButtonStyle}" Command="{Binding ServoTestCommand}" CommandParameter="-1.0" Padding="0"/>
                                 <Button Grid.Column="1" Text="-50%" Style="{StaticResource TextButtonStyle}" Command="{Binding ServoTestCommand}" CommandParameter="-0.5"/>

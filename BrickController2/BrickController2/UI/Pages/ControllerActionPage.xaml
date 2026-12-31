@@ -133,7 +133,7 @@
                             </Grid>
 
                             <!-- Max servo angle setting -->
-                            <Grid ColumnSpacing="6" Margin="0,10" RowDefinitions="*,*">
+                            <Grid ColumnSpacing="6" Margin="0,10" RowDefinitions="*,Auto,*">
                                 <Grid.IsVisible>
                                     <MultiBinding Converter="{StaticResource DeviceAndChannelOutputTypeToMaxServoAngleVisible}">
                                         <Binding Path="SelectedDevice" />
@@ -148,12 +148,21 @@
 
                                 <Label Grid.Column="0" Text="{extensions:Translate ServoAngle}"/>
                                 <StackLayout Grid.Column="1" Orientation="Horizontal">
-                                    <controls:ExtendedSlider Value="{Binding Action.MaxServoAngle}" Minimum="0" Maximum="180" Step="5" HorizontalOptions="FillAndExpand" MinimumTrackColor="LightGray"/>
-                                    <Label Text="{Binding Action.MaxServoAngle}" WidthRequest="35" HorizontalOptions="End" HorizontalTextAlignment="End"/>
+                                    <controls:ExtendedSlider Value="{Binding MaxServoAngleSliderValue}" Minimum="0" Maximum="180" Step="5" HorizontalOptions="FillAndExpand" MinimumTrackColor="LightGray"/>
+                                    <Label Text="{Binding Action.MaxServoAngle}" MinimumWidthRequest="35" HorizontalOptions="End" HorizontalTextAlignment="End"/>
                                     <Label Text="°"/>
                                 </StackLayout>
-                                <Label Grid.Column="0" Grid.Row="1" Text="{extensions:Translate BaseAngle}"/>
-                                <StackLayout Grid.Column="1" Grid.Row="1"  Orientation="Horizontal">
+                                <!-- Larger range of devices that offer more than the slider: number field, turns and hint -->
+                                <VerticalStackLayout Grid.Column="1" Grid.Row="1" IsVisible="{Binding HasExtendedServoRange}">
+                                    <HorizontalStackLayout Spacing="10">
+                                        <Entry Text="{Binding MaxServoAngleText}" Keyboard="Numeric" WidthRequest="110" VerticalOptions="Center" Completed="OnMaxServoAngleEntryFinished" Unfocused="OnMaxServoAngleEntryFinished"/>
+                                        <Label Text="°" VerticalOptions="Center"/>
+                                        <Label Text="{Binding MaxServoAngleTurnsText}" VerticalOptions="Center"/>
+                                    </HorizontalStackLayout>
+                                    <Label Text="{extensions:Translate ServoRangeLongMoveHint}" FontSize="Small" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}"/>
+                                </VerticalStackLayout>
+                                <Label Grid.Column="0" Grid.Row="2" Text="{extensions:Translate BaseAngle}"/>
+                                <StackLayout Grid.Column="1" Grid.Row="2"  Orientation="Horizontal">
                                     <controls:ExtendedSlider Value="{Binding Action.ServoBaseAngle}" Minimum="-180" Maximum="179" Step="5" HorizontalOptions="FillAndExpand" MinimumTrackColor="LightGray"/>
                                     <Label Text="{Binding Action.ServoBaseAngle}" WidthRequest="35" HorizontalOptions="End" HorizontalTextAlignment="End"/>
                                     <Label Text="°"/>

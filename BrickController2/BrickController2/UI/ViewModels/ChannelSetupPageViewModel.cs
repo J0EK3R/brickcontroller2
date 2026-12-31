@@ -32,6 +32,11 @@ namespace BrickController2.UI.ViewModels
         private readonly TimeProvider _timeProvider;
 
         private int _maxServoAngle;
+
+        /// <summary>
+        /// Text typed into the number field and not committed yet (null = nothing pending).
+        /// </summary>
+        private string? _pendingAngleText;
         private int _servoBaseAngle;
         private int _stepperAngle;
 
@@ -52,7 +57,10 @@ namespace BrickController2.UI.ViewModels
             Device = parameters.Get<Device>("device");
             Action = parameters.Get<ControllerAction>("controlleraction");
             IsChannelTest = parameters.Get("ischanneltest", false);
-            MaxServoAngle = Action.MaxServoAngle;
+            // a creation made for a device with a larger range must not exceed the range of this device
+            MaxServoAngle = Action.ChannelOutputType == ChannelOutputType.ServoMotor
+                ? ServoAngleRange.ClampToLimit(Action.MaxServoAngle, Device.GetMaxServoAngleLimit(Action.Channel))
+                : Action.MaxServoAngle;
             ServoBaseAngle = Action.ServoBaseAngle;
             StepperAngle = Action.StepperAngle;
 
@@ -85,8 +93,80 @@ namespace BrickController2.UI.ViewModels
         public int MaxServoAngle
         {
             get { return _maxServoAngle; }
-            set { _maxServoAngle = value; RaisePropertyChanged(); ResetMaxServoAngleCommand.RaiseCanExecuteChanged(); }
+            set
+            {
+                _maxServoAngle = value;
+                // a typed text that was not committed yet is obsolete now
+                _pendingAngleText = null;
+                RaisePropertyChanged();
+                RaisePropertyChanged(nameof(MaxServoAngleSliderValue));
+                RaisePropertyChanged(nameof(MaxServoAngleText));
+                RaisePropertyChanged(nameof(MaxServoAngleTurnsText));
+                ResetMaxServoAngleCommand.RaiseCanExecuteChanged();
+            }
         }
+
+        /// <summary>
+        /// Largest max servo angle (degrees) the device offers for the channel.
+        /// </summary>
+        public int MaxServoAngleLimit => Device.GetMaxServoAngleLimit(Action.Channel);
+
+        /// <summary>
+        /// True if the device offers more than the slider range, the number field and the hint are shown then.
+        /// </summary>
+        public bool HasExtendedServoRange => ServoAngleRange.IsExtended(MaxServoAngleLimit);
+
+        /// <summary>
+        /// Slider binding: shows a stored larger value as full scale. The slider must not be bound to
+        /// <see cref="MaxServoAngle"/> directly, it would coerce a larger value to its maximum and overwrite it.
+        /// </summary>
+        public int MaxServoAngleSliderValue
+        {
+            get { return ServoAngleRange.ToSliderValue(_maxServoAngle); }
+            set { MaxServoAngle = value; }
+        }
+
+        /// <summary>
+        /// Text of the number field. While the user types, the text is only remembered: nothing is parsed and the
+        /// property is not raised, so the field is never rewritten under the cursor. The text is applied by
+        /// <see cref="CommitMaxServoAngleText"/> (Completed / Unfocused of the field and at the start of every command
+        /// that uses the value, because a toolbar tap does not reliably unfocus the field first).
+        /// </summary>
+        public string MaxServoAngleText
+        {
+            get { return _pendingAngleText ?? _maxServoAngle.ToString(CultureInfo.InvariantCulture); }
+            set { _pendingAngleText = value; }
+        }
+
+        /// <summary>
+        /// Applies the typed text (limited to 1..limit), empty or invalid text falls back to the stored value.
+        /// The field is refreshed once afterwards. Does nothing if the user did not type.
+        /// </summary>
+        public void CommitMaxServoAngleText()
+        {
+            if (_pendingAngleText is null)
+            {
+                return;
+            }
+
+            var angle = ServoAngleRange.Commit(_pendingAngleText, _maxServoAngle, MaxServoAngleLimit);
+            _pendingAngleText = null;
+
+            if (angle != _maxServoAngle)
+            {
+                MaxServoAngle = angle;
+            }
+            else
+            {
+                RaisePropertyChanged(nameof(MaxServoAngleText));
+            }
+        }
+
+        /// <summary>
+        /// The max servo angle as turns, shown next to the number field.
+        /// </summary>
+        public string MaxServoAngleTurnsText
+            => string.Format(CultureInfo.CurrentCulture, Translate("ServoTurns"), ServoAngleRange.FormatTurns(_maxServoAngle, CultureInfo.CurrentCulture));
         public int StepperAngle
         {
             get { return _stepperAngle; }
@@ -133,6 +213,7 @@ namespace BrickController2.UI.ViewModels
         public override async void OnDisappearing()
         {
             _isDisappearing = true;
+            CommitMaxServoAngleText();
             base.OnDisappearing();
 
             if (_connectionTokenSource is not null && _connectionTask is not null)
@@ -219,6 +300,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task SaveChannelSettingsAsync()
         {
+            CommitMaxServoAngleText();
             if (Action.ChannelOutputType == ChannelOutputType.ServoMotor)
             {
                 Action.MaxServoAngle = MaxServoAngle;
@@ -234,6 +316,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task AutoCalibrateServoAsync()
         {
+            CommitMaxServoAngleText();
             try
             {
                 await EnforceDisabledChannelOutputProcessing();
@@ -260,6 +343,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task ResetServoBaseAngleAsync()
         {
+            CommitMaxServoAngleText();
             try
             {
                 await EnforceDisabledChannelOutputProcessing();
@@ -295,6 +379,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task TestChannelAsync(string parameter, bool reset = true)
         {
+            CommitMaxServoAngleText();
             try
             {
                 var value = Convert.ToSingle(parameter, CultureInfo.InvariantCulture);

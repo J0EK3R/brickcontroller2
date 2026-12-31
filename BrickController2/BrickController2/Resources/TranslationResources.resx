@@ -636,6 +636,12 @@
   <data name="ServoAngle" xml:space="preserve">
     <value>Servo range</value>
   </data>
+  <data name="ServoRangeLongMoveHint" xml:space="preserve">
+    <value>Large angles mean many turns (1000 turns: about 8 minutes with an XL motor). If the connection is lost, the motor runs on to its target and cannot be stopped.</value>
+  </data>
+  <data name="ServoTurns" xml:space="preserve">
+    <value>{0} turns</value>
+  </data>
   <data name="HelpBack" xml:space="preserve">
     <value>Previous page</value>
   </data>
