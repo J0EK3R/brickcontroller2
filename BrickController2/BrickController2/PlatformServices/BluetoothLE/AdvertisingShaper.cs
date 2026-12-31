@@ -34,7 +34,7 @@ namespace BrickController2.PlatformServices.BluetoothLE
     /// A set that has no owner any more is given to another stream or stopped.
     /// </para>
     /// </summary>
-    public sealed class AdvertisingShaper : IDisposable
+    public sealed class AdvertisingShaper : IDisposable, IAdvertisingShaperDiagnostics
     {
         private readonly Func<AdvertisingKind, IAdvertisingSlot?> _slotFactory;
         private readonly AdvertisingShaperOptions _options;
@@ -118,6 +118,23 @@ namespace BrickController2.PlatformServices.BluetoothLE
         /// Creates a stream, the advertiser of one device (handler). It does nothing until it is started.
         /// </summary>
         public IBluetoothLEAdvertiserDevice CreateStream() => new AdvertisingStream(this);
+
+        /// <inheritdoc />
+        public AdvertisingShaperStatus GetStatus()
+        {
+            lock (_lock)
+            {
+                return new AdvertisingShaperStatus(
+                    _streams.Count,
+                    _slots.Count(s => s.Kind == AdvertisingKind.NonConnectable),
+                    _slots.Count(s => s.Kind == AdvertisingKind.Connectable),
+                    _limit == int.MaxValue ? null : _limit,
+                    _multiplexing,
+                    _overloaded,
+                    _options.MaxSets,
+                    (int)_options.Dwell.TotalMilliseconds);
+            }
+        }
 
         /// <summary>
         /// Stops all sets (also one that is just starting) and ends the pump. Never blocks. Safe to call several times.
