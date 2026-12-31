@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using BrickController2.Linux.UsbStick;
 using BrickController2.Web.Services;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.JSInterop;
 
 namespace BrickController2.Web.Components;
 
@@ -18,6 +18,9 @@ namespace BrickController2.Web.Components;
 public partial class UsbStickFirmwarePanel
 {
     private const long MaxUploadBytes = StickImageValidator.MaxBytes;
+
+    // Bytes fetched from the browser per call (base64 text is a third larger; every call is one SignalR message, limit 4 MB).
+    private const int UploadChunkBytes = 512 * 1024;
 
     private StickStatusSnapshot _status = null!;
     private StickCandidateInfo? _pending;
@@ -35,6 +38,8 @@ public partial class UsbStickFirmwarePanel
     [Inject] private LinuxStickService Stick { get; set; } = default!;
 
     [Inject] private StickFlasher Flasher { get; set; } = default!;
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -152,23 +157,47 @@ public partial class UsbStickFirmwarePanel
         _origin = origin;
         _overwrite = false;
         _message = null;
+        // the file input is new: an image chosen for an earlier install must not be written by accident
+        _upload = null;
+        _uploadInfo = null;
+        _uploadName = null;
     }
 
     private void SetOrigin(StickImageOrigin origin) => _origin = origin;
 
     private void CancelPending() => _pending = null;
 
-    private async Task OnUploadAsync(InputFileChangeEventArgs e)
+    /// <summary>
+    /// Reads the chosen file from the browser in pieces (the framework's InputFile stream does not deliver in this host) and inspects it.
+    /// A file over the size limit is refused before anything is transferred.
+    /// </summary>
+    private async Task OnUploadAsync(ChangeEventArgs e)
     {
         _upload = null;
         _uploadInfo = null;
         try
         {
-            using var stream = e.File.OpenReadStream(MaxUploadBytes);
+            var file = await JS.InvokeAsync<BrowserFile?>("bc2.fileInfo", "stick-upload");
+            if (file is null)
+            {
+                return;
+            }
+
+            if (file.Size > MaxUploadBytes)
+            {
+                Report(L["The file is larger than {0} MB.", MaxUploadBytes / 1024 / 1024], isError: true);
+                return;
+            }
+
             using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
+            for (long offset = 0; offset < file.Size; offset += UploadChunkBytes)
+            {
+                var chunk = await JS.InvokeAsync<string?>("bc2.readFileChunk", "stick-upload", offset, UploadChunkBytes);
+                buffer.Write(Convert.FromBase64String(chunk ?? string.Empty));
+            }
+
             _upload = buffer.ToArray();
-            _uploadName = e.File.Name;
+            _uploadName = file.Name;
             _uploadInfo = StickImageValidator.Inspect(_upload, null);
         }
         catch (StickToolException ex)
@@ -176,11 +205,19 @@ public partial class UsbStickFirmwarePanel
             _upload = null;
             Report(UsbStickText.Error(L, ex.Code, ex.Message), isError: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is JSException or FormatException)
         {
-            Report(UsbStickText.Error(L, "invalid_image", string.Empty), isError: true);
+            _upload = null;
+            Report(L["The file could not be read: {0}", ex.Message], isError: true);
         }
     }
+
+    /// <summary>
+    /// Name and size of the file the browser reports.
+    /// </summary>
+    /// <param name="Name">File name.</param>
+    /// <param name="Size">Size in bytes.</param>
+    private sealed record BrowserFile(string Name, long Size);
 
     private async Task RefreshAsync()
     {
