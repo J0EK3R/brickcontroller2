@@ -97,7 +97,7 @@ public sealed class StickTestAdvertiser
             Validate(start, info, interval);
 
             var lease = connection.TryAcquireLease()
-                ?? throw new StickToolException("no_free_set", $"All {info.MaxSets} sets of the stick are in use.");
+                ?? throw new StickToolException("no_free_set", $"All {info.UsableSets} sets of the stick are in use.");
             var flags = (byte)((start.FlagsAd ? StickProtocol.SetFlagsWithAdFlags : 0) | (start.Pdu << 1));
             try
             {

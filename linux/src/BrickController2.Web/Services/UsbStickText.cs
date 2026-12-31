@@ -11,7 +11,7 @@ namespace BrickController2.Web.Services;
 public static class UsbStickText
 {
     /// <summary>
-    /// The status line, for example "USB stick connected: firmware 0.2.2 on /dev/ttyACM1 (3 of 5 sets in use)".
+    /// The status line, for example "USB stick connected: firmware 0.2.2 on /dev/ttyACM1 (3 of 16 sets in use)".
     /// </summary>
     /// <param name="L">UI texts.</param>
     /// <param name="status">What the stick service reports.</param>
@@ -26,12 +26,16 @@ public static class UsbStickText
         return status.State switch
         {
             "connected" => L["Stick connected: firmware {0} on {1} ({2} of {3} sets in use)",
-                status.Firmware ?? "?", status.Port ?? "?", status.Sets.Count, status.Capabilities?.MaxSets ?? 0],
+                status.Firmware ?? "?", status.Port ?? "?", status.Sets.Count, UsableSets(status.Capabilities)],
             "lost" => L["Stick connection lost, trying to reconnect"],
             "incompatible" => L["The stick speaks an incompatible protocol version"],
             _ => required ? L["Stick required but not found"] : L["No stick found (using the kernel advertiser)"],
         };
     }
+
+    // Sets the host may use (virtual sets of a 1.3 stick); capabilities built without the field fall back to the plain set count.
+    private static int UsableSets(StickCapabilities? capabilities) =>
+        capabilities is null ? 0 : capabilities.UsableSets > 0 ? capabilities.UsableSets : capabilities.MaxSets;
 
     /// <summary>
     /// Name of a mode for the value of the settings row.

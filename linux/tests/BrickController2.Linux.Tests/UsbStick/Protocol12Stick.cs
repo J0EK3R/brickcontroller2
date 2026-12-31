@@ -48,6 +48,26 @@ internal sealed class Protocol12State
     public Dictionary<byte, int> Tuning { get; } = new() { [1] = 7, [2] = 0, [3] = 0 };
 
     /// <summary>
+    /// True when the fake firmware speaks protocol 1.3: it keeps the HELLO_RSP of the shared fake (minor 3 with the shaper block),
+    /// knows the shaper tuning keys 4..8 and answers GET_STATS with 60 bytes. False: protocol 1.2 with a 40 byte answer.
+    /// </summary>
+    public bool Shaper
+    {
+        get => _shaper;
+        set
+        {
+            _shaper = value;
+            // defaults of the shaper keys (shaperState is read only: 0 = direct)
+            if (value)
+            {
+                (Tuning[4], Tuning[5], Tuning[6], Tuning[7], Tuning[8]) = (1, 2, 3, 400, 0);
+            }
+        }
+    }
+
+    private bool _shaper;
+
+    /// <summary>
     /// The reset flag of every GET_STATS received.
     /// </summary>
     public List<bool> StatsResets { get; } = new();
@@ -118,7 +138,7 @@ internal sealed class Protocol12Transport : IStickTransport
         foreach (var frame in _fromStick.Feed(data))
         {
             var payload = frame.Payload.ToArray();
-            if (frame.Type == 0x81 && payload.Length > 8)
+            if (frame.Type == 0x81 && payload.Length > 8 && !_state.Shaper)
             {
                 payload[8] = 2;
             }
@@ -132,9 +152,10 @@ internal sealed class Protocol12Transport : IStickTransport
         if (request.Type == 0x20)
         {
             _state.StatsResets.Add(request.Payload[0] == 1);
-            var payload = new byte[40];
-            uint[] values = [120000, 5000, 2, 3, 4800, 1, 610, 1210, 2928000, 7];
-            for (var i = 0; i < values.Length; i++)
+            // protocol 1.3 appends slots 4800, completes 4790, timeouts 3, gap max 160 ms, stop_late 0 (golden vector of section 26)
+            var payload = new byte[_state.Shaper ? 60 : 40];
+            uint[] values = [120000, 5000, 2, 3, 4800, 1, 610, 1210, 2928000, 7, 4800, 4790, 3, 160, 0];
+            for (var i = 0; i < payload.Length / 4; i++)
             {
                 BitConverter.TryWriteBytes(payload.AsSpan(i * 4), values[i]);
             }
@@ -146,6 +167,11 @@ internal sealed class Protocol12Transport : IStickTransport
         if (!_state.Tuning.ContainsKey(key))
         {
             return StickFrameEncoder.Encode(0x80, request.Seq, [request.Type, 3]); // BAD_PARAM
+        }
+
+        if (request.Type == 0x22 && key == 8)
+        {
+            return StickFrameEncoder.Encode(0x80, request.Seq, [request.Type, 3]); // SHAPER_STATE is read only: BAD_PARAM
         }
 
         if (request.Type == 0x22)

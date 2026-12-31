@@ -20,7 +20,21 @@ namespace BrickController2.Linux.UsbStick;
 /// <param name="KeepAliveMs">Effective keep-alive timeout: the stick stops advertising when the host is silent for that long.</param>
 /// <param name="MaxDataWithFlags">Longest manufacturer data with the AD flags field.</param>
 /// <param name="MaxDataNoFlags">Longest manufacturer data without it.</param>
-public sealed record StickCapabilities(int MaxSets, int MinIntervalUnits, int MaxIntervalUnits, int KeepAliveMs, int MaxDataWithFlags, int MaxDataNoFlags);
+/// <param name="UsableSets">Set ids the host may use: the virtual sets of a 1.3 stick with the virtual set flag, else MaxSets (0 = not filled).</param>
+/// <param name="ShaperFlags">HELLO_RSP shaper_flags (bit0 virtual sets, bit1 send feedback), 0 for a stick older than 1.3.</param>
+/// <param name="MaxVirtualSets">Set ids the stick accepts with virtual sets on (0 = not reported).</param>
+/// <param name="PhysicalSets">Sets that really run continuously (0 = not reported).</param>
+public sealed record StickCapabilities(
+    int MaxSets,
+    int MinIntervalUnits,
+    int MaxIntervalUnits,
+    int KeepAliveMs,
+    int MaxDataWithFlags,
+    int MaxDataNoFlags,
+    int UsableSets = 0,
+    int ShaperFlags = 0,
+    int MaxVirtualSets = 0,
+    int PhysicalSets = 0);
 
 /// <summary>
 /// One consistent description of the stick for the web settings, the MCP tool and the status page.
@@ -410,7 +424,9 @@ public sealed class LinuxStickService : IDisposable
             status.State == UsbStickState.Connected ? info?.DeviceId : null,
             info is null || status.State != UsbStickState.Connected
                 ? null
-                : new StickCapabilities(info.MaxSets, info.MinInterval, info.MaxInterval, info.KeepAliveMs, info.MaxDataWithFlags, info.MaxDataNoFlags),
+                : new StickCapabilities(
+                    info.MaxSets, info.MinInterval, info.MaxInterval, info.KeepAliveMs, info.MaxDataWithFlags, info.MaxDataNoFlags,
+                    info.UsableSets, info.ShaperFlags, info.MaxVirtualSets, info.PhysicalSets),
             sets.OrderBy(s => s.SetId).ToList(),
             candidates);
     }
