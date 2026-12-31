@@ -102,6 +102,8 @@ public sealed class StickFirmwareCatalog
     /// </summary>
     public const string DirectoryVariable = "BC2_STICK_FIRMWARE_DIR";
 
+    private const int MaxRedirects = 5;
+
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
     private readonly Func<string> _directory;
@@ -119,7 +121,8 @@ public sealed class StickFirmwareCatalog
     public StickFirmwareCatalog(Func<string>? directory = null, Func<HttpMessageHandler>? handlerFactory = null, TimeProvider? clock = null)
     {
         _directory = directory ?? DefaultDirectory;
-        _handlerFactory = handlerFactory ?? (() => new SocketsHttpHandler());
+        // no automatic redirects: GetImageBytesAsync follows them itself and checks every hop
+        _handlerFactory = handlerFactory ?? (() => new SocketsHttpHandler { AllowAutoRedirect = false });
         _clock = clock ?? TimeProvider.System;
     }
 
@@ -244,23 +247,7 @@ public sealed class StickFirmwareCatalog
             throw new StickToolException("no_checksum", "The release gives no checksum for its image; it is not installed.");
         }
 
-        byte[] content;
-        try
-        {
-            using var client = NewClient(TimeSpan.FromSeconds(60));
-            using var response = await client.GetAsync(image.AssetUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength > StickImageValidator.MaxBytes)
-            {
-                throw new StickToolException("invalid_image", "The release image is larger than 8 MB.");
-            }
-
-            content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            throw new StickToolException("download_failed", "The release image could not be downloaded: " + ex.Message);
-        }
+        var content = await GetImageBytesAsync(image.AssetUrl, "release image", cancellationToken).ConfigureAwait(false);
 
         if (!string.Equals(Convert.ToHexString(SHA256.HashData(content)), image.Sha256, StringComparison.OrdinalIgnoreCase))
         {
@@ -269,6 +256,15 @@ public sealed class StickFirmwareCatalog
 
         return content;
     }
+
+    /// <summary>
+    /// Downloads an image from an address the caller named (https only, at most 8 MB, also across redirects).
+    /// </summary>
+    /// <param name="url">An https address.</param>
+    /// <param name="cancellationToken">Cancels the download.</param>
+    /// <exception cref="StickToolException">invalid_argument (not https), invalid_image (too large) or download_failed.</exception>
+    public Task<byte[]> DownloadUrlAsync(string url, CancellationToken cancellationToken = default)
+        => GetImageBytesAsync(url, "image", cancellationToken);
 
     /// <summary>
     /// The highest plain version among the bundled image and the image of the last release check (only an installable release counts).
@@ -338,11 +334,16 @@ public sealed class StickFirmwareCatalog
 
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return await ReadReleaseAsync(client, json, now, cancellationToken).ConfigureAwait(false);
+            return await ReadReleaseAsync(json, now, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (StickToolException ex)
+        {
+            // the checksum file could not be read safely (not https, too large, download failed)
+            return new StickReleaseCheck("failed", "The checksum of the release could not be read: " + ex.Message, null, now);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -357,7 +358,7 @@ public sealed class StickFirmwareCatalog
     /// <summary>
     /// Picks the merged image asset and its checksum (the <c>digest</c> field, else a <c>.sha256</c> sidecar asset).
     /// </summary>
-    private static async Task<StickReleaseCheck> ReadReleaseAsync(HttpClient client, string json, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<StickReleaseCheck> ReadReleaseAsync(string json, DateTimeOffset now, CancellationToken cancellationToken)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -377,8 +378,8 @@ public sealed class StickFirmwareCatalog
             var sidecar = assets.FirstOrDefault(a => a.GetProperty("name").GetString() == name + ".sha256");
             if (sidecar.ValueKind == JsonValueKind.Object)
             {
-                var text = await client.GetStringAsync(sidecar.GetProperty("browser_download_url").GetString()!, cancellationToken).ConfigureAwait(false);
-                sha = ParseSidecar(text);
+                var text = await GetImageBytesAsync(sidecar.GetProperty("browser_download_url").GetString()!, "checksum file", cancellationToken).ConfigureAwait(false);
+                sha = ParseSidecar(System.Text.Encoding.UTF8.GetString(text));
             }
         }
 
@@ -413,5 +414,75 @@ public sealed class StickFirmwareCatalog
         var client = new HttpClient(_handlerFactory(), disposeHandler: true) { Timeout = timeout };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("BrickController2-Linux");
         return client;
+    }
+
+    /// <summary>
+    /// Reads an image over https: redirects are followed by hand (at most 5) and every hop must be https again, and the body is
+    /// counted while it is read, so a server that lies about (or omits) Content-Length cannot make the host buffer more than 8 MB.
+    /// </summary>
+    private async Task<byte[]> GetImageBytesAsync(string url, string what, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new StickToolException("invalid_argument", $"The {what} address must be an https address.");
+        }
+
+        try
+        {
+            using var client = NewClient(TimeSpan.FromSeconds(60));
+            for (var hop = 0; hop <= MaxRedirects; hop++)
+            {
+                using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+                    or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
+                {
+                    var next = response.Headers.Location is { } location ? new Uri(uri, location) : null;
+                    if (next is null || next.Scheme != Uri.UriSchemeHttps)
+                    {
+                        throw new StickToolException("invalid_argument", $"The {what} download was redirected to an address that is not https.");
+                    }
+
+                    uri = next;
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                return await ReadLimitedAsync(response.Content, what, cancellationToken).ConfigureAwait(false);
+            }
+
+            throw new StickToolException("download_failed", $"The {what} download was redirected too often.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new StickToolException("download_failed", $"The {what} could not be downloaded: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Copies the body into memory and stops with invalid_image as soon as it exceeds the limit.
+    /// </summary>
+    private static async Task<byte[]> ReadLimitedAsync(HttpContent content, string what, CancellationToken cancellationToken)
+    {
+        var tooLarge = new StickToolException("invalid_image", $"The {what} is larger than {StickImageValidator.MaxBytes / 1024 / 1024} MB.");
+        if (content.Headers.ContentLength > StickImageValidator.MaxBytes)
+        {
+            throw tooLarge;
+        }
+
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > StickImageValidator.MaxBytes)
+            {
+                throw tooLarge;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
     }
 }

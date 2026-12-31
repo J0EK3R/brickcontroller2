@@ -8,6 +8,7 @@ firmware on the NEW stick (progress, result), reinstalling it, and the 600 px / 
 
 Usage: m13_stick_firmware.py <host-dll> <screenshot-dir>
 """
+import json
 import os
 import subprocess
 import sys
@@ -26,6 +27,9 @@ folder = tempfile.mkdtemp(prefix="bc2-stick-ui-")
 rig = StickRig(folder)
 data = os.path.join(folder, "data")
 os.makedirs(data)
+# the USB advertiser mode is Off by default; the stick in use is only shown as "advertising" when the host really uses the stick
+with open(os.path.join(data, "preferences.json"), "w") as handle:
+    json.dump({"\u001fUsbAdvertiser": "Auto"}, handle)
 host = subprocess.Popen(
     ["dotnet", dll, "--simulate", "--require-token", "--data-dir", data, "--url", base],
     env={**os.environ, **rig.environment()}, stdout=open(os.path.join(folder, "host.log"), "w"), stderr=subprocess.STDOUT)
@@ -68,6 +72,9 @@ try:
     s.page.wait_for_selector("#stick-confirm")
     check(NEW_MAC in s.page.inner_text("#stick-confirm h3"), "the confirmation names the target stick")
     check(s.page.is_disabled("#stick-start"), "Install now stays disabled until the overwrite is confirmed")
+    box = s.page.locator("#stick-overwrite").bounding_box()
+    text = s.page.locator("#stick-overwrite + span").bounding_box()
+    check(abs(box["y"] - text["y"]) < 12 and text["x"] > box["x"], "the overwrite checkbox and its text share one line")
     s.shot("stick-firmware-confirm-en-desktop")
     s.page.check("#stick-overwrite")
     s.page.click("#stick-start")

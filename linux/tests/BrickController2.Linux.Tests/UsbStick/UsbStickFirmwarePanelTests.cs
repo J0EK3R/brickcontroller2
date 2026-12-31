@@ -38,8 +38,9 @@ public sealed class UsbStickFirmwarePanelTests : IDisposable
     /// <summary>
     /// Renders the panel with the stick services of the rig; everything else (texts) comes from a full test host.
     /// </summary>
-    private async Task<string> RenderAsync(string language, string bundledVersion = "0.4.0")
+    private async Task<string> RenderAsync(string language, string bundledVersion = "0.4.0", LinuxUsbAdvertiserMode mode = LinuxUsbAdvertiserMode.Auto)
     {
+        _rig.Service.Mode = mode;
         File.WriteAllBytes(Path.Combine(_bundled, "fw.bin"), [0xE9]);
         File.WriteAllText(Path.Combine(_bundled, "manifest.json"),
             $$"""{"version":"{{bundledVersion}}","protocol":"1.3","chip":"esp32s3","flashSize":"8MB","sha256":"{{new string('0', 64)}}","file":"fw.bin"}""");
@@ -110,6 +111,20 @@ public sealed class UsbStickFirmwarePanelTests : IDisposable
         var html = await RenderAsync("en", bundledVersion: "0.1.0"); // the fake stick reports 0.1.0
 
         Card(html, StickRig.FirstMac).Should().Contain("Reinstall firmware").And.NotContain("data-action=\"update\"");
+    }
+
+    [Fact]
+    public async Task WithTheUsbAdvertiserOffThePanelDoesNotClaimThatTheStickAdvertises()
+    {
+        _rig.PlugAt("/dev/ttyACM0", NewMac).Silent = true;
+        await _rig.Service.SetPreferredAsync(StickRig.FirstMac);
+        await _rig.Service.EnsureConnectedAsync(forceProbe: true);
+
+        var off = await RenderAsync("en", mode: LinuxUsbAdvertiserMode.Off);
+        var auto = await RenderAsync("en", mode: LinuxUsbAdvertiserMode.Auto);
+
+        off.Should().Contain("chosen, but the USB advertiser is off").And.NotContain("BC2 advertises through").And.NotContain("data-badge=\"in-use\"").And.NotContain("In use for advertising");
+        auto.Should().Contain("BC2 advertises through the chosen stick").And.Contain("data-badge=\"in-use\"");
     }
 
     [Fact]
@@ -228,6 +243,33 @@ public sealed class UsbStickFirmwarePanelTests : IDisposable
             UsbStickText.ChoiceHint(L, Status(StickChoice.Pinned)).Should().Contain(NewMac);
             UsbStickText.ChoiceHint(L, Status(StickChoice.PinnedMissing)).Should().Contain("not plugged in");
             UsbStickText.ChoiceHint(L, Status(StickChoice.AutomaticMultiple)).Should().Contain("2 sticks").And.Contain(NewMac);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+            harness.Dispose();
+        }
+    }
+
+    [Fact]
+    public void WithTheUsbAdvertiserOffNothingSaysTheStickAdvertises()
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        var L = Texts("en", out var harness);
+        try
+        {
+            StickStatusSnapshot Status(StickChoice choice, LinuxUsbAdvertiserMode mode) => new(mode, "idle", null, null, null, null, null, null, [],
+                [new StickCandidate("/dev/ttyACM0", null, "303a", "1001", NewMac)], PreferredId: NewMac, Choice: choice, ChosenId: NewMac);
+            var inUse = new StickCandidateInfo(new StickCandidate("/dev/ttyACM0", null, "303a", "1001", NewMac), StickCandidateState.InUse, "0.4.0", "1.3", true);
+
+            var pinnedOff = UsbStickText.ChoiceHint(L, Status(StickChoice.Pinned, LinuxUsbAdvertiserMode.Off));
+            var pinnedAuto = UsbStickText.ChoiceHint(L, Status(StickChoice.Pinned, LinuxUsbAdvertiserMode.Auto));
+
+            pinnedOff.Should().Contain("USB advertiser is off").And.Contain(NewMac).And.NotContain("BC2 advertises through");
+            pinnedAuto.Should().Contain("BC2 advertises through the chosen stick");
+            UsbStickText.ChoiceHint(L, Status(StickChoice.AutomaticMultiple, LinuxUsbAdvertiserMode.Off)).Should().Contain("USB advertiser is off").And.NotContain("lowest MAC");
+            UsbStickText.StickState(L, inUse, LinuxUsbAdvertiserMode.Off).Should().NotContain("advertising");
+            UsbStickText.StickState(L, inUse, LinuxUsbAdvertiserMode.Auto).Should().Contain("advertising");
         }
         finally
         {

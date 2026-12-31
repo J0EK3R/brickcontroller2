@@ -183,14 +183,38 @@ public sealed class StickFlasher
 
         var target = ResolveTarget(_service.ListSticks(), request.Target);
         var inUse = _service.IsInUse(target);
-        var state = inUse ? StickCandidateState.InUse : (await _service.ProbeCandidateAsync(target).ConfigureAwait(false)).State;
-        RequireConfirmations(request, info, state);
-        if (inUse && _service.DeviceCount > 0)
-        {
-            throw new StickToolException("sets_in_use", "Devices of the host advertise through this stick: disconnect them first.");
-        }
 
-        var imagePath = await StoreImageAsync(image).ConfigureAwait(false);
+        // The stick is reserved before it is probed, so that neither the hot plug poll nor a device creation can open it between
+        // the probe and the write. A stick in use is reserved later: its live connection must not be disturbed by a refused request.
+        var reservation = inUse ? null : _service.ReserveStick(target);
+        try
+        {
+            var state = inUse ? StickCandidateState.InUse : (await _service.ProbeCandidateAsync(target).ConfigureAwait(false)).State;
+            RequireConfirmations(request, info, state);
+            if (inUse && _service.DeviceCount > 0)
+            {
+                throw new StickToolException("sets_in_use", "Devices of the host advertise through this stick: disconnect them first.");
+            }
+
+            reservation ??= _service.ReserveStick(target);
+            var imagePath = await StoreImageAsync(image).ConfigureAwait(false);
+            var job = CreateJob(target, origin, version);
+            var handedOver = reservation;
+            reservation = null; // the job owns the reservation from here on and releases it when it ends
+            _ = Task.Run(() => RunAsync(job, request, esptool, imagePath, info, inUse, handedOver));
+            return job;
+        }
+        finally
+        {
+            reservation?.Dispose(); // every refusal and failure before the hand-over
+        }
+    }
+
+    /// <summary>
+    /// Registers the job of a request that passed all checks (and refuses when another job started meanwhile).
+    /// </summary>
+    private StickFlashJob CreateJob(StickCandidate target, StickImageOrigin origin, string? version)
+    {
         var mac = StickSelection.NormalizeMac(target.Serial)!;
         var job = new StickFlashJob(Guid.NewGuid().ToString("N")[..12], mac, version, origin, () => Changed?.Invoke(this, EventArgs.Empty));
         lock (_lock)
@@ -200,9 +224,7 @@ public sealed class StickFlasher
             _latest = job;
         }
 
-        var oldFirmware = _service.GetStatus().Sticks?.FirstOrDefault(s => s.Mac == mac)?.Firmware;
-        job.SetOldFirmware(oldFirmware);
-        _ = Task.Run(() => RunAsync(job, request, esptool, imagePath, info, inUse));
+        job.SetOldFirmware(_service.GetStatus().Sticks?.FirstOrDefault(s => s.Mac == mac)?.Firmware);
         return job;
     }
 
@@ -243,20 +265,18 @@ public sealed class StickFlasher
     }
 
     /// <summary>
-    /// The steps of a job: reserve the target, check it with esptool, write, wait for the same MAC, ask it.
+    /// The steps of a job (the target is already reserved by StartAsync; the reservation ends here): check it with esptool, write, wait for the same MAC, ask it.
     /// </summary>
-    private async Task RunAsync(StickFlashJob job, StickFlashRequest request, string esptool, string imagePath, StickImageInfo image, bool targetInUse)
+    private async Task RunAsync(StickFlashJob job, StickFlashRequest request, string esptool, string imagePath, StickImageInfo image, bool targetInUse, IDisposable reservation)
     {
         var mac = job.Target!;
         var service = _service;
-        IDisposable? reservation = null;
         IDisposable? exclusive = null;
         var restoreConnection = targetInUse || service.PreferredId == mac;
         try
         {
             job.SetPhase(StickFlashPhase.Resolving);
             var candidate = FindByMac(mac) ?? throw new StickToolException("target_not_found", $"The stick {mac} is no longer plugged in.");
-            reservation = service.ReserveStick(candidate);
             if (targetInUse)
             {
                 // the port of the host's own connection has to be closed first; devices were refused in StartAsync
@@ -294,7 +314,7 @@ public sealed class StickFlasher
         }
         finally
         {
-            reservation?.Dispose();
+            reservation.Dispose();
             exclusive?.Dispose();
             if (restoreConnection)
             {
@@ -471,9 +491,12 @@ public sealed class StickFlasher
     }
 
     /// <summary>
-    /// The device name for esptool: the by-id link (it holds the MAC) when there is one, else the tty.
+    /// The device name for esptool: the by-id link (it holds the MAC and survives a renumbered tty).
     /// </summary>
-    private string EsptoolPortOf(StickCandidate candidate) => _service.EsptoolPath(candidate);
+    /// <exception cref="StickToolException">no_by_id_link: without the link the tty node would be used, and a renumbered tty could hit another stick.</exception>
+    private string EsptoolPortOf(StickCandidate candidate)
+        => _service.EsptoolPath(candidate)
+            ?? throw new StickToolException("no_by_id_link", $"The stick on {candidate.Port} has no /dev/serial/by-id link (is the udev rule installed?), so it cannot be addressed safely. Nothing was written.");
 
     /// <summary>
     /// Argument checks that need neither the stick nor the file.
@@ -541,7 +564,7 @@ public sealed class StickFlasher
 
         if (request.Url is not null)
         {
-            return (await DownloadAsync(request.Url).ConfigureAwait(false), StickImageOrigin.File, null);
+            return (await Catalog.DownloadUrlAsync(request.Url).ConfigureAwait(false), StickImageOrigin.File, null);
         }
 
         if (request.Origin == StickImageOrigin.Release)
@@ -571,33 +594,5 @@ public sealed class StickFlasher
         }
 
         return stored;
-    }
-
-    /// <summary>
-    /// Downloads an image over http(s), at most <see cref="MaxImageBytes"/>.
-    /// </summary>
-    private static async Task<byte[]> DownloadAsync(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-        {
-            throw new StickToolException("invalid_argument", "url must be an http or https address.");
-        }
-
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-        try
-        {
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength > MaxImageBytes)
-            {
-                throw new StickToolException("invalid_image", $"The download is larger than {MaxImageBytes / 1024 / 1024} MB.");
-            }
-
-            return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            throw new StickToolException("invalid_argument", $"Download failed: {ex.Message}");
-        }
     }
 }
