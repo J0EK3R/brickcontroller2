@@ -90,7 +90,7 @@
                     <span>@L["Own file"]</span></label>
                 @if (_origin == StickImageOrigin.File)
                 {
-                    <InputFile id="stick-upload" OnChange="OnUploadAsync" accept=".bin" />
+                    <input type="file" id="stick-upload" accept=".bin" @onchange="OnUploadAsync" />
                     @if (_uploadInfo is not null)
                     {
                         <span class="muted" id="stick-upload-info">@UploadText</span>

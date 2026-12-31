@@ -62,6 +62,24 @@ window.bc2 = {
       reader.readAsText(file);
     });
   },
+  // Name and size of the first file of a file input; null when nothing is chosen.
+  fileInfo: function (id) {
+    var input = document.getElementById(id);
+    var file = input && input.files && input.files[0];
+    return file ? { name: file.name, size: file.size } : null;
+  },
+  // Reads one slice of the first file of a file input as base64 (binary files are fetched in pieces so no single message is large).
+  readFileChunk: function (id, offset, length) {
+    var input = document.getElementById(id);
+    var file = input && input.files && input.files[0];
+    if (!file) { return Promise.resolve(null); }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result).substring(String(reader.result).indexOf(',') + 1)); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsDataURL(file.slice(offset, offset + length));
+    });
+  },
   // Full screen toggle of the play page.
   fullscreen: function () {
     if (document.fullscreenElement) { document.exitFullscreen(); }

@@ -1381,4 +1381,7 @@
   <data name="No free advertising slot on the USB stick and no kernel advertiser either." xml:space="preserve">
     <value>Kein freier Sendeplatz am USB-Stick und auch kein Kernel-Advertiser verfügbar.</value>
   </data>
+  <data name="The file is larger than {0} MB." xml:space="preserve">
+    <value>Die Datei ist größer als {0} MB.</value>
+  </data>
 </root>

@@ -99,6 +99,54 @@ try:
     check(s.page.inner_text("#stick-job-old").strip() == "0.4.0", "reinstall: the firmware before is 0.4.0, not none")
     check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "reinstall: the stick answers with 0.4.0 again")
 
+    # own file: upload the bundled image of the package (about 0.5 MB) through the file input and install it (task 242 follow-up: upload limits)
+    bundled = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "firmware", "stick")
+    bundled_file = os.path.join(bundled, json.load(open(os.path.join(bundled, "manifest.json")))["file"])
+    check(0.3e6 < os.path.getsize(bundled_file) < 1.5e6, "the bundled image is about 0.5 MB")
+    new_card.locator("[data-action='install']").click()
+    s.page.wait_for_selector("#stick-confirm")
+    s.page.check("input[name='stick-origin'][value='file']")
+    s.page.set_input_files("#stick-upload", bundled_file)
+    s.page.wait_for_selector("#stick-upload-info", timeout=30000)
+    check("BC2 stick image" in s.page.inner_text("#stick-upload-info"), "the uploaded image is recognised as a BC2 stick image")
+    s.shot("stick-firmware-upload-en-desktop")
+    if s.page.locator("#stick-overwrite").count() and s.page.is_disabled("#stick-start"):
+        s.page.check("#stick-overwrite")
+    s.page.click("#stick-start")
+    s.page.wait_for_selector("#stick-job[data-phase='writing']", timeout=15000)
+    s.page.wait_for_selector("#stick-job[data-state='done']", timeout=60000)
+    check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "the stick answers with 0.4.0 after the own-file install")
+
+    # an image chosen for the last install is gone when the next install is opened
+    new_card.locator("[data-action='install']").click()
+    s.page.wait_for_selector("#stick-confirm")
+    s.page.check("input[name='stick-origin'][value='file']")
+    s.page.wait_for_selector("#stick-upload")
+    check(s.page.locator("#stick-upload-info").count() == 0 and s.page.is_disabled("#stick-start"), "no stale upload is offered for the next install")
+    s.page.click("#stick-cancel")
+    s.page.wait_for_selector("#stick-confirm", state="detached")
+
+    # limits of the upload: the bundled image padded to exactly 8 MB gets through (the limit is inclusive), one byte more is refused with a message
+    limit = 8 * 1024 * 1024
+    for size, accepted in ((limit, True), (limit + 1, False)):
+        blob = os.path.join(folder, f"blob-{size}.bin")
+        with open(blob, "wb") as handle:
+            handle.write(open(bundled_file, "rb").read().ljust(size, b"\xff"))
+        new_card.locator("[data-action='install']").click()
+        s.page.wait_for_selector("#stick-confirm")
+        s.page.check("input[name='stick-origin'][value='file']")
+        s.page.set_input_files("#stick-upload", blob)
+        if accepted:
+            s.page.wait_for_selector("#stick-upload-info", timeout=30000)
+            check("BC2 stick image" in s.page.inner_text("#stick-upload-info"), "an 8 MB file passes the upload and is inspected")
+        else:
+            s.page.wait_for_selector("#stick-message", timeout=30000)
+            check(s.page.locator("#stick-upload-info").count() == 0, "a file over 8 MB gives no upload info")
+            check("larger than 8 MB" in s.page.inner_text("#stick-message"), "a file over 8 MB is refused with a message")
+            s.shot("stick-firmware-upload-too-large-en-desktop")
+        s.page.click("#stick-cancel")
+        s.page.wait_for_selector("#stick-confirm", state="detached")
+
     # the stick in use was not touched: it is still connected and still the chosen one
     check("0.3.0" in old_card.inner_text() and old_card.locator("[data-badge='in-use']").count() == 1, "the stick in use was not touched")
     s.assert_no_errors("firmware panel en desktop")
