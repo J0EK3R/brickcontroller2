@@ -29,6 +29,7 @@ internal sealed class StickRig : IDisposable
     {
         Locator = new FakeStickLocator();
         Preferences = new JsonPreferencesService(Path.Combine(_folder, "preferences.json"));
+        StickDirectory = new FakeStickDirectory(Locator, () => LinuxStickService.ReadPreferredId(Preferences));
         Service = NewService();
         if (plugged)
         {
@@ -37,6 +38,16 @@ internal sealed class StickRig : IDisposable
     }
 
     public FakeStickLocator Locator { get; }
+
+    /// <summary>
+    /// The identity layer on top of <see cref="Locator"/> (MACs, preferred stick, reservation); this is what the service sees.
+    /// </summary>
+    public FakeStickDirectory StickDirectory { get; }
+
+    /// <summary>
+    /// MAC of the stick on /dev/ttyACM1.
+    /// </summary>
+    public const string FirstMac = "9C:CC:01:E0:5E:1C";
 
     public JsonPreferencesService Preferences { get; }
 
@@ -53,7 +64,22 @@ internal sealed class StickRig : IDisposable
     {
         Stick = new FakeStickDevice(new ManualTimeProvider(), maxSets);
         Locator.Ports["/dev/ttyACM1"] = Stick;
+        StickDirectory.Serials["/dev/ttyACM1"] = FirstMac;
         return Stick;
+    }
+
+    /// <summary>
+    /// Plugs another stick (any firmware behaviour through the returned device) into a port.
+    /// </summary>
+    /// <param name="port">Device node, for example /dev/ttyACM0.</param>
+    /// <param name="mac">MAC of the board.</param>
+    /// <param name="maxSets">Sets of the fake firmware.</param>
+    public FakeStickDevice PlugAt(string port, string mac, int maxSets = 5)
+    {
+        var device = new FakeStickDevice(new ManualTimeProvider(), maxSets);
+        Locator.Ports[port] = device;
+        StickDirectory.Serials[port] = mac;
+        return device;
     }
 
     /// <summary>
@@ -105,5 +131,5 @@ internal sealed class StickRig : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    private LinuxStickService NewService() => new(Locator, Preferences, NullLoggerFactory.Instance, pollInterval: TimeSpan.FromMilliseconds(20), createProbeTimeout: TimeSpan.FromSeconds(30));
+    private LinuxStickService NewService() => new(StickDirectory, Preferences, NullLoggerFactory.Instance, pollInterval: TimeSpan.FromMilliseconds(20), createProbeTimeout: TimeSpan.FromSeconds(30));
 }
