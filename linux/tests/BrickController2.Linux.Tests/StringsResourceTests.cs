@@ -78,10 +78,10 @@ public partial class StringsResourceTests
         SourceFiles().SelectMany(f => pattern.Matches(File.ReadAllText(f)).Select(m => Unescape(m.Groups[1].Value))).ToHashSet();
 
     /// <summary>
-    /// Texts that the code looks up through data (list views, fixed settings topics) instead of a literal.
+    /// Texts that the code looks up through data (list views, fixed settings topics, the reasons of a refused connect) instead of a literal.
     /// </summary>
     private static IEnumerable<string> DataDrivenKeys(HashSet<string> coreEnglish)
-        => ListViewInfo.All.Select(i => i.Label).Concat(SettingsTopics.SourceTexts).Where(t => !coreEnglish.Contains(t));
+        => ListViewInfo.All.Select(i => i.Label).Concat(SettingsTopics.SourceTexts).Concat(BrickController2.Linux.UsbStick.StickConnectAttempt.AllTexts).Where(t => !coreEnglish.Contains(t));
 
     private static Dictionary<string, string> CoreEntries(string? culture)
     {

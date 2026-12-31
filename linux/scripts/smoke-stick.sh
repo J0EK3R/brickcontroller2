@@ -1,6 +1,7 @@
 #!/bin/sh
-# smoke-stick.sh: UI smoke test of the firmware panel (Settings, USB stick) with two fake sticks and a fake esptool, in a headless browser.
-# Starts its own host with --simulate (the fake sticks have to exist before it starts); stores screenshots in the given folder.
+# smoke-stick.sh: UI smoke tests with fake sticks, in a headless browser: the firmware panel of Settings, USB stick (m13: two sticks and
+# a fake esptool) and the "stick full" reason on a device page (m14: one stick with one set, mode Only).
+# Each spec starts its own host with --simulate (the fake sticks have to exist before it starts); screenshots go to the given folder.
 #
 # Usage: linux/scripts/smoke-stick.sh [screenshot-dir]
 # Needs a built host (dotnet build linux/BrickController2.Linux.slnx -c Release) and python playwright
@@ -13,4 +14,6 @@ shots=${1:-/tmp/bc2-stick-shots}
 python=${PLAYWRIGHT_PYTHON:-python3}
 dll="$root/linux/src/BrickController2.Host/bin/Release/net10.0/BrickController2.Host.dll"
 
-cd "$root/linux/tests/ui" && "$python" m13_stick_firmware.py "$dll" "$shots"
+cd "$root/linux/tests/ui"
+"$python" m13_stick_firmware.py "$dll" "$shots"
+"$python" m14_stick_full.py "$dll" "$shots"

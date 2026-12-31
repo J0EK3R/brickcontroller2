@@ -7,9 +7,17 @@ using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
+using BrickController2.Linux.UsbStick;
 using Microsoft.Extensions.Logging;
 
 namespace BrickController2.Web.Services;
+
+/// <summary>
+/// The outcome of a manual connect: the result of the device and, when the USB stick is the reason it failed, which refusal it was.
+/// </summary>
+/// <param name="Result">The connection result of the device.</param>
+/// <param name="StickRefusal">Set when every set of the stick was in use and the device ended without advertiser.</param>
+public sealed record ManualConnectResult(DeviceConnectionResult Result, StickRefusal StickRefusal);
 
 /// <summary>
 /// Holds the connections opened from the device page. A connection ends on request, after an idle timeout or when the
@@ -69,19 +77,33 @@ public sealed class ManualConnectionService : IAsyncDisposable
     /// <param name="startOutputProcessing">Whether the device's output processing runs (needed for servo and stepper).</param>
     /// <returns>The connection result of the device.</returns>
     public async Task<DeviceConnectionResult> ConnectAsync(Device device, string ownerCircuit, IReadOnlyList<ChannelConfiguration>? channelConfigurations = null, bool startOutputProcessing = true)
+        => (await ConnectDetailedAsync(device, ownerCircuit, channelConfigurations, startOutputProcessing).ConfigureAwait(false)).Result;
+
+    /// <summary>
+    /// Like <see cref="ConnectAsync"/>, and says whether the USB stick was the reason a failed connect failed. The refusal is
+    /// observed in the async flow of THIS connect only, so a device that failed earlier or at the same time elsewhere cannot
+    /// give this one a wrong reason.
+    /// </summary>
+    /// <param name="device">Device to connect.</param>
+    /// <param name="ownerCircuit">Circuit id of the browser that asks.</param>
+    /// <param name="channelConfigurations">Channel configuration (servo / stepper test); null = every channel a normal motor.</param>
+    /// <param name="startOutputProcessing">Whether the device's output processing runs (needed for servo and stepper).</param>
+    /// <returns>The connection result and the refusal of the stick, if it was one.</returns>
+    public async Task<ManualConnectResult> ConnectDetailedAsync(Device device, string ownerCircuit, IReadOnlyList<ChannelConfiguration>? channelConfigurations = null, bool startOutputProcessing = true)
     {
         var channels = channelConfigurations ?? Enumerable.Range(0, device.NumberOfChannels)
             .Select(channel => new ChannelConfiguration { Channel = channel, ChannelOutputType = ChannelOutputType.NormalMotor })
             .ToArray();
 
         _entries[device.Id] = new Entry(device, ownerCircuit);
+        using var attempt = StickConnectAttempt.Begin();
         var result = await device.ConnectAsync(false, OnDisconnected, channels, startOutputProcessing, true, _stop.Token).ConfigureAwait(false);
         if (result != DeviceConnectionResult.Ok)
         {
             _entries.TryRemove(device.Id, out _);
         }
 
-        return result;
+        return new ManualConnectResult(result, result == DeviceConnectionResult.Ok ? StickRefusal.None : attempt.Refusal);
     }
 
     /// <summary>

@@ -39,12 +39,22 @@ When every set is leased and another device type connects:
 
 | Mode | The new device | Where you see it |
 |---|---|---|
-| `Only` | Gets no advertiser: `connect` fails with `Error` (also on every retry, it is never reported as connected without an advertiser). | Warning in the journal ("USB stick has no free set (mode Only) ..."), the web error says "No free advertising slot on the USB stick (Only mode).", the stick status line and hint, MCP `usb_stick_status` (`full`, `setsInUse`, `setsTotal`, `devicesWithoutSlot`). |
-| `Auto` | Runs on the kernel advertiser (with the shaper when it is on). It stays there until it is connected again, a freed set is not taken over live. If the kernel advertiser is missing too it fails like `Only`. | Warning in the journal ("... the device uses the kernel advertiser"), hint "All sets of the stick are in use: further devices use the kernel advertiser.", `usb_stick_status.devicesOnKernel`. |
+| `Only` | Gets no advertiser: `connect` fails with `Error` (also on every retry, it is never reported as connected without an advertiser). | Warning in the journal ("USB stick has no free set (mode Only) ..."), a failed connect names the reason, on the web page ("No free advertising slot on the USB stick (Only mode). Release a device or set the stick mode to Auto.", also in German) and in the MCP error of `connect_device` (same sentence appended to `connect_failed`), the stick status line and hint, MCP `usb_stick_status` (`full`, `setsInUse`, `setsTotal`, `devicesWithoutSlot`). |
+| `Auto` | Runs on the kernel advertiser (with the shaper when it is on). It stays there until it is connected again, a freed set is not taken over live. If the kernel advertiser is missing too it fails like `Only`. | Warning in the journal ("... the device uses the kernel advertiser"), hint "All sets of the stick are in use: further devices use the kernel advertiser." with the number of advertisers that run there, `usb_stick_status.devicesOnKernel`. |
 | `Off` | Kernel advertiser, the stick is not asked. | |
 
-The warning of the connection ("USB stick: no free advertising set, all N sets in use") is logged at most once per 5 seconds and again after a
-set was released. `devicesWithoutSlot` counts the refusals since a set was released last.
+The warning of the connection ("USB stick: no free advertising set, all N sets in use") and the warning of the host about the consequence for the
+mode ("USB stick has no free set (mode ...)") are each logged at most once per 5 seconds; the first one is never lost and the next one after a pause
+says how many were left out.
+
+Two counters: `devicesWithoutSlot` counts the requests that were refused because the stick was full since a set was released last (a device that
+retries counts every time). `devicesOnKernel` is a live count of the advertisers that run on the kernel advertiser right now, whatever the
+reason (a full stick, no stick, mode `Off`); it follows connect, disconnect, reconnecting onto the stick, mode changes and the loss of the stick.
+Devices of one type share one advertiser, so the count is of advertisers, not of devices.
+
+The reason of a failed connect belongs to that connect attempt only: it is observed in the async flow of the connect, so an older refusal or a
+refusal of another device never adds a hint to an unrelated failure. With `Auto` a full stick is no reason as long as the kernel advertiser takes
+the device.
 
 The advertising shaper of the kernel path (`raspberry-pi.md`) is not used for stick devices: the stick has its own sets and keep-alive. Devices
 on the kernel advertiser keep the shaper.

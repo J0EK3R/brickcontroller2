@@ -14,9 +14,9 @@ namespace BrickController2.Linux.Tests.UsbStick;
 [Collection("process-environment")]
 public sealed class UsbStickFullTextTests
 {
-    private static StickStatusSnapshot Status(LinuxUsbAdvertiserMode mode, bool full, DateTimeOffset? lastNoSlot = null) => new(
+    private static StickStatusSnapshot Status(LinuxUsbAdvertiserMode mode, bool full, int onKernel = 0) => new(
         mode, "connected", "/dev/ttyACM1", null, "0.4.0", "1.3", null, null, [], [],
-        SetsInUse: full ? 16 : 3, SetsTotal: 16, Full: full, DevicesWithoutSlot: full ? 1 : 0, LastNoSlotUtc: lastNoSlot);
+        SetsInUse: full ? 16 : 3, SetsTotal: 16, Full: full, DevicesWithoutSlot: full ? 1 : 0, KernelAdvertisers: onKernel);
 
     private static void WithTexts(string culture, Action<IStringLocalizer<Strings>> check)
     {
@@ -61,18 +61,41 @@ public sealed class UsbStickFullTextTests
     }
 
     [Theory]
-    [InlineData("en", "No free advertising slot on the USB stick (Only mode).")]
-    [InlineData("de", "Kein freier Sendeplatz am USB-Stick (Modus nur Stick).")]
-    public void AFailedConnectGetsTheReasonOnlyForARecentRefusal(string culture, string expected)
+    [InlineData("en", StickRefusal.NoFreeSetOnly, "No free advertising slot on the USB stick (Only mode). Release a device or set the stick mode to Auto.")]
+    [InlineData("de", StickRefusal.NoFreeSetOnly, "Kein freier Sendeplatz am USB-Stick (Modus nur Stick). Gerät freigeben oder den Stick-Modus auf Automatisch stellen.")]
+    [InlineData("en", StickRefusal.NoFreeSetNoFallback, "No free advertising slot on the USB stick and no kernel advertiser either. Release a device.")]
+    [InlineData("de", StickRefusal.NoFreeSetNoFallback, "Kein freier Sendeplatz am USB-Stick und auch kein Kernel-Advertiser verfügbar. Gerät freigeben.")]
+    public void AFailedConnectGetsTheReasonOfItsOwnRefusal(string culture, StickRefusal refusal, string expected)
     {
-        var now = DateTimeOffset.UtcNow;
         WithTexts(culture, L =>
         {
-            UsbStickText.ConnectFailureReason(L, Status(LinuxUsbAdvertiserMode.Only, full: true, now.AddSeconds(-3)), now).Should().Be(expected);
-            UsbStickText.ConnectFailureReason(L, Status(LinuxUsbAdvertiserMode.Only, full: true, now.AddSeconds(-30)), now).Should().BeNull("too old");
-            UsbStickText.ConnectFailureReason(L, Status(LinuxUsbAdvertiserMode.Only, full: false, now.AddSeconds(-3)), now).Should().BeNull("not full");
-            UsbStickText.ConnectFailureReason(L, Status(LinuxUsbAdvertiserMode.Only, full: true), now).Should().BeNull("no refusal");
-            UsbStickText.ConnectFailureReason(L, Status(LinuxUsbAdvertiserMode.Off, full: true, now), now).Should().BeNull("mode Off");
+            UsbStickText.ConnectFailureReason(L, refusal).Should().Be(expected);
+            var outcome = new ManualConnectResult(BrickController2.DeviceManagement.DeviceConnectionResult.Error, refusal);
+            UsbStickText.ConnectError(L, "generic", outcome).Should().EndWith(expected).And.NotContain("generic");
+        });
+    }
+
+    [Fact]
+    public void WithoutAStickRefusalTheGenericErrorStays()
+    {
+        WithTexts("en", L =>
+        {
+            UsbStickText.ConnectFailureReason(L, StickRefusal.None).Should().BeNull();
+            var outcome = new ManualConnectResult(BrickController2.DeviceManagement.DeviceConnectionResult.Error, StickRefusal.None);
+            UsbStickText.ConnectError(L, "generic", outcome).Should().Be("generic");
+        });
+    }
+
+    [Theory]
+    [InlineData("en", "2 advertiser(s) run on the kernel advertiser, not on the stick.")]
+    [InlineData("de", "2 Advertiser laufen über den Kernel-Advertiser, nicht über den Stick.")]
+    public void TheHintCountsTheAdvertisersOnTheKernel(string culture, string expected)
+    {
+        WithTexts(culture, L =>
+        {
+            UsbStickText.ChoiceHint(L, Status(LinuxUsbAdvertiserMode.Auto, full: false, onKernel: 2)).Should().StartWith(expected);
+            UsbStickText.ChoiceHint(L, Status(LinuxUsbAdvertiserMode.Auto, full: false, onKernel: 0)).Should().BeNull();
+            UsbStickText.ChoiceHint(L, Status(LinuxUsbAdvertiserMode.Off, full: false, onKernel: 2)).Should().BeNull("with mode Off the kernel is the normal case");
         });
     }
 }

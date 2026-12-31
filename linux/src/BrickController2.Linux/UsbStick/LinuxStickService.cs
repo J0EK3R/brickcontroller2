@@ -98,9 +98,12 @@ public enum StickChoice
 /// <param name="SetsInUse">Advertising sets leased now (devices and test sets).</param>
 /// <param name="SetsTotal">Advertising sets the stick offers to the host (0 while no stick answered).</param>
 /// <param name="Full">True when a stick is connected and every set is leased: the next device gets no set.</param>
-/// <param name="DevicesWithoutSlot">Devices that asked for a set while the stick was full, since a set was released last. With
-/// the mode Auto they run on the kernel advertiser, with Only they get no advertiser.</param>
-/// <param name="LastNoSlotUtc">When the last device was refused for lack of a set; null when none since the last release.</param>
+/// <param name="DevicesWithoutSlot">Requests for a set that were refused because the stick was full, since a set was released last
+/// (one device that retries counts every time). With the mode Auto the device then runs on the kernel advertiser, with Only it
+/// gets no advertiser.</param>
+/// <param name="KernelAdvertisers">Advertisers that run on the kernel advertiser right now, whatever the reason (a full stick, no
+/// stick, mode Off). It is a live count: it follows connect, disconnect, mode changes and the loss of the stick. The devices of
+/// one type share one advertiser, so this counts advertisers, not devices.</param>
 public sealed record StickStatusSnapshot(
     LinuxUsbAdvertiserMode Mode,
     string State,
@@ -120,7 +123,7 @@ public sealed record StickStatusSnapshot(
     int SetsTotal = 0,
     bool Full = false,
     int DevicesWithoutSlot = 0,
-    DateTimeOffset? LastNoSlotUtc = null);
+    int KernelAdvertisers = 0);
 
 /// <summary>
 /// What the stick answered to a status request (PONG).
@@ -424,6 +427,40 @@ public sealed class LinuxStickService : IDisposable
     /// True when a stick is connected and every one of its sets is leased.
     /// </summary>
     public bool IsFull => Connection.IsFull;
+
+    private int _kernelAdvertisers;
+
+    /// <summary>
+    /// Advertisers that run on the kernel advertiser right now (see <see cref="StickStatusSnapshot.KernelAdvertisers"/>).
+    /// </summary>
+    public int KernelAdvertisers => Volatile.Read(ref _kernelAdvertisers);
+
+    /// <summary>
+    /// Counts one more advertiser on the kernel advertiser until the returned lease is disposed (exactly once, a second dispose
+    /// does nothing). The count is independent of the stick, so a mode change, a lost stick or a reconnect cannot make it drift.
+    /// </summary>
+    public IDisposable TrackKernelAdvertiser()
+    {
+        Interlocked.Increment(ref _kernelAdvertisers);
+        return new KernelAdvertiserLease(this);
+    }
+
+    /// <summary>
+    /// The lease of one kernel advertiser; disposing it takes the advertiser out of the count once.
+    /// </summary>
+    private sealed class KernelAdvertiserLease(LinuxStickService owner) : IDisposable
+    {
+        private int _released;
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner._kernelAdvertisers);
+            }
+        }
+    }
 
     /// <summary>
     /// Reserves a set of the stick and wraps it into an advertiser device; null when no stick is connected (a short probe is
@@ -774,7 +811,7 @@ public sealed class LinuxStickService : IDisposable
             status.SetsTotal,
             status.IsFull,
             status.RefusedLeases,
-            connection.LastRefusalUtc);
+            KernelAdvertisers);
     }
 
     /// <summary>

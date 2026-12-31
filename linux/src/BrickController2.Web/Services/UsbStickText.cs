@@ -1,5 +1,6 @@
 // UsbStickText: the one-line description of the USB advertiser stick for the settings row and the status page.
 using System;
+using System.Linq;
 using BrickController2.Linux.UsbStick;
 using Microsoft.Extensions.Localization;
 using BrickController2.Web.Resources;
@@ -77,9 +78,9 @@ public static class UsbStickText
     /// <param name="status">What the stick service reports.</param>
     public static string? ChoiceHint(IStringLocalizer<Strings> L, StickStatusSnapshot status)
     {
-        var choice = ChoiceOnlyHint(L, status);
-        var full = FullHint(L, status);
-        return full is null ? choice : choice is null ? full : full + " " + choice;
+        var parts = new[] { FullHint(L, status), KernelHint(L, status), ChoiceOnlyHint(L, status) };
+        var text = string.Join(" ", parts.Where(part => part is not null));
+        return text.Length == 0 ? null : text;
     }
 
     /// <summary>
@@ -95,23 +96,38 @@ public static class UsbStickText
             : L["All sets of the stick are in use: further devices use the kernel advertiser."];
 
     /// <summary>
-    /// The reason to append to a failed connect: the stick had no free set a moment ago. Null when that is not the cause
-    /// (no refusal in the last 10 seconds, or the stick is not full).
+    /// The reason to show with a failed connect: every set of the stick was in use and the device found no other advertiser. Null
+    /// when the stick was not the cause. The English wording is the constant of <see cref="StickConnectAttempt"/> (also used by
+    /// the MCP error); it is the key of the localised text.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="refusal">What the connect attempt observed.</param>
+    public static string? ConnectFailureReason(IStringLocalizer<Strings> L, StickRefusal refusal) => refusal switch
+    {
+        StickRefusal.NoFreeSetOnly => L[StickConnectAttempt.NoFreeSetOnlyText],
+        StickRefusal.NoFreeSetNoFallback => L[StickConnectAttempt.NoFreeSetNoFallbackText],
+        _ => null,
+    };
+
+    /// <summary>
+    /// The text of a failed manual connect: the generic message, or the stick reason instead of the generic hint when the stick
+    /// was the cause (the device being off or out of range is not what the user has to check then).
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="generic">The generic message, used when the stick was not the cause.</param>
+    /// <param name="outcome">What the connect returned.</param>
+    public static string ConnectError(IStringLocalizer<Strings> L, string generic, ManualConnectResult outcome)
+        => ConnectFailureReason(L, outcome.StickRefusal) is { } reason ? L["Could not connect ({0}).", outcome.Result] + " " + reason : generic;
+
+    /// <summary>
+    /// How many advertisers run on the kernel advertiser right now (outside the sets of the stick). Null when none does or the
+    /// mode is Off (then the kernel is the normal case).
     /// </summary>
     /// <param name="L">UI texts.</param>
     /// <param name="status">What the stick service reports.</param>
-    /// <param name="now">The current time (a parameter for the tests).</param>
-    public static string? ConnectFailureReason(IStringLocalizer<Strings> L, StickStatusSnapshot status, DateTimeOffset now)
-    {
-        if (!status.Full || status.Mode == LinuxUsbAdvertiserMode.Off || status.LastNoSlotUtc is not { } last || now - last > TimeSpan.FromSeconds(10))
-        {
-            return null;
-        }
-
-        return status.Mode == LinuxUsbAdvertiserMode.Only
-            ? L["No free advertising slot on the USB stick (Only mode)."]
-            : L["No free advertising slot on the USB stick and no kernel advertiser either."];
-    }
+    public static string? KernelHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.KernelAdvertisers == 0 || status.Mode == LinuxUsbAdvertiserMode.Off
+        ? null
+        : L["{0} advertiser(s) run on the kernel advertiser, not on the stick. A device uses the stick when it is connected again and a set is free.", status.KernelAdvertisers];
 
     private static string? ChoiceOnlyHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Mode == LinuxUsbAdvertiserMode.Off ? OffHint(L, status) : status.Choice switch
     {
