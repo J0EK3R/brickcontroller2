@@ -1,4 +1,5 @@
 // UsbStickText: the one-line description of the USB advertiser stick for the settings row and the status page.
+using System;
 using BrickController2.Linux.UsbStick;
 using Microsoft.Extensions.Localization;
 using BrickController2.Web.Resources;
@@ -25,6 +26,7 @@ public static class UsbStickText
         var required = status.Mode == LinuxUsbAdvertiserMode.Only;
         return status.State switch
         {
+            "connected" when status.Full => L["No free advertising slot on the stick ({0} of {1} in use)", status.SetsInUse, status.SetsTotal],
             "connected" => L["Stick connected: firmware {0} on {1} ({2} of {3} sets in use)",
                 status.Firmware ?? "?", status.Port ?? "?", status.Sets.Count, UsableSets(status.Capabilities)],
             "lost" => L["Stick connection lost, trying to reconnect"],
@@ -73,7 +75,45 @@ public static class UsbStickText
     /// </summary>
     /// <param name="L">UI texts.</param>
     /// <param name="status">What the stick service reports.</param>
-    public static string? ChoiceHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Mode == LinuxUsbAdvertiserMode.Off ? OffHint(L, status) : status.Choice switch
+    public static string? ChoiceHint(IStringLocalizer<Strings> L, StickStatusSnapshot status)
+    {
+        var choice = ChoiceOnlyHint(L, status);
+        var full = FullHint(L, status);
+        return full is null ? choice : choice is null ? full : full + " " + choice;
+    }
+
+    /// <summary>
+    /// What a full stick means for the devices that find no set: with Auto they use the kernel advertiser, with Only they cannot
+    /// connect. Null while the stick has a free set or the mode is Off.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="status">What the stick service reports.</param>
+    public static string? FullHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => !status.Full || status.Mode == LinuxUsbAdvertiserMode.Off
+        ? null
+        : status.Mode == LinuxUsbAdvertiserMode.Only
+            ? L["All sets of the stick are in use: further devices cannot connect."]
+            : L["All sets of the stick are in use: further devices use the kernel advertiser."];
+
+    /// <summary>
+    /// The reason to append to a failed connect: the stick had no free set a moment ago. Null when that is not the cause
+    /// (no refusal in the last 10 seconds, or the stick is not full).
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="status">What the stick service reports.</param>
+    /// <param name="now">The current time (a parameter for the tests).</param>
+    public static string? ConnectFailureReason(IStringLocalizer<Strings> L, StickStatusSnapshot status, DateTimeOffset now)
+    {
+        if (!status.Full || status.Mode == LinuxUsbAdvertiserMode.Off || status.LastNoSlotUtc is not { } last || now - last > TimeSpan.FromSeconds(10))
+        {
+            return null;
+        }
+
+        return status.Mode == LinuxUsbAdvertiserMode.Only
+            ? L["No free advertising slot on the USB stick (Only mode)."]
+            : L["No free advertising slot on the USB stick and no kernel advertiser either."];
+    }
+
+    private static string? ChoiceOnlyHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Mode == LinuxUsbAdvertiserMode.Off ? OffHint(L, status) : status.Choice switch
     {
         StickChoice.Pinned => L["BC2 advertises through the chosen stick {0}.", status.PreferredId ?? "?"],
         StickChoice.PinnedMissing => L["The chosen stick {0} is not plugged in: BC2 uses no stick.", status.PreferredId ?? "?"],

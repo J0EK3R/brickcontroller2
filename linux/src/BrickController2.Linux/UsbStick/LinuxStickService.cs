@@ -95,6 +95,12 @@ public enum StickChoice
 /// <param name="PreferredId">MAC of the stick chosen for advertising, null when none.</param>
 /// <param name="Choice">How the stick for advertising is chosen.</param>
 /// <param name="ChosenId">MAC of the stick the host would use (the preferred one or the lowest MAC), null when none.</param>
+/// <param name="SetsInUse">Advertising sets leased now (devices and test sets).</param>
+/// <param name="SetsTotal">Advertising sets the stick offers to the host (0 while no stick answered).</param>
+/// <param name="Full">True when a stick is connected and every set is leased: the next device gets no set.</param>
+/// <param name="DevicesWithoutSlot">Devices that asked for a set while the stick was full, since a set was released last. With
+/// the mode Auto they run on the kernel advertiser, with Only they get no advertiser.</param>
+/// <param name="LastNoSlotUtc">When the last device was refused for lack of a set; null when none since the last release.</param>
 public sealed record StickStatusSnapshot(
     LinuxUsbAdvertiserMode Mode,
     string State,
@@ -109,7 +115,12 @@ public sealed record StickStatusSnapshot(
     IReadOnlyList<StickCandidateInfo>? Sticks = null,
     string? PreferredId = null,
     StickChoice Choice = StickChoice.Automatic,
-    string? ChosenId = null);
+    string? ChosenId = null,
+    int SetsInUse = 0,
+    int SetsTotal = 0,
+    bool Full = false,
+    int DevicesWithoutSlot = 0,
+    DateTimeOffset? LastNoSlotUtc = null);
 
 /// <summary>
 /// What the stick answered to a status request (PONG).
@@ -354,6 +365,11 @@ public sealed class LinuxStickService : IDisposable
     }
 
     /// <summary>
+    /// True when a stick is connected and every one of its sets is leased.
+    /// </summary>
+    public bool IsFull => Connection.IsFull;
+
+    /// <summary>
     /// Reserves a set of the stick and wraps it into an advertiser device; null when no stick is connected (a short probe is
     /// tried first) or all sets are in use. The caller decides what happens then (kernel advertiser or nothing).
     /// </summary>
@@ -365,10 +381,10 @@ public sealed class LinuxStickService : IDisposable
             return null;
         }
 
+        // A refusal because every set is leased is logged (Warning, rate limited) and counted by the connection itself.
         var lease = connection.TryAcquireLease();
         if (lease is null)
         {
-            _logger.LogInformation("USB stick: no free set for another device");
             return null;
         }
 
@@ -697,7 +713,12 @@ public sealed class LinuxStickService : IDisposable
             DescribeSticks(candidates),
             PreferredId,
             choice,
-            chosenId);
+            chosenId,
+            status.SetsInUse,
+            status.SetsTotal,
+            status.IsFull,
+            status.RefusedLeases,
+            connection.LastRefusalUtc);
     }
 
     /// <summary>

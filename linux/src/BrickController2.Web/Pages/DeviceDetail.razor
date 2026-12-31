@@ -7,6 +7,7 @@
 @inject CircuitPresenceHandler Circuit
 @inject IDialogService Dialogs
 @inject ITranslationService T
+@inject BrickController2.Linux.UsbStick.LinuxStickService Stick
 @inject NavigationManager Nav
 @inject ToastService Toasts
 
@@ -120,6 +121,16 @@
     private Device? _device;
     private int[] _values = new int[16];
     private string? _error;
+
+    /// <summary>
+    /// Appends the stick reason to a connect error when the USB stick had no free set a moment ago (mode Only, or no kernel
+    /// advertiser as fallback), so that the user sees why the device did not connect.
+    /// </summary>
+    private string WithStickReason(string message)
+    {
+        var reason = UsbStickText.ConnectFailureReason(L, Stick.GetStatus(), DateTimeOffset.UtcNow);
+        return reason is null ? message : message + " " + reason;
+    }
     private bool _busy;
 
     private bool Connected => _device?.DeviceState == DeviceState.Connected;
@@ -158,7 +169,7 @@
             var result = await Manual.ConnectAsync(_device, Circuit.CircuitId);
             if (result != DeviceConnectionResult.Ok)
             {
-                _error = L["Could not connect ({0}). Is the device switched on and in range?", result];
+                _error = WithStickReason(L["Could not connect ({0}). Is the device switched on and in range?", result]);
             }
         }
         finally
