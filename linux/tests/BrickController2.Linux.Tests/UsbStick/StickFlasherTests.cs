@@ -596,6 +596,20 @@ public sealed class StickFlasherTests : IDisposable
     }
 
     [Fact]
+    public async Task StickReconnectedAfterTheFlashIsReleasedAgainWithTheModeOff()
+    {
+        var flasher = Flasher();
+        (await _rig.Service.EnsureConnectedAsync(forceProbe: true)).Should().BeTrue();
+        _esptool.ChipMac = StickRig.FirstMac;
+
+        var job = await FinishedAsync(await flasher.StartAsync(Request(target: StickRig.FirstMac, overwrite: false)));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        _rig.Service.Mode.Should().Be(LinuxUsbAdvertiserMode.Off);
+        (await StickRig.UntilAsync(() => _rig.Service.GetStatus().State == "idle", seconds: 12)).Should().BeTrue("the reconnect after the flash must not hold the port for ever");
+    }
+
+    [Fact]
     public async Task ReinstallOnAStickNotInUseReportsItsFirmwareBeforeTheWrite()
     {
         var sticks = await TwoSticksAsync(newStickSilent: false); // the new stick already runs BC2 firmware
@@ -716,6 +730,28 @@ public sealed class StickFlasherTests : IDisposable
     }
 
     // ------------------------------------------------------------------ image sources
+
+    [Theory]
+    [InlineData("/tmp/stick-missing.bin")]
+    [InlineData("/home/user/stick-missing.bin")]
+    public async Task MissingFileBelowTmpOrHomeSaysTheServiceMayNotSeeItAndNamesAFolderThatWorks(string path)
+    {
+        var start = () => Flasher().StartAsync(new StickFlashRequest(path, null, null, Origin: StickImageOrigin.File));
+
+        var message = (await start.Should().ThrowAsync<StickToolException>()).Which.Message;
+
+        message.Should().Contain("cannot see it").And.Contain("private /tmp").And.Contain("stick-firmware");
+    }
+
+    [Fact]
+    public async Task MissingFileElsewhereGetsTheShortMessage()
+    {
+        var start = () => Flasher().StartAsync(new StickFlashRequest("/opt/nothing-here.bin", null, null, Origin: StickImageOrigin.File));
+
+        var message = (await start.Should().ThrowAsync<StickToolException>()).Which.Message;
+
+        message.Should().Be("File /opt/nothing-here.bin does not exist.");
+    }
 
     [Fact]
     public async Task ChecksumMismatchOfAnOwnFileIsRefusedBeforeAnythingHappens()

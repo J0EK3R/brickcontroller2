@@ -102,11 +102,13 @@ internal sealed class StickRig : IDisposable
     }
 
     /// <summary>
-    /// Waits until the condition holds (real time, at most 5 s).
+    /// Waits until the condition holds (real time, at most 5 s by default).
     /// </summary>
-    public static async Task<bool> UntilAsync(Func<bool> condition)
+    /// <param name="condition">The condition.</param>
+    /// <param name="seconds">Longest wait in seconds.</param>
+    public static async Task<bool> UntilAsync(Func<bool> condition, int seconds = 5)
     {
-        for (var i = 0; i < 200 && !condition(); i++)
+        for (var i = 0; i < seconds * 40 && !condition(); i++)
         {
             await Task.Delay(25);
         }

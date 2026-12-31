@@ -605,6 +605,25 @@ public sealed class StickFlasher
         }
     }
 
+    // Folders the service cannot see: it runs with PrivateTmp (its own empty /tmp) and ProtectHome (no /home, /root, /run/user).
+    private static readonly string[] HiddenFolders = ["/tmp/", "/var/tmp/", "/home/", "/root/", "/run/user/"];
+
+    /// <summary>
+    /// The error for a file that cannot be found. A file below /tmp or /home may exist for the user but not for the service (systemd
+    /// sandbox), so the message says that and names a folder the service can read.
+    /// </summary>
+    /// <param name="path">The path the caller gave.</param>
+    private string MissingFileMessage(string path)
+    {
+        if (!HiddenFolders.Any(folder => path.StartsWith(folder, StringComparison.Ordinal)))
+        {
+            return $"File {path} does not exist.";
+        }
+
+        return $"File {path} does not exist or the service cannot see it: the service runs with a private /tmp and without access to /home, so a file there " +
+               $"is invisible to it. Copy the file to {_firmwareDirectory} (or below /opt/brickcontroller2) and give that path, or send the image as contentBase64.";
+    }
+
     /// <summary>
     /// Gets the image from its source: an own file (path, url, content), the bundled image or the newest release.
     /// </summary>
@@ -621,7 +640,7 @@ public sealed class StickFlasher
             var file = new FileInfo(request.Path);
             if (!file.Exists)
             {
-                throw new StickToolException("invalid_argument", $"File {request.Path} does not exist.");
+                throw new StickToolException("invalid_argument", MissingFileMessage(request.Path));
             }
 
             if (file.Length > MaxImageBytes)
