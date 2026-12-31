@@ -596,6 +596,44 @@ public sealed class StickFlasherTests : IDisposable
     }
 
     [Fact]
+    public async Task ReinstallOnAStickNotInUseReportsItsFirmwareBeforeTheWrite()
+    {
+        var sticks = await TwoSticksAsync(newStickSilent: false); // the new stick already runs BC2 firmware
+        _esptool.OnWrite = _ => sticks.New.Silent = false;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        job.OldFirmware.Should().NotBeNullOrEmpty("a reserved stick is listed without firmware, so the probe result has to be used");
+    }
+
+    [Fact]
+    public async Task ReinstallOnTheStickInUseReportsItsFirmwareBeforeTheWrite()
+    {
+        (await _rig.Service.EnsureConnectedAsync(forceProbe: true)).Should().BeTrue();
+        var before = _rig.Service.GetStatus().Sticks!.Single(s => s.Mac == StickRig.FirstMac).Firmware;
+        before.Should().NotBeNullOrEmpty();
+        _esptool.ChipMac = StickRig.FirstMac;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request(target: StickRig.FirstMac, overwrite: false)));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        job.OldFirmware.Should().Be(before);
+    }
+
+    [Fact]
+    public async Task StickWithoutBc2FirmwareKeepsOldFirmwareNull()
+    {
+        var sticks = await TwoSticksAsync(); // the new stick is silent: no BC2 firmware
+        _esptool.OnWrite = _ => sticks.New.Silent = false;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        job.OldFirmware.Should().BeNull();
+    }
+
+    [Fact]
     public async Task DevicesOnTheStickInUseBlockTheFlashOfThatStick()
     {
         await StickRig.StartDeviceAsync(_rig.Service);

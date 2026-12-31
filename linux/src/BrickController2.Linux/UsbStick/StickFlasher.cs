@@ -201,10 +201,20 @@ public sealed class StickFlasher
 
         // The stick is reserved before it is probed, so that neither the hot plug poll nor a device creation can open it between
         // the probe and the write. A stick in use is reserved later: its live connection must not be disturbed by a refused request.
+        // The firmware the stick runs BEFORE the write is read now: once the target is reserved, the status lists it without firmware.
+        var mac = StickSelection.NormalizeMac(target.Serial)!;
+        var oldFirmware = inUse ? _service.GetStatus().Sticks?.FirstOrDefault(s => s.Mac == mac)?.Firmware : null;
         var reservation = inUse ? null : _service.ReserveStick(target);
         try
         {
-            var state = inUse ? StickCandidateState.InUse : (await _service.ProbeCandidateAsync(target).ConfigureAwait(false)).State;
+            var state = StickCandidateState.InUse;
+            if (!inUse)
+            {
+                var probe = await _service.ProbeCandidateAsync(target).ConfigureAwait(false);
+                state = probe.State;
+                oldFirmware = probe.Firmware; // null when the stick has no BC2 firmware
+            }
+
             RequireConfirmations(request, info, state);
             if (inUse && _service.DeviceCount > 0)
             {
@@ -213,7 +223,7 @@ public sealed class StickFlasher
 
             reservation ??= _service.ReserveStick(target);
             var imagePath = await StoreImageAsync(image).ConfigureAwait(false);
-            var job = CreateJob(target, origin, version);
+            var job = CreateJob(target, origin, version, oldFirmware);
             var handedOver = reservation;
             reservation = null; // the job owns the reservation from here on and releases it when it ends
             _ = Task.Run(() => RunAsync(job, request, esptool, imagePath, info, inUse, handedOver));
@@ -228,7 +238,11 @@ public sealed class StickFlasher
     /// <summary>
     /// Registers the job of a request that passed all checks (and refuses when another job started meanwhile).
     /// </summary>
-    private StickFlashJob CreateJob(StickCandidate target, StickImageOrigin origin, string? version)
+    /// <param name="target">The stick to flash.</param>
+    /// <param name="origin">Where the image comes from.</param>
+    /// <param name="version">Version of the image.</param>
+    /// <param name="oldFirmware">Firmware the stick ran before the write (null when it had no BC2 firmware).</param>
+    private StickFlashJob CreateJob(StickCandidate target, StickImageOrigin origin, string? version, string? oldFirmware)
     {
         var mac = StickSelection.NormalizeMac(target.Serial)!;
         var job = new StickFlashJob(Guid.NewGuid().ToString("N")[..12], mac, version, origin, () => Changed?.Invoke(this, EventArgs.Empty));
@@ -239,7 +253,7 @@ public sealed class StickFlasher
             _latest = job;
         }
 
-        job.SetOldFirmware(_service.GetStatus().Sticks?.FirstOrDefault(s => s.Mac == mac)?.Firmware);
+        job.SetOldFirmware(oldFirmware);
         return job;
     }
 

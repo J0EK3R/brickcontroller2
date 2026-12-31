@@ -87,6 +87,18 @@ try:
     check(new_card.locator("[data-action='install']").inner_text().strip() == "Reinstall firmware", "the flashed stick now offers a reinstall")
     s.shot("stick-firmware-done-en-desktop")
 
+    # reinstall on the same stick: it runs 0.4.0 now, so the job has to report 0.4.0 as the firmware before (regression: it showed "none")
+    new_card.locator("[data-action='install']").click()
+    s.page.wait_for_selector("#stick-confirm")
+    if s.page.locator("#stick-overwrite").count() and s.page.is_disabled("#stick-start"):
+        s.page.check("#stick-overwrite") # a stick with BC2 firmware may not need the overwrite confirmation
+    s.page.click("#stick-start")
+    # the panel still shows the finished first job until the new one replaces it: wait for the new job to write, then to finish
+    s.page.wait_for_selector("#stick-job[data-phase='writing']", timeout=15000)
+    s.page.wait_for_selector("#stick-job[data-state='done']", timeout=60000)
+    check(s.page.inner_text("#stick-job-old").strip() == "0.4.0", "reinstall: the firmware before is 0.4.0, not none")
+    check(s.page.inner_text("#stick-job-new").strip() == "0.4.0", "reinstall: the stick answers with 0.4.0 again")
+
     # the stick in use was not touched: it is still connected and still the chosen one
     check("0.3.0" in old_card.inner_text() and old_card.locator("[data-badge='in-use']").count() == 1, "the stick in use was not touched")
     s.assert_no_errors("firmware panel en desktop")
