@@ -1,4 +1,5 @@
 // LinuxExtension: the ILinuxHostExtension that brings the MCP server, the MQTT client and the git storage into the Linux host.
+using System;
 using System.Collections.Generic;
 using Autofac;
 using BrickController2.CreationManagement.Sync;
@@ -111,6 +112,10 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.Register(c => new BrickController2.McpServer.Control.Tools.AdvertisingShaperTool(
                     c.ResolveOptional<LinuxBluetoothLEService>() is { UseShaper: true } service ? service.Shaper : null))
                 .As<BrickController2.McpServer.Protocol.IMcpTool>().SingleInstance();
+
+            // the MCP request body: 64 KB for the apps, but this host takes the base64 image of usb_stick_flash (only from authorized clients,
+            // the body of any other request is never read) and gives such a client more time to send it
+            builder.RegisterInstance(new McpHttpLimits(UsbStickToolSet.MaxRequestBodyBytes, TimeSpan.FromSeconds(60))).AsSelf();
 
             // the MCP tools of the optional USB advertiser stick (usb_stick_*)
             builder.RegisterType<UsbStickToolSet>().AsSelf().SingleInstance();

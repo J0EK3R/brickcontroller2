@@ -21,6 +21,22 @@ namespace BrickController2.Linux.Ext.UsbStick;
 /// </summary>
 public sealed class UsbStickToolSet
 {
+    /// <summary>
+    /// Largest image the tool accepts in bytes (the flash of the stick is 8 MB; the image of the package is about 0.5 MB).
+    /// </summary>
+    public const int MaxImageBytes = StickImageValidator.MaxBytes;
+
+    /// <summary>
+    /// Longest <c>contentBase64</c> text: the base64 form of the largest image (four characters per three bytes).
+    /// </summary>
+    public const int MaxContentBase64Chars = (MaxImageBytes + 2) / 3 * 4;
+
+    /// <summary>
+    /// Largest MCP request body of the Linux host: the longest <c>contentBase64</c> text plus 64 KB for the JSON around it. Only requests with a valid
+    /// token may use it; the apps keep the default of 64 KB.
+    /// </summary>
+    public const int MaxRequestBodyBytes = MaxContentBase64Chars + 64 * 1024;
+
     private static readonly string[] Modes = ["off", "auto", "only"];
     private static readonly string[] Pdus = ["ind", "scan", "nonconn"];
     private static readonly string[] Sources = ["bundled", "release", "path", "url", "contentBase64"];
@@ -281,7 +297,7 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool Flash => new(
         "usb_stick_flash",
-        "Writes a merged firmware image (flash offset 0x0) to ONE chosen stick with esptool (needs 'allow control' and confirm=true). target = MAC address (or by-id name) of the stick; required when more than one stick is plugged in. source = bundled (default: the image shipped with the host), release (newest GitHub release, needs a checksum) or path / url / contentBase64 (an own file; giving one of them implies it); sha256 verifies the image. A stick that does not run BC2 firmware, and an image that is not a BC2 image, need overwriteUnknown=true. Before writing esptool checks chip (ESP32-S3), MAC (must be the target) and flash size; only the re-appearance of the SAME MAC counts afterwards. A stick other than the one in use is flashed without touching the connection of the host; the stick in use must not be used by devices. The job runs in the background: poll usb_stick_flash_status. Needs esptool (install-linux.sh --with-stick-tools).",
+        "Writes a merged firmware image (flash offset 0x0) to ONE chosen stick with esptool (needs 'allow control' and confirm=true). target = MAC address (or by-id name) of the stick; required when more than one stick is plugged in. source = bundled (default: the image shipped with the host), release (newest GitHub release, needs a checksum) or path / url / contentBase64 (an own file; giving one of them implies it); sha256 verifies the image. path must be readable by the service: it runs sandboxed with its own empty /tmp and without /home, so use <data folder>/stick-firmware/ (/var/lib/brickcontroller2/stick-firmware/) or /opt/brickcontroller2/... or contentBase64 (image up to 8 MB; the MCP request of this host may be up to about 11 MB, only with a valid token). A stick that does not run BC2 firmware, and an image that is not a BC2 image, need overwriteUnknown=true. Before writing esptool checks chip (ESP32-S3), MAC (must be the target) and flash size; only the re-appearance of the SAME MAC counts afterwards. A stick other than the one in use is flashed without touching the connection of the host; the stick in use must not be used by devices. The job runs in the background: poll usb_stick_flash_status. Needs esptool (install-linux.sh --with-stick-tools).",
         false,
         ControlSchema.Object(
             ["confirm"],
@@ -291,7 +307,7 @@ public sealed class UsbStickToolSet
             ("overwriteUnknown", ControlSchema.Boolean("Confirm that a stick without BC2 firmware, or an image that is not a BC2 image, may be written.", false)),
             ("path", Schema.String("Image file on the host.")),
             ("url", Schema.String("https URL of the image.")),
-            ("contentBase64", Schema.String("The image itself, base64 (up to 8 MB).")),
+            ("contentBase64", Schema.String("The image itself, base64 (the image up to 8 MB, the text up to about 11.2 million characters).")),
             ("sha256", Schema.String("Expected SHA-256 of the image as hex.")),
             ("baud", ControlSchema.Integer("Flash baud rate.", 115200, 2000000, 460800))),
         ["confirm", "target", "source", "overwriteUnknown", "path", "url", "contentBase64", "sha256", "baud"],
@@ -331,6 +347,11 @@ public sealed class UsbStickToolSet
         if (fileGiven && source is "bundled" or "release")
         {
             throw new McpArgumentException($"source '{source}' cannot be combined with an own file (path, url or contentBase64).");
+        }
+
+        if (contentText is { Length: > MaxContentBase64Chars })
+        {
+            throw new McpArgumentException($"Argument 'contentBase64' is too long: the image may be at most {MaxImageBytes / 1024 / 1024} MB.");
         }
 
         byte[]? content;

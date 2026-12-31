@@ -1,5 +1,9 @@
 // Tests of the usb_stick_* MCP tools in the composed host (no stick plugged in: the host has no ttyACM device with the stick identity).
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -7,6 +11,7 @@ using System.Threading.Tasks;
 using Autofac;
 using BrickController2.Linux.Ext.UsbStick;
 using BrickController2.McpServer.Control.Settings;
+using BrickController2.McpServer.Hosting;
 using BrickController2.McpServer.Protocol;
 using FluentAssertions;
 using Xunit;
@@ -16,6 +21,9 @@ namespace BrickController2.Linux.Ext.Tests;
 [Collection("process-environment")]
 public sealed class UsbStickToolTests
 {
+    // the largest image the tool accepts (8 MB)
+    private const int StickWorldMax = 8 * 1024 * 1024;
+
     private static readonly string[] ExpectedNames =
     [
         "usb_stick_status", "usb_stick_set_mode", "usb_stick_get_params", "usb_stick_set_params", "usb_stick_stats", "usb_stick_test_advertise",
@@ -205,6 +213,131 @@ public sealed class UsbStickToolTests
         // a stick that does not answer is never overwritten without the explicit overwriteUnknown confirmation
         (await Failure(host, "usb_stick_flash", """{"confirm":true,"target":"70:af:09:df:54:68"}""")).Should().StartWith("needs_confirmation_overwrite");
         (await Run(host, "usb_stick_flash_status"))["job"].Should().BeNull("no job started for any of the refusals");
+    }
+
+    /// <summary>
+    /// Posts one tools/call to the running MCP server of the host and returns the status code and the parsed answer (null without a body).
+    /// </summary>
+    private static async Task<(HttpStatusCode Status, JsonNode? Answer)> CallOverHttp(int port, string? token, string tool, JsonObject arguments)
+    {
+        var body = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "tools/call",
+            ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = arguments },
+        }.ToJsonString();
+        using var http = new HttpClient { Timeout = System.TimeSpan.FromSeconds(60) };
+        var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/mcp") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        if (token is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        var response = await http.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, text.Length == 0 ? null : JsonNode.Parse(text));
+    }
+
+    /// <summary>
+    /// A host with the MCP server listening, two plugged (silent) sticks and control allowed.
+    /// </summary>
+    private static async Task<(ExtensionHost Host, int Port, string Token)> RunningHostAsync()
+    {
+        var host = new ExtensionHost();
+        Allow(host);
+        var server = host.Container.Resolve<IMcpServerService>();
+        var port = ExtensionHost.FreePort();
+        await server.SetPortAsync(port);
+        await server.SetEnabledAsync(true);
+        return (host, port, server.Token);
+    }
+
+    private static JsonObject FlashArguments(byte[] image) => new()
+    {
+        ["confirm"] = true,
+        ["target"] = StickWorld.NewMac,
+        ["overwriteUnknown"] = true,
+        ["contentBase64"] = System.Convert.ToBase64String(image),
+    };
+
+    [Theory]
+    [InlineData(0x11000)]
+    [InlineData(512 * 1024)]
+    [InlineData(StickWorldMax)]
+    public async Task Flash_accepts_an_image_up_to_8_MB_as_contentBase64_over_the_real_http_endpoint(int size)
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        var (host, port, token) = await RunningHostAsync();
+        using var _ = host;
+
+        var (status, answer) = await CallOverHttp(port, token, "usb_stick_flash", FlashArguments(StickWorld.Image(size)));
+
+        status.Should().Be(HttpStatusCode.OK, "an image up to the size the tool names must pass the request limit");
+        answer!["result"]!["isError"]?.GetValue<bool>().Should().NotBe(true, answer.ToJsonString());
+        // the job exists: the tool accepted the image and handed it to the flasher (esptool itself is a fake that writes nothing)
+        (await Run(host, "usb_stick_flash_status"))["target"]!.GetValue<string>().Should().Be(StickWorld.NewMac);
+    }
+
+    [Fact]
+    public async Task Flash_refuses_an_image_over_8_MB_with_a_clear_tool_error_not_a_transport_error()
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        var (host, port, token) = await RunningHostAsync();
+        using var _ = host;
+
+        var (status, answer) = await CallOverHttp(port, token, "usb_stick_flash", FlashArguments(StickWorld.Image(StickWorldMax + 1)));
+
+        status.Should().Be(HttpStatusCode.OK);
+        answer!["result"]!["isError"]!.GetValue<bool>().Should().BeTrue();
+        answer.ToJsonString().Should().Contain("invalid_image").And.Contain("8 MB");
+        (await Run(host, "usb_stick_flash_status"))["job"].Should().BeNull();
+    }
+
+    /// <summary>
+    /// The status of an upload the server refuses without reading it all. The server closes the connection while the client is still
+    /// sending a body of several MB, so the client may see a broken pipe instead of the answer; that counts as "no status" (null).
+    /// </summary>
+    private static async Task<HttpStatusCode?> StatusOrBrokenPipe(int port, string? token, JsonObject arguments)
+    {
+        try
+        {
+            return (await CallOverHttp(port, token, "usb_stick_flash", arguments)).Status;
+        }
+        catch (System.Exception ex) when (ex is HttpRequestException or System.IO.IOException)
+        {
+            return null;
+        }
+    }
+
+    [Fact]
+    public async Task A_body_beyond_the_upload_limit_is_413_for_an_authorized_client_and_401_without_a_token()
+    {
+        var (host, port, token) = await RunningHostAsync();
+        using var _ = host;
+        static JsonObject Huge() => new() { ["contentBase64"] = new string('A', 12 * 1024 * 1024) };
+
+        var authorized = await StatusOrBrokenPipe(port, token, Huge());
+        var anonymous = await StatusOrBrokenPipe(port, null, Huge());
+
+        authorized.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        // without a token the body is never read: the answer is 401, or the connection is cut while the client still sends (null)
+        (anonymous is null || anonymous == HttpStatusCode.Unauthorized).Should().BeTrue($"the answer was {anonymous}");
+    }
+
+    [Fact]
+    public async Task Flash_with_a_missing_file_below_tmp_names_the_sandbox_and_a_folder_that_works()
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        using var host = new ExtensionHost();
+        Allow(host);
+
+        var message = await Failure(host, "usb_stick_flash", $$"""{"confirm":true,"target":"{{StickWorld.NewMac}}","overwriteUnknown":true,"path":"/tmp/not-visible.bin"}""");
+
+        message.Should().Contain("cannot see it").And.Contain("stick-firmware");
     }
 
     [Fact]

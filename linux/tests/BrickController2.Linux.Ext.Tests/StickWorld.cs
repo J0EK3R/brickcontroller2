@@ -74,9 +74,10 @@ public sealed class StickWorld : IDisposable
     /// <summary>
     /// A minimal merged ESP32-S3 image with the BC2 application descriptor.
     /// </summary>
-    private static byte[] Image()
+    /// <param name="length">Size of the image in bytes (the real image is about 0.5 MB, the largest accepted one 8 MB).</param>
+    public static byte[] Image(int length = 0x11000)
     {
-        var image = new byte[0x11000];
+        var image = new byte[length];
         image[0] = 0xE9;
         image[3] = 0x3F; // 8 MB
         image[12] = 0x09; // chip id ESP32-S3
