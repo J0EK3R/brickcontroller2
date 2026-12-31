@@ -153,6 +153,12 @@ HELLO, not the git describe text inside the application descriptor) and merges w
 * `target` MAC address or by-id name (required with more than one stick).
 * `source` `bundled` (default), `release` (newest GitHub release, checksum required) or `path` / `url` / `contentBase64` (an own file; giving `path`, `url` or
   `contentBase64` implies it).
+* `path` must be a file the service can read. The service runs sandboxed (systemd `PrivateTmp` and `ProtectHome`): it has its own empty `/tmp` and no
+  access to `/home`, so a file the user sees there looks missing to it (`invalid_argument`, the message says so). Use `<data folder>/stick-firmware/`
+  (default `/var/lib/brickcontroller2/stick-firmware/`) or a folder below `/opt/brickcontroller2`, or send the image as `contentBase64`.
+* `contentBase64` carries the image itself, at most 8 MB (the image is about 0.5 MB, 8 MB is the flash size); the MCP request body of the Linux host
+  may be up to 12 MB for that, only for requests with a valid token (every other MCP host keeps 64 KB). A larger image is refused (`invalid_image`
+  or HTTP 413).
 * `overwriteUnknown:true` confirms that a stick without BC2 firmware, or an image that is not a BC2 image, may be written.
 
 `usb_stick_flash_status` returns `state`, `phase` (`resolving`, `prechecking`, `writing`, `waiting`, `verifying`, `done`, `failed`), `percent`, `target`,

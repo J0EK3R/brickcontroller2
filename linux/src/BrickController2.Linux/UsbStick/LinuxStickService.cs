@@ -261,6 +261,8 @@ public sealed class LinuxStickService : IDisposable
             if (value == LinuxUsbAdvertiserMode.Off)
             {
                 StopPolling();
+                // the poll no longer restarts the idle timer: make sure one runs, so the stick is released when nobody uses it
+                ArmIdleCloseInBackground();
             }
             else
             {
@@ -359,9 +361,50 @@ public sealed class LinuxStickService : IDisposable
             return await connection.TryConnectAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         }
 
-        return connection.Status.State == UsbStickState.Lost
+        var connected = connection.Status.State == UsbStickState.Lost
             ? await connection.ProbeAfterArrivalAsync(cancellationToken).ConfigureAwait(false)
             : await connection.TryConnectAsync(forceProbe, cancellationToken).ConfigureAwait(false);
+        if (connected)
+        {
+            await ArmIdleCloseAsync(connection, cancellationToken).ConfigureAwait(false);
+        }
+
+        return connected;
+    }
+
+    /// <summary>
+    /// Starts the idle timer of a connection that was just opened without a set. The shared connection arms that timer only when a
+    /// lease, link or scan ends or when it is called again while connected, so a bare connect (a status probe, the choice of the stick,
+    /// a reset, the reconnect after a flash) would hold the port for ever when no one calls again. A call while connected restarts the
+    /// timer and does nothing while a set is in use, so the stick is released a few seconds later when nobody needs it.
+    /// </summary>
+    /// <param name="connection">The connection that just connected.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    private static Task ArmIdleCloseAsync(UsbStickConnection connection, CancellationToken cancellationToken)
+        => connection.TryConnectAsync(cancellationToken: cancellationToken);
+
+    /// <summary>
+    /// Arms the idle timer of an open connection without waiting for it (the mode setter is synchronous).
+    /// </summary>
+    private void ArmIdleCloseInBackground()
+    {
+        var connection = Connection;
+        if (!connection.IsConnected)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ArmIdleCloseAsync(connection, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug("USB stick: the idle close could not be armed: {Message}", ex.Message);
+            }
+        });
     }
 
     /// <summary>
