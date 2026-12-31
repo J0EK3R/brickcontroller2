@@ -1,4 +1,4 @@
-// StickFlasher: writes a firmware image onto the USB advertiser stick with esptool (job based, one at a time).
+// StickFlasher: writes a firmware image onto ONE chosen USB advertiser stick with esptool (job based, one at a time).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -8,230 +8,33 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using BrickController2.PlatformServices.BluetoothLE.UsbStick;
 using Microsoft.Extensions.Logging;
 
 namespace BrickController2.Linux.UsbStick;
 
 /// <summary>
-/// Where the firmware image comes from. Exactly one of <see cref="Path"/>, <see cref="Url"/> and <see cref="Content"/> is set.
-/// </summary>
-/// <param name="Path">File on the host (copied there by the agent, for example with scp).</param>
-/// <param name="Url">http(s) address of the image.</param>
-/// <param name="Content">The image itself (small images only, see <see cref="StickFlasher.MaxImageBytes"/>).</param>
-/// <param name="Sha256">Expected SHA-256 of the image as hex; the flash is refused when it differs.</param>
-/// <param name="Baud">Baud rate esptool uses (the USB port ignores it, esptool wants a value).</param>
-/// <param name="Address">Flash address as hex, <c>0x0</c> for the merged image of the release.</param>
-public sealed record StickFlashRequest(string? Path, string? Url, byte[]? Content, string? Sha256 = null, int Baud = 460800, string Address = "0x0");
-
-/// <summary>
-/// States of a flash job.
-/// </summary>
-public enum StickFlashState
-{
-    /// <summary>
-    /// Accepted, not started yet.
-    /// </summary>
-    Queued,
-
-    /// <summary>
-    /// esptool or the wait for the stick is running.
-    /// </summary>
-    Running,
-
-    /// <summary>
-    /// Written and the stick answered again.
-    /// </summary>
-    Done,
-
-    /// <summary>
-    /// Failed, see <see cref="StickFlashJob.Error"/>.
-    /// </summary>
-    Failed,
-}
-
-/// <summary>
-/// One flash job and what happened in it.
-/// </summary>
-public sealed class StickFlashJob
-{
-    private readonly object _lock = new();
-    private readonly List<string> _log = new();
-    private StickFlashState _state = StickFlashState.Queued;
-    private string? _error;
-    private string? _oldFirmware;
-    private string? _newFirmware;
-    private DateTimeOffset? _finished;
-
-    /// <summary>
-    /// Creates a job.
-    /// </summary>
-    /// <param name="jobId">Identifier handed to the caller.</param>
-    public StickFlashJob(string jobId)
-    {
-        JobId = jobId;
-        Started = DateTimeOffset.UtcNow;
-    }
-
-    /// <summary>
-    /// Identifier of the job.
-    /// </summary>
-    public string JobId { get; }
-
-    /// <summary>
-    /// When the job was accepted.
-    /// </summary>
-    public DateTimeOffset Started { get; }
-
-    /// <summary>
-    /// Current state.
-    /// </summary>
-    public StickFlashState State => Read(() => _state);
-
-    /// <summary>
-    /// Why the job failed (null otherwise).
-    /// </summary>
-    public string? Error => Read(() => _error);
-
-    /// <summary>
-    /// Firmware version before the flash, when the stick answered.
-    /// </summary>
-    public string? OldFirmware => Read(() => _oldFirmware);
-
-    /// <summary>
-    /// Firmware version that answered after the flash.
-    /// </summary>
-    public string? NewFirmware => Read(() => _newFirmware);
-
-    /// <summary>
-    /// When the job ended (null while it runs).
-    /// </summary>
-    public DateTimeOffset? Finished => Read(() => _finished);
-
-    /// <summary>
-    /// The last lines of the output of the job (esptool and the steps of the flasher).
-    /// </summary>
-    /// <param name="count">Number of lines.</param>
-    public IReadOnlyList<string> LogTail(int count = 40) => Read(() => (IReadOnlyList<string>)_log.TakeLast(count).ToList());
-
-    internal void Log(string line)
-    {
-        lock (_lock)
-        {
-            _log.Add(line);
-            if (_log.Count > 400)
-            {
-                _log.RemoveRange(0, _log.Count - 400);
-            }
-        }
-    }
-
-    internal void Set(StickFlashState state, string? error = null, string? oldFirmware = null, string? newFirmware = null)
-    {
-        lock (_lock)
-        {
-            _state = state;
-            _error = error ?? _error;
-            _oldFirmware = oldFirmware ?? _oldFirmware;
-            _newFirmware = newFirmware ?? _newFirmware;
-            if (state is StickFlashState.Done or StickFlashState.Failed)
-            {
-                _finished = DateTimeOffset.UtcNow;
-            }
-        }
-    }
-
-    private T Read<T>(Func<T> read)
-    {
-        lock (_lock)
-        {
-            return read();
-        }
-    }
-}
-
-/// <summary>
-/// Runs a command line program (esptool); replaced by a fake in tests that must not depend on the real tool.
-/// </summary>
-public interface IStickProcessRunner
-{
-    /// <summary>
-    /// Runs the program and reports every output line.
-    /// </summary>
-    /// <param name="fileName">Program.</param>
-    /// <param name="arguments">Arguments (no shell is involved).</param>
-    /// <param name="timeout">Kills the program after this time.</param>
-    /// <param name="onLine">Receives each line of standard output and standard error.</param>
-    /// <param name="cancellationToken">Kills the program.</param>
-    /// <returns>The exit code; -1 when the program was killed because of the timeout.</returns>
-    Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string> onLine, CancellationToken cancellationToken);
-}
-
-/// <summary>
-/// <see cref="IStickProcessRunner"/> on <see cref="Process"/>.
-/// </summary>
-public sealed class StickProcessRunner : IStickProcessRunner
-{
-    /// <inheritdoc />
-    public async Task<int> RunAsync(string fileName, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string> onLine, CancellationToken cancellationToken)
-    {
-        var info = new ProcessStartInfo(fileName)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        using var process = new Process { StartInfo = info };
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { onLine(e.Data); } };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { onLine(e.Data); } };
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(timeout);
-        try
-        {
-            await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
-            process.WaitForExit(); // lets the output handlers finish
-            return process.ExitCode;
-        }
-        catch (OperationCanceledException)
-        {
-            process.Kill(entireProcessTree: true);
-            return -1;
-        }
-    }
-}
-
-/// <summary>
-/// Flashes the stick through the USB Serial/JTAG port of its ESP32-S3: <c>esptool</c> resets the chip into the ROM bootloader by
-/// itself (DTR/RTS sequence of the port, no button needed), writes the merged image at 0x0 and resets it again. A flash needs the port for
-/// itself, so the connection is closed first and opened again afterwards; devices of the host that advertise through the stick make
-/// the flash refuse (they would be left without a set).
+/// Flashes a stick through the USB Serial/JTAG port of its ESP32-S3: <c>esptool</c> resets the chip into the ROM bootloader by itself
+/// (DTR/RTS sequence of the port, no button needed), writes the merged image at 0x0 and resets it again.
+/// The target is always explicit: the stick is named by its MAC, looked up again right before every step that can renumber its tty,
+/// checked with esptool (chip, MAC, flash size) before anything is written, and only the re-enumeration of the SAME MAC counts after the
+/// write. A stick that is not the one the host advertises through is flashed without touching the connection of the host; the
+/// target is reserved so that neither the hot plug poll nor a device creation opens it meanwhile.
 /// </summary>
 public sealed class StickFlasher
 {
     /// <summary>
     /// Largest image the flasher accepts (the merged image of the stick is far smaller).
     /// </summary>
-    public const int MaxImageBytes = 8 * 1024 * 1024;
+    public const int MaxImageBytes = StickImageValidator.MaxBytes;
 
-    /// <summary>
-    /// First byte of every ESP image (the bootloader at 0x0 starts with it).
-    /// </summary>
-    private const byte EspImageMagic = 0xE9;
+    private const int KeptImages = 5;
+    private const string Chip = "esp32s3";
 
-    private static readonly TimeSpan ReenumerationLimit = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan ReenumerationStep = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan PrecheckPortLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(500);
 
     private readonly LinuxStickService _service;
-    private readonly IStickLocator _locator;
+    private readonly StickFirmwareCatalog _catalog;
     private readonly string _firmwareDirectory;
     private readonly ILogger _logger;
     private readonly IStickProcessRunner _runner;
@@ -239,13 +42,14 @@ public sealed class StickFlasher
     private readonly Func<TimeSpan, Task> _delay;
     private readonly object _lock = new();
     private readonly Dictionary<string, StickFlashJob> _jobs = new();
+    private readonly Dictionary<string, EsptoolCommandSet> _dialects = new(StringComparer.Ordinal);
     private StickFlashJob? _latest;
 
     /// <summary>
     /// Creates the flasher.
     /// </summary>
-    /// <param name="service">The stick service.</param>
-    /// <param name="locator">Lists the serial devices (also while the stick is in its ROM bootloader).</param>
+    /// <param name="service">The stick service (it knows the sticks, the connection and the reservations).</param>
+    /// <param name="catalog">Bundled image and release check.</param>
     /// <param name="dataDirectory">Data folder of the host; images are stored in <c>stick-firmware</c> below it.</param>
     /// <param name="loggers">Logger factory.</param>
     /// <param name="runner">Runs esptool (tests pass a fake).</param>
@@ -253,7 +57,7 @@ public sealed class StickFlasher
     /// <param name="delay">Waits while the stick re-enumerates (tests pass a fast fake).</param>
     public StickFlasher(
         LinuxStickService service,
-        IStickLocator locator,
+        StickFirmwareCatalog catalog,
         string dataDirectory,
         ILoggerFactory loggers,
         IStickProcessRunner? runner = null,
@@ -261,7 +65,7 @@ public sealed class StickFlasher
         Func<TimeSpan, Task>? delay = null)
     {
         _service = service;
-        _locator = locator;
+        _catalog = catalog;
         _firmwareDirectory = Path.Combine(dataDirectory, "stick-firmware");
         _logger = loggers.CreateLogger<StickFlasher>();
         _runner = runner ?? new StickProcessRunner();
@@ -270,9 +74,24 @@ public sealed class StickFlasher
     }
 
     /// <summary>
+    /// Raised (on any thread) when a job changed its phase, progress or state.
+    /// </summary>
+    public event EventHandler? Changed;
+
+    /// <summary>
+    /// The catalog the flasher takes bundled and release images from.
+    /// </summary>
+    public StickFirmwareCatalog Catalog => _catalog;
+
+    /// <summary>
     /// How long esptool may run before it is stopped (tests shorten it).
     /// </summary>
     internal TimeSpan EsptoolTimeout { get; set; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// How long the flasher waits for the written stick to answer again (tests shorten it).
+    /// </summary>
+    internal TimeSpan AnswerLimit { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>
     /// Finds esptool: the environment variable <c>BC2_ESPTOOL</c>, then the virtual environment the installer creates, then the PATH.
@@ -311,114 +130,350 @@ public sealed class StickFlasher
     }
 
     /// <summary>
-    /// Checks the request, stores the image and starts the job.
+    /// Picks the target out of the sticks that exist now.
     /// </summary>
-    /// <param name="request">What to flash.</param>
+    /// <param name="sticks">The sticks (fresh from sysfs).</param>
+    /// <param name="target">MAC or by-id name; null = the only stick.</param>
+    /// <exception cref="StickToolException">no_stick, target_ambiguous, target_not_found or target_no_mac.</exception>
+    public static StickCandidate ResolveTarget(IReadOnlyList<StickCandidate> sticks, string? target)
+    {
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return sticks.Count switch
+            {
+                0 => throw new StickToolException("no_stick", "No serial device with the USB identity of the stick (303A:1001) was found."),
+                1 => Checked(sticks[0]),
+                _ => throw new StickToolException("target_ambiguous", $"{sticks.Count} sticks are plugged in: name the stick to flash by its MAC address."),
+            };
+        }
+
+        var mac = StickSelection.NormalizeMac(target);
+        var matches = sticks.Where(s => mac is not null
+            ? string.Equals(StickSelection.NormalizeMac(s.Serial), mac, StringComparison.Ordinal)
+            : string.Equals(s.ById, Path.GetFileName(target), StringComparison.Ordinal)).ToList();
+        return matches.Count switch
+        {
+            0 => throw new StickToolException("target_not_found", $"No stick {target} is plugged in."),
+            1 => Checked(matches[0]),
+            _ => throw new StickToolException("target_ambiguous", $"More than one stick matches {target}."),
+        };
+
+        static StickCandidate Checked(StickCandidate candidate) => StickSelection.NormalizeMac(candidate.Serial) is null
+            ? throw new StickToolException("target_no_mac", $"The stick on {candidate.Port} reports no USB serial number (MAC), so it cannot be told apart safely and is not flashed.")
+            : candidate;
+    }
+
+    /// <summary>
+    /// Checks the request, loads and verifies the image, resolves and checks the target and starts the job.
+    /// </summary>
+    /// <param name="request">What to flash and onto which stick.</param>
     /// <returns>The job; it runs in the background.</returns>
-    /// <exception cref="StickToolException">invalid_argument, flash_busy, sets_in_use, esptool_missing, invalid_image or sha_mismatch.</exception>
+    /// <exception cref="StickToolException">invalid_argument, flash_busy, esptool_missing, invalid_image, sha_mismatch, not_esp32s3, no_stick,
+    /// target_ambiguous, target_not_found, target_no_mac, stick_busy, needs_confirmation_overwrite, needs_confirmation_foreign_image or sets_in_use.</exception>
     public async Task<StickFlashJob> StartAsync(StickFlashRequest request)
     {
         ValidateRequest(request);
+        ThrowWhenBusy();
         var esptool = _esptoolResolver()
             ?? throw new StickToolException("esptool_missing", "esptool is not installed. Run install-linux.sh --with-stick-tools or set BC2_ESPTOOL (see docs/usb-stick.md).");
-        if (_service.DeviceCount > 0)
+
+        var (image, origin, version) = await LoadImageAsync(request).ConfigureAwait(false);
+        var info = StickImageValidator.Inspect(image, request.Sha256);
+        version = origin == StickImageOrigin.File ? info.BuildVersion : version;
+
+        var target = ResolveTarget(_service.ListSticks(), request.Target);
+        var inUse = _service.IsInUse(target);
+        var state = inUse ? StickCandidateState.InUse : (await _service.ProbeCandidateAsync(target).ConfigureAwait(false)).State;
+        RequireConfirmations(request, info, state);
+        if (inUse && _service.DeviceCount > 0)
         {
-            throw new StickToolException("sets_in_use", "Devices of the host advertise through the stick: disconnect them first.");
+            throw new StickToolException("sets_in_use", "Devices of the host advertise through this stick: disconnect them first.");
         }
 
-        var imagePath = await StoreImageAsync(request).ConfigureAwait(false);
-        var job = new StickFlashJob(Guid.NewGuid().ToString("N")[..12]);
+        var imagePath = await StoreImageAsync(image).ConfigureAwait(false);
+        var mac = StickSelection.NormalizeMac(target.Serial)!;
+        var job = new StickFlashJob(Guid.NewGuid().ToString("N")[..12], mac, version, origin, () => Changed?.Invoke(this, EventArgs.Empty));
+        lock (_lock)
+        {
+            ThrowWhenBusy();
+            _jobs[job.JobId] = job;
+            _latest = job;
+        }
+
+        var oldFirmware = _service.GetStatus().Sticks?.FirstOrDefault(s => s.Mac == mac)?.Firmware;
+        job.SetOldFirmware(oldFirmware);
+        _ = Task.Run(() => RunAsync(job, request, esptool, imagePath, info, inUse));
+        return job;
+    }
+
+    /// <summary>
+    /// Refuses to start while another job runs.
+    /// </summary>
+    private void ThrowWhenBusy()
+    {
         lock (_lock)
         {
             if (_latest is { State: StickFlashState.Queued or StickFlashState.Running })
             {
                 throw new StickToolException("flash_busy", $"Flash job {_latest.JobId} is still running.");
             }
-
-            _jobs[job.JobId] = job;
-            _latest = job;
         }
-
-        _ = Task.Run(() => RunAsync(job, request, esptool, imagePath));
-        return job;
     }
 
     /// <summary>
-    /// The steps of a job: close the port, run esptool, wait for the stick to come back, probe it.
+    /// Overwriting something that is not a BC2 stick, or writing something that is not a BC2 image, needs the caller's explicit yes.
     /// </summary>
-    private async Task RunAsync(StickFlashJob job, StickFlashRequest request, string esptool, string imagePath)
+    private static void RequireConfirmations(StickFlashRequest request, StickImageInfo image, StickCandidateState state)
     {
-        string? oldFirmware = null;
+        if (state == StickCandidateState.Busy)
+        {
+            throw new StickToolException("stick_busy", "The port of the stick is held by another program; close it and try again.");
+        }
+
+        var isBc2 = state is StickCandidateState.InUse or StickCandidateState.Bc2Firmware or StickCandidateState.Incompatible;
+        if (!isBc2 && !request.OverwriteUnknown)
+        {
+            throw new StickToolException("needs_confirmation_overwrite", "This stick does not run BC2 stick firmware (or did not answer): its current firmware would be overwritten. Confirm with overwriteUnknown.");
+        }
+
+        if (!image.IsBc2Image && !request.OverwriteUnknown)
+        {
+            throw new StickToolException("needs_confirmation_foreign_image", "The image is not a BC2 stick image (no bc2-usb-advertiser application descriptor). Confirm with overwriteUnknown.");
+        }
+    }
+
+    /// <summary>
+    /// The steps of a job: reserve the target, check it with esptool, write, wait for the same MAC, ask it.
+    /// </summary>
+    private async Task RunAsync(StickFlashJob job, StickFlashRequest request, string esptool, string imagePath, StickImageInfo image, bool targetInUse)
+    {
+        var mac = job.Target!;
+        var service = _service;
+        IDisposable? reservation = null;
+        IDisposable? exclusive = null;
+        var restoreConnection = targetInUse || service.PreferredId == mac;
         try
         {
-            job.Set(StickFlashState.Running);
-            await _service.EnsureConnectedAsync(forceProbe: true).ConfigureAwait(false);
-            var before = _service.GetStatus();
-            oldFirmware = before.Firmware;
-            var port = before.Port ?? _locator.ListCandidatePortNames().FirstOrDefault()
-                ?? throw new StickToolException("no_stick", "No serial device with the USB identity of the stick (303A:1001) was found.");
-            job.Log($"stick on {port}, firmware {oldFirmware ?? "unknown (no answer)"}");
-            job.Set(StickFlashState.Running, oldFirmware: oldFirmware);
-
-            using (_service.BeginExclusive())
+            job.SetPhase(StickFlashPhase.Resolving);
+            var candidate = FindByMac(mac) ?? throw new StickToolException("target_not_found", $"The stick {mac} is no longer plugged in.");
+            reservation = service.ReserveStick(candidate);
+            if (targetInUse)
             {
-                await _service.ReplaceConnectionAsync().ConfigureAwait(false);
-                var arguments = new[]
-                {
-                    "--chip", "esp32s3", "--port", port, "--baud", request.Baud.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    "--before", "default_reset", "--after", "hard_reset", "write_flash", request.Address, imagePath,
-                };
-                job.Log("esptool " + string.Join(' ', arguments));
-                var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, job.Log, CancellationToken.None).ConfigureAwait(false);
-                if (exit != 0)
-                {
-                    throw new StickToolException("flash_failed", exit == -1
-                        ? "esptool did not finish within 120 s and was stopped."
-                        : $"esptool failed with exit code {exit}. If the chip does not enter its bootloader, unplug the stick, hold its button while plugging it in and flash again.");
-                }
+                // the port of the host's own connection has to be closed first; devices were refused in StartAsync
+                exclusive = service.BeginExclusive();
+                await service.ReplaceConnectionAsync().ConfigureAwait(false);
             }
 
-            var newFirmware = await WaitForStickAsync(job).ConfigureAwait(false);
-            job.Set(StickFlashState.Done, newFirmware: newFirmware);
-            _logger.LogInformation("Stick flashed: {Old} -> {New}", oldFirmware, newFirmware);
+            job.Log($"target {mac} on {candidate.Port}, firmware {job.OldFirmware ?? "unknown"}");
+            var commands = await DetectDialectAsync(esptool, job).ConfigureAwait(false);
+
+            job.SetPhase(StickFlashPhase.Prechecking);
+            await PrecheckAsync(job, esptool, commands, mac, request, image).ConfigureAwait(false);
+
+            job.SetPhase(StickFlashPhase.Writing);
+            candidate = await WaitForCandidateAsync(mac, PrecheckPortLimit).ConfigureAwait(false)
+                ?? throw new StickToolException("target_not_found", $"The stick {mac} disappeared after the check (unplugged?). Nothing was written.");
+            await WriteAsync(job, esptool, commands, candidate, request, imagePath).ConfigureAwait(false);
+
+            job.SetPhase(StickFlashPhase.Waiting);
+            var newFirmware = await WaitForTargetAsync(job, mac).ConfigureAwait(false);
+            job.Complete(newFirmware);
+            _logger.LogInformation("Stick {Mac} flashed: {Old} -> {New}", mac, job.OldFirmware, newFirmware);
         }
         catch (StickToolException ex)
         {
             job.Log(ex.Message);
-            job.Set(StickFlashState.Failed, $"{ex.Code}: {ex.Message}", oldFirmware);
+            job.Fail(ex.Code, ex.Message);
             _logger.LogWarning("Stick flash failed: {Message}", ex.Message);
         }
         catch (Exception ex)
         {
             job.Log(ex.Message);
-            job.Set(StickFlashState.Failed, "flash_failed: " + ex.Message, oldFirmware);
+            job.Fail("flash_failed", ex.Message);
             _logger.LogWarning(ex, "Stick flash failed");
+        }
+        finally
+        {
+            reservation?.Dispose();
+            exclusive?.Dispose();
+            if (restoreConnection)
+            {
+                await ReconnectAsync().ConfigureAwait(false);
+            }
         }
     }
 
     /// <summary>
-    /// Waits until the stick shows up again after the reset and answers HELLO.
+    /// Lets the host find its stick again after the job (best effort; a failure is only logged).
     /// </summary>
-    /// <returns>The firmware version that answered.</returns>
-    private async Task<string> WaitForStickAsync(StickFlashJob job)
+    private async Task ReconnectAsync()
     {
-        job.Log("waiting for the stick to come back");
-        var waited = TimeSpan.Zero;
-        while (waited <= ReenumerationLimit)
+        try
         {
-            if (_locator.ListCandidatePortNames().Count > 0 && await _service.EnsureConnectedAsync(forceProbe: true).ConfigureAwait(false))
-            {
-                var firmware = _service.GetStatus().Firmware ?? "unknown";
-                job.Log($"stick answers, firmware {firmware}");
-                return firmware;
-            }
+            await _service.EnsureConnectedAsync(forceProbe: true).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug("Reconnect after the flash failed: {Message}", ex.Message);
+        }
+    }
 
-            await _delay(ReenumerationStep).ConfigureAwait(false);
-            waited += ReenumerationStep;
+    /// <summary>
+    /// Runs <c>esptool version</c> once per esptool and chooses the dialect; an esptool that does not answer gets the underscores.
+    /// </summary>
+    private async Task<EsptoolCommandSet> DetectDialectAsync(string esptool, StickFlashJob job)
+    {
+        lock (_lock)
+        {
+            if (_dialects.TryGetValue(esptool, out var known))
+            {
+                return known;
+            }
         }
 
-        throw new StickToolException("flash_failed", "The image was written, but the stick did not answer within 15 s. Unplug it and plug it in again.");
+        var lines = new List<string>();
+        var exit = await _runner.RunAsync(esptool, EsptoolCommandSet.VersionArguments, TimeSpan.FromSeconds(10), lines.Add, CancellationToken.None).ConfigureAwait(false);
+        var commands = EsptoolCommandSet.FromVersionOutput(exit == 0 ? string.Join('\n', lines) : null);
+        job.Log($"esptool {commands.Version ?? "(version unknown)"}, {commands.Dialect} spelling");
+        lock (_lock)
+        {
+            _dialects[esptool] = commands;
+        }
+
+        return commands;
     }
+
+    /// <summary>
+    /// Connects with esptool without writing: the chip must be an ESP32-S3, the MAC must be the target's, the flash must hold the image.
+    /// </summary>
+    private async Task PrecheckAsync(StickFlashJob job, string esptool, EsptoolCommandSet commands, string mac, StickFlashRequest request, StickImageInfo image)
+    {
+        var candidate = await WaitForCandidateAsync(mac, PrecheckPortLimit).ConfigureAwait(false)
+            ?? throw new StickToolException("target_not_found", $"The stick {mac} is no longer plugged in.");
+        var lines = new List<string>();
+        var arguments = commands.FlashId(Chip, EsptoolPortOf(candidate), request.Baud);
+        job.Log("esptool " + string.Join(' ', arguments));
+        var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, line => { lines.Add(line); job.Log(line); }, CancellationToken.None).ConfigureAwait(false);
+
+        if (StickEsptoolOutput.FindWrongChip(lines) is { } wrong)
+        {
+            throw new StickToolException("not_esp32s3", $"The stick is not an ESP32-S3 ({wrong}). Nothing was written.");
+        }
+
+        if (exit != 0)
+        {
+            throw new StickToolException("precheck_failed", exit == -1
+                ? "esptool did not answer within 120 s and was stopped. Nothing was written."
+                : $"esptool could not read the stick (exit code {exit}). Nothing was written. If the chip does not enter its bootloader, unplug the stick, hold its button while plugging it in and try again.");
+        }
+
+        var chip = StickEsptoolOutput.ParseChipInfo(lines);
+        if (!chip.IsEsp32S3)
+        {
+            throw new StickToolException("not_esp32s3", $"The stick did not report an ESP32-S3 ({chip.Chip ?? "no chip line"}). Nothing was written.");
+        }
+
+        if (!string.Equals(chip.Mac, mac, StringComparison.Ordinal))
+        {
+            throw new StickToolException("mac_mismatch", $"esptool talked to a stick with MAC {chip.Mac ?? "unknown"}, not to {mac}. Nothing was written.");
+        }
+
+        StickImageValidator.CheckFits(image, chip.FlashBytes);
+        job.Log($"checked: {chip.Chip}, MAC {chip.Mac}, {chip.FlashBytes / 1024 / 1024} MB flash");
+    }
+
+    /// <summary>
+    /// Writes the image; the percent of the output drives the progress.
+    /// </summary>
+    private async Task WriteAsync(StickFlashJob job, string esptool, EsptoolCommandSet commands, StickCandidate candidate, StickFlashRequest request, string imagePath)
+    {
+        var arguments = commands.WriteFlash(Chip, EsptoolPortOf(candidate), request.Baud, request.Address, imagePath);
+        job.Log("esptool " + string.Join(' ', arguments));
+        var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, line =>
+        {
+            job.Log(line);
+            if (StickEsptoolOutput.ParseProgress(line) is { } percent)
+            {
+                job.SetPercent(percent);
+            }
+
+            if (StickEsptoolOutput.IsDeprecationNote(line))
+            {
+                _logger.LogDebug("esptool: {Line}", line);
+            }
+        }, CancellationToken.None).ConfigureAwait(false);
+        if (exit != 0)
+        {
+            throw new StickToolException("flash_failed", exit == -1
+                ? "esptool did not finish within 120 s and was stopped."
+                : $"esptool failed with exit code {exit}. If the chip does not enter its bootloader, unplug the stick, hold its button while plugging it in and flash again.");
+        }
+    }
+
+    /// <summary>
+    /// Waits until the stick WITH THIS MAC shows up again and answers HELLO. An answer from another stick never counts: only the
+    /// candidate with the target MAC is probed.
+    /// </summary>
+    /// <returns>The firmware version that answered.</returns>
+    private async Task<string> WaitForTargetAsync(StickFlashJob job, string mac)
+    {
+        job.Log($"waiting for the stick {mac} to come back");
+        var waited = TimeSpan.Zero;
+        while (waited <= AnswerLimit)
+        {
+            var candidate = FindByMac(mac);
+            if (candidate is not null)
+            {
+                job.SetPhase(StickFlashPhase.Verifying);
+                var started = Stopwatch.GetTimestamp();
+                var result = await _service.ProbeCandidateAsync(candidate).ConfigureAwait(false);
+                waited += Stopwatch.GetElapsedTime(started); // a probe of a silent stick takes its time as well
+                if (result.State == StickCandidateState.Bc2Firmware)
+                {
+                    var firmware = result.Firmware ?? "unknown";
+                    job.Log($"stick {mac} answers, firmware {firmware}");
+                    return firmware;
+                }
+
+                job.SetPhase(StickFlashPhase.Waiting);
+            }
+
+            await _delay(Step).ConfigureAwait(false);
+            waited += Step;
+        }
+
+        throw new StickToolException("flash_failed", $"The image was written, but the stick {mac} did not answer within {AnswerLimit.TotalSeconds:0} s. Unplug it and plug it in again.");
+    }
+
+    /// <summary>
+    /// The candidate with this MAC right now, or null.
+    /// </summary>
+    private StickCandidate? FindByMac(string mac)
+        => _service.ListSticks().FirstOrDefault(c => string.Equals(StickSelection.NormalizeMac(c.Serial), mac, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Waits (up to <paramref name="limit"/>) until a candidate with this MAC exists; the tty may be renumbered by the reset of a step before.
+    /// </summary>
+    private async Task<StickCandidate?> WaitForCandidateAsync(string mac, TimeSpan limit)
+    {
+        var waited = TimeSpan.Zero;
+        while (true)
+        {
+            var candidate = FindByMac(mac);
+            if (candidate is not null || waited >= limit)
+            {
+                return candidate;
+            }
+
+            await _delay(Step).ConfigureAwait(false);
+            waited += Step;
+        }
+    }
+
+    /// <summary>
+    /// The device name for esptool: the by-id link (it holds the MAC) when there is one, else the tty.
+    /// </summary>
+    private string EsptoolPortOf(StickCandidate candidate) => _service.EsptoolPath(candidate);
 
     /// <summary>
     /// Argument checks that need neither the stick nor the file.
@@ -426,9 +481,14 @@ public sealed class StickFlasher
     private static void ValidateRequest(StickFlashRequest request)
     {
         var sources = (request.Path is null ? 0 : 1) + (request.Url is null ? 0 : 1) + (request.Content is null ? 0 : 1);
-        if (sources != 1)
+        if (sources > 1)
         {
-            throw new StickToolException("invalid_argument", "Give exactly one of path, url and base64.");
+            throw new StickToolException("invalid_argument", "Give at most one of path, url and base64.");
+        }
+
+        if (sources == 1 && request.Origin != StickImageOrigin.File && request.Origin != StickImageOrigin.Bundled)
+        {
+            throw new StickToolException("invalid_argument", "An own file cannot be combined with the release source.");
         }
 
         if (!System.Text.RegularExpressions.Regex.IsMatch(request.Address, "^0x[0-9a-fA-F]{1,8}$"))
@@ -445,20 +505,25 @@ public sealed class StickFlasher
         {
             throw new StickToolException("invalid_argument", "sha256 must be 64 hex digits.");
         }
+
+        if (!request.Address.Equals("0x0", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new StickToolException("invalid_argument", "Only the merged image at address 0x0 can be flashed.");
+        }
     }
 
     /// <summary>
-    /// Reads the image from its source, checks size, SHA-256 and the image magic, and stores it below the data folder.
+    /// Gets the image from its source: an own file (path, url, content), the bundled image or the newest release.
     /// </summary>
-    /// <returns>Path of the stored image.</returns>
-    private async Task<string> StoreImageAsync(StickFlashRequest request)
+    /// <returns>The image, where it came from and its version text (null for an own file; the build text is read from the image later).</returns>
+    private async Task<(byte[] Image, StickImageOrigin Origin, string? Version)> LoadImageAsync(StickFlashRequest request)
     {
-        byte[] image;
         if (request.Content is not null)
         {
-            image = request.Content;
+            return (request.Content, StickImageOrigin.File, null);
         }
-        else if (request.Path is not null)
+
+        if (request.Path is not null)
         {
             var file = new FileInfo(request.Path);
             if (!file.Exists)
@@ -471,31 +536,40 @@ public sealed class StickFlasher
                 throw new StickToolException("invalid_image", $"The file is larger than {MaxImageBytes / 1024 / 1024} MB.");
             }
 
-            image = await File.ReadAllBytesAsync(request.Path).ConfigureAwait(false);
-        }
-        else
-        {
-            image = await DownloadAsync(request.Url!).ConfigureAwait(false);
+            return (await File.ReadAllBytesAsync(request.Path).ConfigureAwait(false), StickImageOrigin.File, null);
         }
 
-        if (image.Length is 0 or > MaxImageBytes)
+        if (request.Url is not null)
         {
-            throw new StickToolException("invalid_image", $"The image must have between 1 byte and {MaxImageBytes / 1024 / 1024} MB.");
+            return (await DownloadAsync(request.Url).ConfigureAwait(false), StickImageOrigin.File, null);
         }
 
-        if (request.Sha256 is not null && !string.Equals(Convert.ToHexString(SHA256.HashData(image)), request.Sha256, StringComparison.OrdinalIgnoreCase))
+        if (request.Origin == StickImageOrigin.Release)
         {
-            throw new StickToolException("sha_mismatch", "The SHA-256 of the image does not match.");
+            // an explicit request for the release image is also the explicit "check for updates"
+            var check = _catalog.LastCheck is { HasInstallableImage: true } known ? known : await _catalog.CheckReleaseAsync().ConfigureAwait(false);
+            var release = check.HasInstallableImage ? check.Image! : throw new StickToolException("release_unavailable", check.Message);
+            return (await _catalog.DownloadAsync(release).ConfigureAwait(false), StickImageOrigin.Release, release.Tag.TrimStart('v'));
         }
 
-        if (request.Address.Equals("0x0", StringComparison.OrdinalIgnoreCase) && image[0] != EspImageMagic)
-        {
-            throw new StickToolException("invalid_image", "An image for address 0x0 must be a merged ESP image (it starts with 0xE9).");
-        }
+        var (bundled, content) = await _catalog.LoadBundledAsync().ConfigureAwait(false);
+        return (content, StickImageOrigin.Bundled, bundled.Version);
+    }
 
+    /// <summary>
+    /// Stores the verified image below the data folder (esptool reads it from there) and keeps only the newest few copies.
+    /// </summary>
+    /// <returns>Path of the stored image.</returns>
+    private async Task<string> StoreImageAsync(byte[] image)
+    {
         Directory.CreateDirectory(_firmwareDirectory);
         var stored = Path.Combine(_firmwareDirectory, $"stick-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{Convert.ToHexString(SHA256.HashData(image))[..8]}.bin");
         await File.WriteAllBytesAsync(stored, image).ConfigureAwait(false);
+        foreach (var old in Directory.GetFiles(_firmwareDirectory, "stick-*.bin").OrderByDescending(f => f, StringComparer.Ordinal).Skip(KeptImages))
+        {
+            File.Delete(old);
+        }
+
         return stored;
     }
 

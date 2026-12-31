@@ -49,6 +49,11 @@ internal sealed class FakeStickDirectory : IStickDirectory
     public Func<string?> PreferredProvider { get; }
 
     /// <summary>
+    /// True (default): sticks have a by-id link named after their MAC; false: they have none and esptool gets the tty.
+    /// </summary>
+    public bool ByIdLinks { get; set; } = true;
+
+    /// <summary>
     /// Ports that were handed out through <see cref="EnumerateCandidates"/> in the order of the hand-out.
     /// </summary>
     public List<string> Enumerated { get; } = new();
@@ -59,7 +64,7 @@ internal sealed class FakeStickDirectory : IStickDirectory
     /// <inheritdoc />
     public IReadOnlyList<StickCandidate> FindCandidates() => Inner.Ports.Keys
         .OrderBy(p => p, StringComparer.Ordinal)
-        .Select(p => new StickCandidate(p, "usb-fake-" + p.Split('/').Last(), "303a", "1001", Serials.GetValueOrDefault(p)))
+        .Select(p => new StickCandidate(p, ByIdLinks ? "usb-fake-" + (Serials.GetValueOrDefault(p) ?? p.Split((char)47).Last()) : null, "303a", "1001", Serials.GetValueOrDefault(p)))
         .ToList();
 
     /// <inheritdoc />
@@ -82,6 +87,9 @@ internal sealed class FakeStickDirectory : IStickDirectory
         Inner.Created.Add(transport);
         return transport;
     }
+
+    /// <inheritdoc />
+    public string EsptoolPath(StickCandidate candidate) => candidate.ById is null ? candidate.Port : "/dev/serial/by-id/" + candidate.ById;
 
     /// <inheritdoc />
     public IDisposable Reserve(string mac)
