@@ -320,6 +320,8 @@ public sealed class StickFlasher
             await PrecheckAsync(job, esptool, commands, mac, request, image).ConfigureAwait(false);
 
             job.SetPhase(StickFlashPhase.Writing);
+            // from here on the stick may end up in any state: what was known about it is not shown any more
+            service.ForgetProbe(mac);
             candidate = await WaitForCandidateAsync(mac, PrecheckPortLimit).ConfigureAwait(false)
                 ?? throw new StickToolException("target_not_found", $"The stick {mac} disappeared after the check (unplugged?). Nothing was written.");
             await WriteAsync(job, esptool, commands, candidate, request, imagePath).ConfigureAwait(false);

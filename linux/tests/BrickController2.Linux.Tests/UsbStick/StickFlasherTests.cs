@@ -107,6 +107,24 @@ public sealed class StickFlasherTests : IDisposable
     }
 
     [Fact]
+    public async Task FlashingTheStickInUseKeepsTheKnownStateOfTheOtherStick()
+    {
+        var sticks = await TwoSticksAsync(newStickSilent: false); // both answer; the old one is in use
+        await _rig.Service.RefreshSticksAsync();                   // the other stick was asked before
+        _rig.Service.GetStatus().Sticks!.Single(s => s.Mac == NewMac).State.Should().Be(StickCandidateState.Bc2Firmware);
+        _esptool.ChipMac = StickRig.FirstMac.ToLowerInvariant(); // esptool talks to the stick that is flashed now
+        var flasher = Flasher();
+
+        var job = await FinishedAsync(await flasher.StartAsync(Request(StickRig.FirstMac)));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        var other = _rig.Service.GetStatus().Sticks!.Single(s => s.Mac == NewMac);
+        other.State.Should().Be(StickCandidateState.Bc2Firmware, "the other stick was not flashed and not unplugged: it stays known");
+        other.Firmware.Should().NotBeNull();
+        sticks.New.Silent.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task EsptoolGetsTheByIdNameOfTheTargetAndTheHyphenSpellingOfVersion5()
     {
         var sticks = await TwoSticksAsync();
@@ -472,6 +490,35 @@ public sealed class StickFlasherTests : IDisposable
         job.State.Should().Be(StickFlashState.Failed);
         job.Error.Should().Contain("flash_failed").And.Contain("exit code 2").And.Contain("button");
         _rig.StickDirectory.IsReserved(NewMac).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AFailedWriteDoesNotLeaveTheOldFirmwareShownForAStickThatIsNotInUse()
+    {
+        var sticks = await TwoSticksAsync(newStickSilent: false); // the other stick answers and is known
+        await _rig.Service.RefreshSticksAsync();
+        _rig.Service.GetStatus().Sticks!.Single(s => s.Mac == NewMac).State.Should().Be(StickCandidateState.Bc2Firmware);
+        _esptool.WriteExit = 2;
+        _esptool.OnWrite = _ => sticks.New.Silent = true; // the write broke the stick: it does not answer any more
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request(overwrite: true)));
+
+        job.State.Should().Be(StickFlashState.Failed);
+        _rig.Service.GetStatus().Sticks!.Single(s => s.Mac == NewMac).State.Should().NotBe(StickCandidateState.Bc2Firmware, "its firmware is not known any more");
+    }
+
+    [Fact]
+    public async Task AFailedWriteDoesNotLeaveTheOldFirmwareShownForTheStickInUse()
+    {
+        await TwoSticksAsync();
+        _esptool.ChipMac = StickRig.FirstMac.ToLowerInvariant();
+        _esptool.WriteExit = 2;
+        _esptool.OnWrite = _ => _rig.Stick!.Silent = true;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request(StickRig.FirstMac, overwrite: true)));
+
+        job.State.Should().Be(StickFlashState.Failed);
+        _rig.Service.GetStatus().Sticks!.Single(s => s.Mac == StickRig.FirstMac).State.Should().NotBe(StickCandidateState.Bc2Firmware);
     }
 
     // ------------------------------------------------------------------ explicit target and confirmations

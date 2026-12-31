@@ -131,6 +131,41 @@ public sealed class StickSelectionAndProbeTests : IDisposable
     }
 
     [Fact]
+    public async Task TheKnownStateOfAStickSurvivesTheEndOfTheConnectionThatToldIt()
+    {
+        _rig.PlugAt("/dev/ttyACM0", NewMac);
+        await _rig.Service.SetPreferredAsync(StickRig.FirstMac); // the first stick is in use, nobody has read the status yet
+        await _rig.Service.RefreshSticksAsync();                 // the other one was asked
+
+        await _rig.Service.ReplaceConnectionAsync();             // the connection ends (idle close, a flash, another choice)
+
+        var sticks = _rig.Service.GetStatus().Sticks!;
+        var first = sticks.Single(s => s.Mac == StickRig.FirstMac);
+        first.State.Should().Be(StickCandidateState.Bc2Firmware, "its firmware was known a moment ago, not 'not checked yet'");
+        first.Firmware.Should().NotBeNull();
+        first.Protocol.Should().NotBeNull();
+        sticks.Single(s => s.Mac == NewMac).State.Should().Be(StickCandidateState.Bc2Firmware);
+    }
+
+    [Fact]
+    public async Task AStickThatWasUnpluggedOrReplacedIsNotRemembered()
+    {
+        await _rig.Service.SetPreferredAsync(StickRig.FirstMac);
+        await _rig.Service.ReplaceConnectionAsync();
+        _rig.Service.GetStatus().Sticks!.Single().State.Should().Be(StickCandidateState.Bc2Firmware);
+
+        _rig.Locator.Ports.Remove("/dev/ttyACM1");
+        _rig.Service.GetStatus().Sticks!.Should().BeEmpty("it is unplugged");
+
+        _rig.PlugAt("/dev/ttyACM1", StickRig.FirstMac);
+        _rig.Service.GetStatus().Sticks!.Single().State.Should().Be(StickCandidateState.Unknown, "a stick that is plugged in again is asked again");
+
+        _rig.Locator.Ports.Remove("/dev/ttyACM1");
+        _rig.PlugAt("/dev/ttyACM1", NewMac);
+        _rig.Service.GetStatus().Sticks!.Single().State.Should().Be(StickCandidateState.Unknown, "another stick on the same port does not inherit the answer");
+    }
+
+    [Fact]
     public async Task SticksAreUnknownUntilTheyAreProbed()
     {
         _rig.PlugAt("/dev/ttyACM0", NewMac);

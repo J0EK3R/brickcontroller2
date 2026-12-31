@@ -1,6 +1,7 @@
 // LinuxStickService: owns the connection to the USB advertiser stick on the Linux host (mode, hot plug, tuning, statistics, status).
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -624,15 +625,7 @@ public sealed class LinuxStickService : IDisposable
     public async Task RefreshSticksAsync(CancellationToken cancellationToken = default)
     {
         var all = FindCandidates();
-        lock (_lock)
-        {
-            // forget sticks that are gone, so a re-plug is asked again
-            var keys = all.Select(StickKey).ToHashSet(StringComparer.Ordinal);
-            foreach (var stale in _probed.Keys.Where(k => !keys.Contains(k)).ToList())
-            {
-                _probed.Remove(stale);
-            }
-        }
+        ForgetUnplugged(all);
 
         foreach (var candidate in all)
         {
@@ -710,6 +703,51 @@ public sealed class LinuxStickService : IDisposable
 
     private bool IsFlashing(StickCandidate candidate) => _directory is not null && candidate.Serial is not null && _directory.IsReserved(candidate.Serial);
 
+    /// <summary>
+    /// Keeps what the open connection told about the stick in use. The connection is the only source for it (the port is never probed a
+    /// second time), so without this the answer is lost the moment the connection ends (idle close, a flash of another stick, a change of the
+    /// chosen stick) and the stick would show as "not checked yet" although the host knew its firmware a moment ago. The stick is
+    /// identified by its MAC, so a different stick on the same port, or the same one after it was unplugged, does not inherit the answer.
+    /// </summary>
+    /// <param name="candidate">The stick in use.</param>
+    /// <param name="inUse">What the connection reports.</param>
+    private void RememberInUse(StickCandidate candidate, StickProbeResult inUse)
+    {
+        if (inUse.Firmware is not null)
+        {
+            RecordProbe(candidate, inUse with { State = StickCandidateState.Bc2Firmware });
+        }
+    }
+
+    /// <summary>
+    /// Forgets what is known about a stick, because it is about to change (the flasher calls it when the write starts: if the write
+    /// fails the stick may stay dead or in its bootloader, and the old firmware must not be shown for it).
+    /// </summary>
+    /// <param name="mac">MAC of the stick.</param>
+    internal void ForgetProbe(string mac)
+    {
+        lock (_lock)
+        {
+            _probed.Remove(StickSelection.NormalizeMac(mac) ?? mac);
+        }
+    }
+
+    /// <summary>
+    /// Drops the remembered answers of sticks that are no longer plugged in, so a stick that is plugged in again is asked again.
+    /// </summary>
+    /// <param name="candidates">The sticks that exist now.</param>
+    private void ForgetUnplugged(IReadOnlyList<StickCandidate> candidates)
+    {
+        var keys = candidates.Select(StickKey).ToHashSet(StringComparer.Ordinal);
+        lock (_lock)
+        {
+            foreach (var stale in _probed.Keys.Where(k => !keys.Contains(k)).ToList())
+            {
+                _probed.Remove(stale);
+            }
+        }
+    }
+
     private StickProbeResult InUseResult()
     {
         var info = Connection.Info;
@@ -725,6 +763,7 @@ public sealed class LinuxStickService : IDisposable
     private IReadOnlyList<StickCandidateInfo> DescribeSticks(IReadOnlyList<StickCandidate> candidates)
     {
         var preferred = PreferredId;
+        ForgetUnplugged(candidates);
         var list = new List<StickCandidateInfo>();
         foreach (var candidate in candidates)
         {
@@ -732,6 +771,7 @@ public sealed class LinuxStickService : IDisposable
             if (IsInUse(candidate))
             {
                 result = InUseResult();
+                RememberInUse(candidate, result);
             }
             else if (IsFlashing(candidate))
             {
@@ -932,6 +972,36 @@ public sealed class LinuxStickService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Remembers the stick a connection just opened, at once and not only when somebody reads the status: the connection may close again
+    /// before the next read (mode Off closes it a few seconds after the last use).
+    /// </summary>
+    /// <param name="connection">The connection that reached the Connected state.</param>
+    private void RememberConnectedStick(UsbStickConnection connection)
+    {
+        var info = connection.Info;
+        var port = connection.Status.PortName;
+        if (info is null || port is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var candidate = FindCandidates().FirstOrDefault(c => string.Equals(c.Port, port, StringComparison.Ordinal));
+            if (candidate is not null)
+            {
+                RememberInUse(candidate, new StickProbeResult(StickCandidateState.InUse, info.FirmwareVersion, $"{info.ProtoMajor}.{info.ProtoMinor}", info.DeviceId));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // This runs inside the status event of the connection: a stick that is unplugged while sysfs is read must only mean
+            // "nothing remembered", never an exception on the flow of the connection.
+            _logger.LogDebug("The stick on {Port} could not be remembered: {Message}", port, ex.Message);
+        }
+    }
+
     private UsbStickConnection CreateConnection()
     {
         var connection = new UsbStickConnection(_locator, _loggers.CreateLogger<UsbStickConnection>(), _clock);
@@ -944,7 +1014,13 @@ public sealed class LinuxStickService : IDisposable
     /// </summary>
     private void OnConnectionStatusChanged(object? sender, EventArgs e)
     {
-        var state = ((UsbStickConnection)sender!).Status.State;
+        var connection = (UsbStickConnection)sender!;
+        var state = connection.Status.State;
+        if (state == UsbStickState.Connected)
+        {
+            RememberConnectedStick(connection);
+        }
+
         var previous = Interlocked.Exchange(ref _lastState, state);
         if (previous != state)
         {
