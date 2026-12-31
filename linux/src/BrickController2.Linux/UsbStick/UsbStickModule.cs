@@ -1,4 +1,5 @@
 // UsbStickModule: Autofac registrations of the USB advertiser stick support of the Linux host.
+using System;
 using Autofac;
 using BrickController2.Linux.Composition;
 using BrickController2.PlatformServices.BluetoothLE.UsbStick;
@@ -20,7 +21,12 @@ public sealed class UsbStickModule : Module
         builder.Register(c =>
         {
             var preferences = c.Resolve<IPreferencesService>();
-            return new LinuxStickLocator(preferred: () => LinuxStickService.ReadPreferredId(preferences));
+            // the roots can be redirected to a prepared tree (BC2_STICK_SYSFS_ROOT / BC2_STICK_DEV_ROOT): the UI smoke test of the firmware
+            // panel uses it to show sticks without hardware; on a real host both are unset
+            return new LinuxStickLocator(
+                Environment.GetEnvironmentVariable("BC2_STICK_SYSFS_ROOT") ?? "/sys/class/tty",
+                Environment.GetEnvironmentVariable("BC2_STICK_DEV_ROOT") ?? "/dev",
+                () => LinuxStickService.ReadPreferredId(preferences));
         }).As<IStickLocator>().As<IStickDirectory>().AsSelf().SingleInstance();
         // explicit factory: the optional constructor parameters (clock, delay) must stay at their defaults
         builder.Register(c => new LinuxStickService(c.Resolve<IStickLocator>(), c.Resolve<IPreferencesService>(), c.Resolve<ILoggerFactory>())).AsSelf().SingleInstance();

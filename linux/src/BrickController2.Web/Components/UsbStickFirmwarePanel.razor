@@ -13,7 +13,7 @@
 
     @if (Hint is { } hint)
     {
-        <div class="msg warn" id="stick-hint">@hint</div>
+        <div class="msg @(_status.Choice == StickChoice.Pinned ? "info" : "warn")" id="stick-hint" data-choice="@_status.Choice.ToString().ToLowerInvariant()">@hint</div>
     }
 
     @if (_status.Sticks is { Count: 0 })
