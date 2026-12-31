@@ -1365,6 +1365,7 @@
   </data>
   <data name="The answer of GitHub could not be read." xml:space="preserve">
     <value>Die Antwort von GitHub konnte nicht gelesen werden.</value>
+  </data>
   <data name="The repository could not be read." xml:space="preserve">
     <value>Das Repository konnte nicht gelesen werden.</value>
   </data>
