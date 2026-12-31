@@ -35,7 +35,7 @@ more telegrams. Measured on a Raspberry Pi 5 with five devices (telegrams per de
 The shaper knows two kinds of telegrams: whitened ones (all devices but CaDA Rev2) go out without a Flags field, so their manufacturer
 data starts at PDU byte 12 like on Android; CaDA Rev2 telegrams get a Flags field in front. On Linux a set is one kernel instance whose data is
 replaced in place, so both kinds share the hardware sets (with one set they take turns). This applies with the shaper off, too. The MCP tool
-`advertising_shaper` (read-only) reports streams, running sets per kind, the set limit and the mode.
+`advertising_shaper` (read-only) reports streams, running sets per kind, the set limit and the mode; it answers `supported=false` while the shaper is off (and with simulated Bluetooth). The tool and its status record live in the block `featureblock/mcp-shaper-diagnostics`, the host registers its shaper with it.
 
 The mode is logged at start and shown on the status page. Example: `sudo systemctl edit brickcontroller2` and add
 `[Service]` / `Environment=BC2_ADVERTISING_SHAPER=on`, then `sudo systemctl restart brickcontroller2`.

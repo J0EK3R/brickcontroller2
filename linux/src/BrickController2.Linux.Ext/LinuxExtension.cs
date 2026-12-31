@@ -5,6 +5,7 @@ using BrickController2.CreationManagement.Sync;
 using BrickController2.GitStorage.DI;
 using BrickController2.GitStorage.Security;
 using BrickController2.GitStorage.Settings;
+using BrickController2.Linux.Bluetooth;
 using BrickController2.Linux.Ext.GitStorage;
 using BrickController2.Linux.Ext.Mcp;
 using BrickController2.Linux.Ext.Mqtt;
@@ -104,6 +105,12 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterType<LinuxMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
             // the QR code of the MCP access is a dialog of the web UI (the module registered a MAUI page presenter before)
             builder.Register(_ => new LinuxQrPresenter(context.ShowQr)).As<IMcpQrPresenter>().SingleInstance();
+
+            // the read-only MCP tool advertising_shaper: it gets the shaper of the real Linux Bluetooth service, but only while the
+            // shaper is switched on (BC2_ADVERTISING_SHAPER); simulated Bluetooth or the shaper off answers supported=false
+            builder.Register(c => new BrickController2.McpServer.Control.Tools.AdvertisingShaperTool(
+                    c.ResolveOptional<LinuxBluetoothLEService>() is { UseShaper: true } service ? service.Shaper : null))
+                .As<BrickController2.McpServer.Protocol.IMcpTool>().SingleInstance();
 
             // the MCP tools of the optional USB advertiser stick (usb_stick_*)
             builder.RegisterType<UsbStickToolSet>().AsSelf().SingleInstance();
