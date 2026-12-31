@@ -81,6 +81,20 @@ public sealed class UsbStickToolTests
     }
 
     [Fact]
+    public async Task Status_reports_the_set_counts_and_that_the_stick_is_not_full()
+    {
+        using var host = new ExtensionHost();
+
+        var status = await Run(host, "usb_stick_status");
+
+        status["setsInUse"]!.GetValue<int>().Should().Be(0);
+        status["setsTotal"]!.GetValue<int>().Should().Be(0);
+        status["full"]!.GetValue<bool>().Should().BeFalse();
+        status["devicesWithoutSlot"]!.GetValue<int>().Should().Be(0);
+        status["devicesOnKernel"]!.GetValue<int>().Should().Be(0);
+    }
+
+    [Fact]
     public async Task SetMode_needs_allow_control_and_stores_the_mode()
     {
         using var host = new ExtensionHost();
