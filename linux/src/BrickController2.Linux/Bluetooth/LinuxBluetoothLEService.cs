@@ -209,6 +209,9 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
         var transport = GetTransportAsync().GetAwaiter().GetResult();
         if (transport is null)
         {
+            // Visible: the device then cannot connect (the core reports Error). With the USB stick full this is the case where
+            // the fallback of Auto failed as well.
+            _logger.LogWarning("No advertising transport for the kernel advertiser: the device gets no advertiser");
             return null;
         }
 

@@ -1366,4 +1366,19 @@
   <data name="The USB advertiser is off: BC2 does not advertise through a stick." xml:space="preserve">
     <value>The USB advertiser is off: BC2 does not advertise through a stick.</value>
   </data>
+  <data name="No free advertising slot on the stick ({0} of {1} in use)" xml:space="preserve">
+    <value>No free advertising slot on the stick ({0} of {1} in use)</value>
+  </data>
+  <data name="All sets of the stick are in use: further devices cannot connect." xml:space="preserve">
+    <value>All sets of the stick are in use: further devices cannot connect.</value>
+  </data>
+  <data name="All sets of the stick are in use: further devices use the kernel advertiser." xml:space="preserve">
+    <value>All sets of the stick are in use: further devices use the kernel advertiser.</value>
+  </data>
+  <data name="No free advertising slot on the USB stick (Only mode)." xml:space="preserve">
+    <value>No free advertising slot on the USB stick (Only mode).</value>
+  </data>
+  <data name="No free advertising slot on the USB stick and no kernel advertiser either." xml:space="preserve">
+    <value>No free advertising slot on the USB stick and no kernel advertiser either.</value>
+  </data>
 </root>

@@ -28,6 +28,24 @@ its advertiser until it is disconnected and connected again (no live switching).
 kernel advertiser until it is created again. With the stick unplugged while sets run, the sets are started again with their latest data
 as soon as the stick comes back (hot plug is polled once per second).
 
+### When the stick has no free set
+
+A set belongs to a device TYPE, not to a single device: the core creates ONE advertiser (= one stick set) for the first connected device of a
+type and every further device of the same type merges its channels into the same telegram on that set (`BluetoothAdvertisingDeviceHandler`,
+one instance per `DeviceType`). Three MK4 hubs therefore use one set; to occupy n sets you need n devices of n different kinds. A running scan
+that is not on the stick also takes advertiser devices and competes for sets.
+
+When every set is leased and another device type connects:
+
+| Mode | The new device | Where you see it |
+|---|---|---|
+| `Only` | Gets no advertiser: `connect` fails with `Error` (also on every retry, it is never reported as connected without an advertiser). | Warning in the journal ("USB stick has no free set (mode Only) ..."), the web error says "No free advertising slot on the USB stick (Only mode).", the stick status line and hint, MCP `usb_stick_status` (`full`, `setsInUse`, `setsTotal`, `devicesWithoutSlot`). |
+| `Auto` | Runs on the kernel advertiser (with the shaper when it is on). It stays there until it is connected again, a freed set is not taken over live. If the kernel advertiser is missing too it fails like `Only`. | Warning in the journal ("... the device uses the kernel advertiser"), hint "All sets of the stick are in use: further devices use the kernel advertiser.", `usb_stick_status.devicesOnKernel`. |
+| `Off` | Kernel advertiser, the stick is not asked. | |
+
+The warning of the connection ("USB stick: no free advertising set, all N sets in use") is logged at most once per 5 seconds and again after a
+set was released. `devicesWithoutSlot` counts the refusals since a set was released last.
+
 The advertising shaper of the kernel path (`raspberry-pi.md`) is not used for stick devices: the stick has its own sets and keep-alive. Devices
 on the kernel advertiser keep the shaper.
 

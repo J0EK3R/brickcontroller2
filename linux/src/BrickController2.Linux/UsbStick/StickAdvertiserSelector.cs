@@ -75,12 +75,32 @@ public sealed class StickAdvertiserSelector : IStickAdvertiserSelector
         var device = _service.TryCreateAdvertiserDevice();
         if (device is null)
         {
-            _logger.LogInformation(Mode == LinuxUsbAdvertiserMode.Only
-                ? "USB stick required but not available: the device gets no advertiser"
-                : "USB stick not available, using the kernel advertiser");
+            LogNoDevice();
         }
 
         return device;
+    }
+
+    /// <summary>
+    /// Logs why a device got no set, at Warning level so that it shows at the default log level. "Full" (a stick is there but
+    /// every set is leased) is told apart from "no stick": the consequence differs (Only: the device cannot connect, Auto: it
+    /// runs on the kernel advertiser without the shaping of the stick). The connection itself already logged the rate limited
+    /// "no free advertising set" line with the counts; this line names the consequence for the mode.
+    /// </summary>
+    private void LogNoDevice()
+    {
+        var only = Mode == LinuxUsbAdvertiserMode.Only;
+        if (_service.IsFull)
+        {
+            _logger.LogWarning(only
+                ? "USB stick has no free set (mode Only): the device gets no advertiser and cannot connect"
+                : "USB stick has no free set (mode Auto): the device uses the kernel advertiser");
+            return;
+        }
+
+        _logger.LogWarning(only
+            ? "USB stick required but not available: the device gets no advertiser"
+            : "USB stick not available, using the kernel advertiser");
     }
 
     /// <inheritdoc />
