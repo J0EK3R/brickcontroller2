@@ -158,6 +158,21 @@ public sealed class UsbStickToolTests
         (await Run(host, "usb_stick_flash_status"))["job"].Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("Bundled")]
+    [InlineData("latest")]
+    [InlineData("")]
+    public async Task Flash_with_an_unknown_source_is_an_error_not_the_bundled_image(string source)
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        using var host = new ExtensionHost();
+        Allow(host);
+
+        (await Failure(host, "usb_stick_flash", $$"""{"confirm":true,"overwriteUnknown":true,"source":"{{source}}"}""")).Should().Contain("Unknown source");
+        (await Run(host, "usb_stick_flash_status"))["job"].Should().BeNull("nothing was started");
+    }
+
     [Fact]
     public async Task Flash_refuses_an_unclear_target_before_anything_runs()
     {

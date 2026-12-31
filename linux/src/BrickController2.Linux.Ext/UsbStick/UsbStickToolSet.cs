@@ -307,7 +307,7 @@ public sealed class UsbStickToolSet
         });
 
     /// <summary>
-    /// Reads the arguments of usb_stick_flash into a request. An own file (path, url, contentBase64) implies the source "file"; naming
+    /// Reads the arguments of usb_stick_flash into a request. An unknown source is refused. An own file (path, url, contentBase64) implies the source "file"; naming
     /// a source and giving a file of another kind is refused.
     /// </summary>
     private static StickFlashRequest ReadFlashRequest(ControlArgs args)
@@ -317,6 +317,12 @@ public sealed class UsbStickToolSet
         var contentText = args.GetString("contentBase64");
         var source = args.GetString("source");
         var fileGiven = path is not null || url is not null || contentText is not null;
+        if (source is not null && !Sources.Contains(source))
+        {
+            // a typo must never fall back to the bundled image silently
+            throw new McpArgumentException($"Unknown source '{source}'. Use one of: {string.Join(", ", Sources)}.");
+        }
+
         if (source is "path" or "url" or "contentBase64" && !(source == "path" ? path is not null : source == "url" ? url is not null : contentText is not null))
         {
             throw new McpArgumentException($"source '{source}' needs the argument '{source}'.");
