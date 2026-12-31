@@ -238,10 +238,19 @@ public class ShaperWithOneHardwareSetTests
     /// MK6.0 does not follow. Every data update restarts the advertising and sends at once, so the shaper (short dwell, one
     /// set, rotating over the streams) is what raises the number of commands, and with them the telegrams on air.
     /// </summary>
+    /// <remarks>
+    /// The shaper is observed by what it does, not by a fixed time window. The test project runs its classes in parallel, and
+    /// with the thread pool full of the work of other tests the pump of the shaper (a pool task) is scheduled late: in the full
+    /// suite a 1.5 s wait was seen to take 2 s with 26 work items queued, and the shaper had sent only 2 commands in that time.
+    /// A count in a fixed window therefore measured the pool, not the shaper. Without the shaper nothing can add commands, so a
+    /// fixed window is still right for it; with the shaper the test waits (generously) until the set was restarted more often
+    /// than the keep-alive alone could explain, checks that it keeps being restarted, and checks the rate on the timestamps of the
+    /// transport itself (the shortest run of six commands), so that a shaper that is clearly too slow still fails.
+    /// </remarks>
     [Fact]
     public async Task OnlyTheShaperRepeatsTheTelegramsOfTwoDevicesOftenEnough()
     {
-        async Task<int> CommandsIn(bool shaper)
+        async Task<(ScriptedTransport Transport, IBluetoothLEAdvertiserDevice[] Streams)> StartTwoAsync(bool shaper)
         {
             var transport = new ScriptedTransport(5);
             var service = Service(transport, shaper: shaper, sets: 1);
@@ -251,21 +260,37 @@ public class ShaperWithOneHardwareSetTests
                 await streams[i].StartAdvertiseAsync(AdvertisingInterval.Min, TxPowerLevel.High, 0xFFF0, [(byte)(i + 1)]);
             }
 
-            await Task.Delay(1500);
-            var count = transport.Snapshot().Count(l => l.StartsWith("set", StringComparison.Ordinal));
-            foreach (var stream in streams)
-            {
-                stream.Dispose();
-            }
-
-            return count;
+            return (transport, streams);
         }
 
-        var withoutShaper = await CommandsIn(false);
-        var withShaper = await CommandsIn(true);
+        static int Commands(ScriptedTransport transport) => transport.Snapshot().Count(l => l.StartsWith("set", StringComparison.Ordinal));
+
+        var (plainTransport, plainStreams) = await StartTwoAsync(shaper: false);
+        await Task.Delay(1500);
+        var withoutShaper = Commands(plainTransport);
+        foreach (var stream in plainStreams)
+        {
+            stream.Dispose();
+        }
+
+        var (shapedTransport, shapedStreams) = await StartTwoAsync(shaper: true);
+        var repeated = await Wait.UntilAsync(() => Commands(shapedTransport) > 12, timeoutMs: 20000);
+        var reached = Commands(shapedTransport);
+        var keepsGoing = await Wait.UntilAsync(() => Commands(shapedTransport) > reached, timeoutMs: 20000);
+        // the RATE, on the timestamps of the transport: six consecutive commands (five dwells) take 0.2 s with the 40 ms dwell; with a
+        // dwell 25 times too long they take 5 s. The shortest such run is looked at, so a stall of the thread pool in between (which
+        // delays the commands and then lets them catch up) cannot fail the test, but a shaper that is too slow always does.
+        var fastestSix = shapedTransport.ShortestSpanOf(6);
+        foreach (var stream in shapedStreams)
+        {
+            stream.Dispose();
+        }
 
         withoutShaper.Should().BeLessThanOrEqualTo(4, "one command per device start, the keep-alive lives in the transport");
-        withShaper.Should().BeGreaterThan(12, "a 40 ms dwell restarts the one set about 25 times per second");
+        repeated.Should().BeTrue("a 40 ms dwell restarts the one set about 25 times per second, far more often than 12 times");
+        keepsGoing.Should().BeTrue("the shaper keeps restarting the set");
+        fastestSix.Should().NotBeNull();
+        fastestSix!.Value.Should().BeLessThan(TimeSpan.FromSeconds(1.5), "the dwell of 40 ms restarts the set about 25 times per second");
     }
 
     [Fact]

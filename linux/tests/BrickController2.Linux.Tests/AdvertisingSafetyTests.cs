@@ -25,6 +25,9 @@ internal sealed class ScriptedTransport(int max = 5) : IAdvertisingTransport
     /// <summary>Exception thrown by the next Set calls while it is not null.</summary>
     public Exception? FailSets { get; set; }
 
+    /// <summary>Stopwatch timestamp of every "set" command, in the order of <see cref="Log"/> (the commands only).</summary>
+    public List<long> SetTimestamps { get; } = [];
+
     /// <summary>Intervals the slot asked for.</summary>
     public List<AdvertisingInterval> Intervals { get; } = [];
 
@@ -57,6 +60,7 @@ internal sealed class ScriptedTransport(int max = 5) : IAdvertisingTransport
             }
 
             Log.Add($"set {instance} {Convert.ToHexString(data)}");
+            SetTimestamps.Add(System.Diagnostics.Stopwatch.GetTimestamp());
         }
     }
 
@@ -68,6 +72,32 @@ internal sealed class ScriptedTransport(int max = 5) : IAdvertisingTransport
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The shortest time in which <paramref name="count"/> consecutive "set" commands arrived, on the clock of the transport itself.
+    /// Null while fewer commands were seen.
+    /// </summary>
+    public TimeSpan? ShortestSpanOf(int count)
+    {
+        long[] stamps;
+        lock (_lock)
+        {
+            stamps = SetTimestamps.ToArray();
+        }
+
+        if (stamps.Length < count)
+        {
+            return null;
+        }
+
+        var best = long.MaxValue;
+        for (var first = 0; first + count <= stamps.Length; first++)
+        {
+            best = Math.Min(best, stamps[first + count - 1] - stamps[first]);
+        }
+
+        return System.Diagnostics.Stopwatch.GetElapsedTime(0, best);
     }
 
     public string[] Snapshot()
