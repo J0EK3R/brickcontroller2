@@ -31,6 +31,21 @@ public sealed class StickFlasher
     private const string Chip = "esp32s3";
 
     private static readonly TimeSpan PrecheckPortLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Pause before esptool tries to connect again.
+    /// </summary>
+    private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How often the read only pre-check is repeated after a connect failure.
+    /// </summary>
+    private const int PrecheckRetries = 2;
+
+    /// <summary>
+    /// How often the write is repeated after a connect failure before anything was written.
+    /// </summary>
+    private const int WriteRetries = 1;
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(500);
 
     private readonly LinuxStickService _service;
@@ -368,12 +383,7 @@ public sealed class StickFlasher
     /// </summary>
     private async Task PrecheckAsync(StickFlashJob job, string esptool, EsptoolCommandSet commands, string mac, StickFlashRequest request, StickImageInfo image)
     {
-        var candidate = await WaitForCandidateAsync(mac, PrecheckPortLimit).ConfigureAwait(false)
-            ?? throw new StickToolException("target_not_found", $"The stick {mac} is no longer plugged in.");
-        var lines = new List<string>();
-        var arguments = commands.FlashId(Chip, EsptoolPortOf(candidate), request.Baud);
-        job.Log("esptool " + string.Join(' ', arguments));
-        var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, line => { lines.Add(line); job.Log(line); }, CancellationToken.None).ConfigureAwait(false);
+        var (lines, exit) = await RunFlashIdAsync(job, esptool, commands, mac, request).ConfigureAwait(false);
 
         if (StickEsptoolOutput.FindWrongChip(lines) is { } wrong)
         {
@@ -403,27 +413,73 @@ public sealed class StickFlasher
     }
 
     /// <summary>
-    /// Writes the image; the percent of the output drives the progress.
+    /// Runs <c>flash-id</c> (read only). The first esptool call right after the host let go of the port often fails at "Connecting", so a
+    /// connect failure is tried again up to <see cref="PrecheckRetries"/> more times: after a pause and with the port looked up again. A wrong
+    /// chip, a MAC mismatch or any other answer is final and never retried.
+    /// </summary>
+    private async Task<(List<string> Lines, int Exit)> RunFlashIdAsync(StickFlashJob job, string esptool, EsptoolCommandSet commands, string mac, StickFlashRequest request)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var candidate = await WaitForCandidateAsync(mac, PrecheckPortLimit).ConfigureAwait(false)
+                ?? throw new StickToolException("target_not_found", $"The stick {mac} is no longer plugged in.");
+            var lines = new List<string>();
+            var arguments = commands.FlashId(Chip, EsptoolPortOf(candidate), request.Baud);
+            job.Log("esptool " + string.Join(' ', arguments));
+            var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, line => { lines.Add(line); job.Log(line); }, CancellationToken.None).ConfigureAwait(false);
+
+            var retry = exit > 0 && attempt < PrecheckRetries && StickEsptoolOutput.FindWrongChip(lines) is null && StickEsptoolOutput.IsConnectFailure(lines);
+            if (!retry)
+            {
+                return (lines, exit);
+            }
+
+            job.Log($"esptool could not connect (attempt {attempt + 1} of {PrecheckRetries + 1}); trying again");
+            await _delay(RetryPause).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Writes the image; the percent of the output drives the progress. A failure to connect before anything was erased or written is
+    /// tried once more; a failure after that is final.
     /// </summary>
     private async Task WriteAsync(StickFlashJob job, string esptool, EsptoolCommandSet commands, StickCandidate candidate, StickFlashRequest request, string imagePath)
     {
-        var arguments = commands.WriteFlash(Chip, EsptoolPortOf(candidate), request.Baud, request.Address, imagePath);
-        job.Log("esptool " + string.Join(' ', arguments));
-        var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, line =>
+        var mac = job.Target!;
+        for (var attempt = 0; ; attempt++)
         {
-            job.Log(line);
-            if (StickEsptoolOutput.ParseProgress(line) is { } percent)
+            var arguments = commands.WriteFlash(Chip, EsptoolPortOf(candidate), request.Baud, request.Address, imagePath);
+            job.Log("esptool " + string.Join(' ', arguments));
+            var lines = new List<string>();
+            var exit = await _runner.RunAsync(esptool, arguments, EsptoolTimeout, line =>
             {
-                job.SetPercent(percent);
+                lines.Add(line);
+                job.Log(line);
+                if (StickEsptoolOutput.ParseProgress(line) is { } percent)
+                {
+                    job.SetPercent(percent);
+                }
+
+                if (StickEsptoolOutput.IsDeprecationNote(line))
+                {
+                    _logger.LogDebug("esptool: {Line}", line);
+                }
+            }, CancellationToken.None).ConfigureAwait(false);
+            if (exit == 0)
+            {
+                return;
             }
 
-            if (StickEsptoolOutput.IsDeprecationNote(line))
+            // Only a failure to connect before anything was erased or written may be tried again (once); a failure after that is final.
+            if (exit > 0 && attempt < WriteRetries && StickEsptoolOutput.IsConnectFailure(lines) && !StickEsptoolOutput.WritingStarted(lines))
             {
-                _logger.LogDebug("esptool: {Line}", line);
+                job.Log("esptool could not connect before writing; trying once more");
+                await _delay(RetryPause).ConfigureAwait(false);
+                candidate = await WaitForCandidateAsync(mac, PrecheckPortLimit).ConfigureAwait(false)
+                    ?? throw new StickToolException("target_not_found", $"The stick {mac} disappeared before the second try. Nothing was written.");
+                continue;
             }
-        }, CancellationToken.None).ConfigureAwait(false);
-        if (exit != 0)
-        {
+
             throw new StickToolException("flash_failed", exit == -1
                 ? "esptool did not finish within 120 s and was stopped."
                 : $"esptool failed with exit code {exit}. If the chip does not enter its bootloader, unplug the stick, hold its button while plugging it in and flash again.");

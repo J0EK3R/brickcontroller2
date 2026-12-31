@@ -80,6 +80,27 @@ public static class StickEsptoolOutput
     }
 
     /// <summary>
+    /// True when esptool failed to reach the bootloader of the chip (no serial data, wrong boot mode, bad packet header): a transient
+    /// problem that a new attempt often solves, in contrast to a wrong chip.
+    /// </summary>
+    /// <param name="lines">The output lines.</param>
+    public static bool IsConnectFailure(IEnumerable<string> lines) => lines.Any(line =>
+        line.Contains("Failed to connect", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("No serial data received", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Wrong boot mode", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Timed out waiting for packet header", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Invalid head of packet", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// True once esptool began to erase or write the flash (from then on the chip may be half written and nothing is repeated).
+    /// </summary>
+    /// <param name="lines">The output lines.</param>
+    public static bool WritingStarted(IEnumerable<string> lines) => lines.Any(line =>
+        line.Contains("Writing at", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Erasing", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Wrote ", StringComparison.Ordinal));
+
+    /// <summary>
     /// Reads the progress of a write from one line.
     /// </summary>
     /// <param name="line">One output line.</param>
