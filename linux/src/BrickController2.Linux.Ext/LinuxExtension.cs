@@ -102,6 +102,8 @@ public sealed class LinuxExtension : ILinuxHostExtension
             builder.RegisterType<LinuxAppEnvironment>().As<IAppEnvironment>().SingleInstance();
             builder.RegisterType<LinuxUiUsageProbe>().As<IUiUsageProbe>().SingleInstance();
             builder.RegisterType<LinuxUiNavigator>().As<IUiNavigator>().SingleInstance();
+            // connect_device names a full USB stick as the reason of a failed connect
+            builder.RegisterType<LinuxConnectFailureExplainer>().As<IConnectFailureExplainer>().SingleInstance();
             builder.RegisterType<LinuxUiDispatcher>().As<IUiDispatcher>().SingleInstance();
             builder.RegisterType<LinuxMqttEnvironment>().As<IMqttEnvironment>().SingleInstance();
             // the QR code of the MCP access is a dialog of the web UI (the module registered a MAUI page presenter before)

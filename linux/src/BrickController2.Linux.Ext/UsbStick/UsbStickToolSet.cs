@@ -82,7 +82,7 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool Status => new(
         "usb_stick_status",
-        "State of the optional USB advertiser stick of this Linux host: mode (off, auto, only), state (not_found, connected, idle, lost, incompatible), port, firmware and protocol version, limits (sets, intervals), the sets in use (setsInUse of setsTotal; full = every set is leased; devicesWithoutSlot = devices refused for lack of a set since a set was released last, devicesOnKernel = those that run on the kernel advertiser in mode auto, in mode only they cannot connect) and the serial devices that look like a stick. Every candidate carries mac, firmware, protocol, state (unknown, in_use, bc2_firmware, incompatible, no_answer, busy, flashing), inUse and preferred; preferredStick is the MAC chosen for advertising (null = none, then the lowest MAC that answers is used). 'probe' opens the port of the stick in use and asks it (also with mode off); 'probeAll' also asks every stick that is not in use (one at a time; never the stick in use, never one that is being flashed).",
+        "State of the optional USB advertiser stick of this Linux host: mode (off, auto, only), state (not_found, connected, idle, lost, incompatible), port, firmware and protocol version, limits (sets, intervals), the sets in use (setsInUse of setsTotal; full = every set is leased; devicesWithoutSlot = requests refused for lack of a set since a set was released last (a device that retries counts every time; mode auto: the device then runs on the kernel advertiser, mode only: it cannot connect), devicesOnKernel = advertisers that run on the kernel advertiser right now, whatever the reason; a live count that follows connect, disconnect, reconnect to the stick, mode changes and the loss of the stick, one advertiser per device type) and the serial devices that look like a stick. Every candidate carries mac, firmware, protocol, state (unknown, in_use, bc2_firmware, incompatible, no_answer, busy, flashing), inUse and preferred; preferredStick is the MAC chosen for advertising (null = none, then the lowest MAC that answers is used). 'probe' opens the port of the stick in use and asks it (also with mode off); 'probeAll' also asks every stick that is not in use (one at a time; never the stick in use, never one that is being flashed).",
         true,
         ControlSchema.Object(
             [],
@@ -580,8 +580,8 @@ public sealed class UsbStickToolSet
             ["setsTotal"] = s.SetsTotal,
             ["full"] = s.Full,
             ["devicesWithoutSlot"] = s.DevicesWithoutSlot,
-            // mode auto: the refused devices run on the kernel advertiser; mode only: they get no advertiser at all
-            ["devicesOnKernel"] = s.Mode == LinuxUsbAdvertiserMode.Auto ? s.DevicesWithoutSlot : 0,
+            // live count of the advertisers on the kernel advertiser (not derived from the refusals, which reset on a release)
+            ["devicesOnKernel"] = s.KernelAdvertisers,
             ["preferredStick"] = s.PreferredId,
             ["choice"] = s.Choice.ToString().ToLowerInvariant(),
             ["chosenStick"] = s.ChosenId,
