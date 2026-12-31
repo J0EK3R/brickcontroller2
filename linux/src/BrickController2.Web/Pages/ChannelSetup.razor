@@ -1,12 +1,12 @@
 @page "/devices/{Id}/channel/{Channel:int}"
 @inherits PollingComponentBase
+@using BrickController2.Linux.UsbStick
 @inject IDeviceManager DeviceManager
 @inject ManualConnectionService Manual
 @inject CircuitPresenceHandler Circuit
 @inject PlaySession Play
 @inject IDialogService Dialogs
 @inject ITranslationService T
-@inject BrickController2.Linux.UsbStick.LinuxStickService Stick
 
 @if (_device is null || _config is null)
 {
@@ -105,15 +105,6 @@
     private ChannelTestConfig? _connectedWith;
     private string? _error;
 
-    /// <summary>
-    /// Appends the stick reason to a connect error when the USB stick had no free set a moment ago (mode Only, or no kernel
-    /// advertiser as fallback), so that the user sees why the device did not connect.
-    /// </summary>
-    private string WithStickReason(string message)
-    {
-        var reason = UsbStickText.ConnectFailureReason(L, Stick.GetStatus(), DateTimeOffset.UtcNow);
-        return reason is null ? message : message + " " + reason;
-    }
     private string? _lastTest;
     private bool _busy;
 
@@ -165,13 +156,13 @@
             }
 
             var config = _config;
-            var result = DeviceConnectionResult.Ok;
+            var outcome = new ManualConnectResult(DeviceConnectionResult.Ok, StickRefusal.None);
             await Dialogs.ShowProgressDialogAsync(false,
-                async (_, _) => result = await Manual.ConnectAsync(_device, Circuit.CircuitId, [config.ToConfiguration(Channel)], true),
+                async (_, _) => outcome = await Manual.ConnectDetailedAsync(_device, Circuit.CircuitId, [config.ToConfiguration(Channel)], true),
                 T.Translate("ConnectingTo"), _device.Name);
-            if (result != DeviceConnectionResult.Ok)
+            if (outcome.Result != DeviceConnectionResult.Ok)
             {
-                _error = WithStickReason(L["Could not connect ({0}). Is the device switched on and in range?", result]);
+                _error = UsbStickText.ConnectError(L, L["Could not connect ({0}). Is the device switched on and in range?", outcome.Result], outcome);
                 return false;
             }
 
@@ -245,10 +236,10 @@
                 await Manual.DisconnectAsync(_device!);
             }
 
-            var result = await Manual.ConnectAsync(_device!, Circuit.CircuitId, [], false);
-            if (result != DeviceConnectionResult.Ok)
+            var outcome = await Manual.ConnectDetailedAsync(_device!, Circuit.CircuitId, [], false);
+            if (outcome.Result != DeviceConnectionResult.Ok)
             {
-                _error = WithStickReason(L["Could not connect ({0}).", result]);
+                _error = UsbStickText.ConnectError(L, L["Could not connect ({0}).", outcome.Result], outcome);
                 return;
             }
 

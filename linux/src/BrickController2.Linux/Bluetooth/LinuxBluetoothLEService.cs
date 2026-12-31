@@ -195,6 +195,21 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     /// <inheritdoc />
     public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice()
     {
+        var device = CreateAdvertiserDevice();
+        if (device is null)
+        {
+            // tells the connect attempt of this flow (if one is watched) that the device ends without any advertiser
+            StickConnectAttempt.NoteNoAdvertiser();
+        }
+
+        return device;
+    }
+
+    /// <summary>
+    /// The advertiser for a device: a set of the USB stick, or the kernel advertiser, or null when neither is allowed or available.
+    /// </summary>
+    private IBluetoothLEAdvertiserDevice? CreateAdvertiserDevice()
+    {
         // the USB stick first (mode Auto and Only); the kernel advertiser is the fallback of Auto and never used with Only
         if (_stick is { Mode: not LinuxUsbAdvertiserMode.Off } stick)
         {
@@ -215,7 +230,10 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
             return null;
         }
 
-        return UseShaper ? _shaper.CreateStream() : new LinuxAdvertiserDevice(transport, _instances, _logger);
+        IBluetoothLEAdvertiserDevice kernel = UseShaper ? _shaper.CreateStream() : new LinuxAdvertiserDevice(transport, _instances, _logger);
+
+        // with a stick in the picture the status of the stick counts the advertisers that run on the kernel
+        return _stick is null ? kernel : new TrackedKernelAdvertiser(kernel, _stick.TrackKernelAdvertiser());
     }
 
     /// <summary>

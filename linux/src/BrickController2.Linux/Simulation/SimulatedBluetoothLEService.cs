@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.Linux.Bluetooth;
+using BrickController2.Linux.UsbStick;
 using BrickController2.PlatformServices.BluetoothLE;
 
 namespace BrickController2.Linux.Simulation;
@@ -41,6 +42,14 @@ public sealed class SimulatedBluetoothLEService : IBluetoothLEService
 
     private readonly ConcurrentDictionary<string, SimulatedGattDevice> _devices = new();
     private readonly ConcurrentBag<SimulatedAdvertiserDevice> _advertisers = new();
+    private readonly IStickAdvertiserSelector? _stick;
+
+    /// <summary>
+    /// Creates the simulation.
+    /// </summary>
+    /// <param name="stick">The USB stick selector. When the stick mode is not Off the simulation asks it first, like the real
+    /// service does, so a full or missing stick (a fake stick in the UI smoke test) shows in the simulated host as well.</param>
+    public SimulatedBluetoothLEService(IStickAdvertiserSelector? stick = null) => _stick = stick;
 
     /// <summary>
     /// All simulated GATT peripherals that were requested so far, by address.
@@ -91,6 +100,21 @@ public sealed class SimulatedBluetoothLEService : IBluetoothLEService
     /// <inheritdoc />
     public IBluetoothLEAdvertiserDevice? CreateBluetoothLEAdvertiserDevice()
     {
+        // the stick first, like LinuxBluetoothLEService: with Only there is no fallback to a (here simulated) kernel advertiser
+        if (_stick is { Mode: not LinuxUsbAdvertiserMode.Off })
+        {
+            var onStick = _stick.TryCreateAdvertiserDevice();
+            if (onStick is not null || _stick.Mode == LinuxUsbAdvertiserMode.Only)
+            {
+                if (onStick is null)
+                {
+                    StickConnectAttempt.NoteNoAdvertiser();
+                }
+
+                return onStick;
+            }
+        }
+
         var advertiser = new SimulatedAdvertiserDevice();
         _advertisers.Add(advertiser);
         return advertiser;

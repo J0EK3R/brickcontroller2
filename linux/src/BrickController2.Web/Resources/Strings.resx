@@ -1375,13 +1375,16 @@
   <data name="All sets of the stick are in use: further devices use the kernel advertiser." xml:space="preserve">
     <value>All sets of the stick are in use: further devices use the kernel advertiser.</value>
   </data>
-  <data name="No free advertising slot on the USB stick (Only mode)." xml:space="preserve">
-    <value>No free advertising slot on the USB stick (Only mode).</value>
-  </data>
-  <data name="No free advertising slot on the USB stick and no kernel advertiser either." xml:space="preserve">
-    <value>No free advertising slot on the USB stick and no kernel advertiser either.</value>
-  </data>
   <data name="The file is larger than {0} MB." xml:space="preserve">
     <value>The file is larger than {0} MB.</value>
+  </data>
+  <data name="No free advertising slot on the USB stick (Only mode). Release a device or set the stick mode to Auto." xml:space="preserve">
+    <value>No free advertising slot on the USB stick (Only mode). Release a device or set the stick mode to Auto.</value>
+  </data>
+  <data name="No free advertising slot on the USB stick and no kernel advertiser either. Release a device." xml:space="preserve">
+    <value>No free advertising slot on the USB stick and no kernel advertiser either. Release a device.</value>
+  </data>
+  <data name="{0} advertiser(s) run on the kernel advertiser, not on the stick. A device uses the stick when it is connected again and a set is free." xml:space="preserve">
+    <value>{0} advertiser(s) run on the kernel advertiser, not on the stick. A device uses the stick when it is connected again and a set is free.</value>
   </data>
 </root>

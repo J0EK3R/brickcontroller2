@@ -46,20 +46,21 @@ def frame(msg_type, seq, payload):
     return b"\xB2" + body + struct.pack("<H", crc16(body))
 
 
-def hello_rsp(version):
-    """HELLO_RSP payload (35 bytes, protocol 1.3 block included) of a stick with the given firmware version."""
+def hello_rsp(version, sets=5):
+    """HELLO_RSP payload (35 bytes, protocol 1.3 block included) of a stick with the given firmware version and number of sets."""
     major, minor, patch = version
-    payload = b"BC2ADV" + bytes([0, 1, 3, major, minor, patch, 5, 24, 27])
+    payload = b"BC2ADV" + bytes([0, 1, 3, major, minor, patch, sets, 24, 27])
     payload += struct.pack("<HHH", 32, 160, 3000) + bytes.fromhex("A0B0C0D0E0F0")
-    payload += bytes([0, 0, 0, 0, 0]) + bytes([1, 16, 5])
+    payload += bytes([0, 0, 0, 0, 0]) + bytes([1, 16 if sets == 5 else sets, sets])
     return payload
 
 
 class FakeStick:
     """One fake stick: a pty whose master side answers the stick protocol while the stick 'runs BC2 firmware'."""
 
-    def __init__(self, name, mac, version, flashed_flag):
+    def __init__(self, name, mac, version, flashed_flag, sets=5):
         self.name = name
+        self.sets = sets
         self.mac = mac
         self.version = version
         self._flag = flashed_flag
@@ -102,7 +103,7 @@ class FakeStick:
     def _answer(self, msg_type, seq):
         version = self.version or shipped_version()  # a flashed stick runs the shipped firmware
         if msg_type == 0x01:  # HELLO
-            os.write(self.master, frame(0x81, seq, hello_rsp(version)))
+            os.write(self.master, frame(0x81, seq, hello_rsp(version, self.sets)))
         elif msg_type == 0x02:  # PING
             os.write(self.master, frame(0x82, seq, struct.pack("<BHHI", 0, 0, 0, int(time.monotonic() * 1000) & 0xFFFFFFFF)))
         else:  # everything else (sets, stop all): acknowledged with status ok
@@ -118,15 +119,16 @@ class FakeStick:
 class StickRig:
     """Fake tree + sticks + esptool in a folder."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, sets=5):
+        """`sets`: number of advertising sets the fake sticks offer (1 makes a single device fill the stick)."""
         self.folder = folder
         self.sys = os.path.join(folder, "sys")
         self.dev = os.path.join(folder, "dev")
         os.makedirs(os.path.join(self.dev, "serial", "by-id"))
         os.makedirs(self.sys)
         self.sticks = [
-            FakeStick("ttyACM1", OLD_MAC, (0, 3, 0), ""),  # runs BC2 0.3.0: the update is offered
-            FakeStick("ttyACM0", NEW_MAC, None, os.path.join(folder, "flashed-" + NEW_MAC)),  # never had BC2 firmware
+            FakeStick("ttyACM1", OLD_MAC, (0, 3, 0), "", sets),  # runs BC2 0.3.0: the update is offered
+            FakeStick("ttyACM0", NEW_MAC, None, os.path.join(folder, "flashed-" + NEW_MAC), sets),  # never had BC2 firmware
         ]
         for stick in self.sticks:
             self._add_tty(stick)
