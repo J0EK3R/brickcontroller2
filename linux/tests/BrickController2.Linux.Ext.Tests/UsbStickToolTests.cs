@@ -89,6 +89,46 @@ public sealed class UsbStickToolTests
     }
 
     [Fact]
+    public async Task Status_counts_the_advertisers_on_the_kernel_live()
+    {
+        using var host = new ExtensionHost();
+        var stick = host.Container.Resolve<BrickController2.Linux.UsbStick.LinuxStickService>();
+
+        var first = stick.TrackKernelAdvertiser();
+        var second = stick.TrackKernelAdvertiser();
+        (await Run(host, "usb_stick_status"))["devicesOnKernel"]!.GetValue<int>().Should().Be(2);
+
+        first.Dispose();
+        first.Dispose();
+        (await Run(host, "usb_stick_status"))["devicesOnKernel"]!.GetValue<int>().Should().Be(1, "a second dispose counts nothing");
+
+        second.Dispose();
+        (await Run(host, "usb_stick_status"))["devicesOnKernel"]!.GetValue<int>().Should().Be(0);
+    }
+
+    [Fact]
+    public void The_status_description_says_what_the_two_counters_mean()
+    {
+        using var host = new ExtensionHost();
+
+        var description = host.Container.Resolve<UsbStickToolSet>().All.Single(t => t.Name == "usb_stick_status").Description;
+
+        description.Should().Contain("devicesOnKernel = advertisers that run on the kernel advertiser right now").And.Contain("a device that retries counts every time");
+    }
+
+    [Fact]
+    public void The_host_gives_connect_device_the_stick_explainer()
+    {
+        using var host = new ExtensionHost();
+
+        var explainer = host.Container.Resolve<BrickController2.McpServer.Control.IConnectFailureExplainer>();
+
+        explainer.Should().BeOfType<BrickController2.Linux.Ext.Mcp.LinuxConnectFailureExplainer>();
+        using var watch = explainer.Watch();
+        watch.Explain().Should().BeNull("nothing was refused in this attempt");
+    }
+
+    [Fact]
     public async Task Status_reports_the_set_counts_and_that_the_stick_is_not_full()
     {
         using var host = new ExtensionHost();
