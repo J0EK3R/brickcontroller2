@@ -212,6 +212,103 @@ public sealed class StickFlasherTests : IDisposable
         string.Join(' ', _esptool.Writes.Single()).Should().Contain("/dev/serial/by-id/").And.NotContain(NewPort);
     }
 
+    // ------------------------------------------------------------------ esptool that cannot connect at first
+
+    [Fact]
+    public async Task PrecheckSucceedsOnTheSecondAttemptAfterAConnectFailure()
+    {
+        var sticks = await TwoSticksAsync();
+        _esptool.FlashIdScript.Enqueue((FakeEsptool.ConnectFailure, 2));
+        _esptool.OnWrite = _ => sticks.New.Silent = false;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        _esptool.FlashIds.Should().HaveCount(2);
+        _esptool.FlashIds.Select(c => string.Join(' ', c)).Should().OnlyContain(c => c.Contains("/dev/serial/by-id/"), "the port is resolved again for every try");
+        _esptool.Writes.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task PrecheckGivesUpAfterThreeConnectFailures()
+    {
+        await TwoSticksAsync();
+        for (var i = 0; i < 5; i++)
+        {
+            _esptool.FlashIdScript.Enqueue((FakeEsptool.ConnectFailure, 2));
+        }
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.ErrorCode.Should().Be("precheck_failed");
+        _esptool.FlashIds.Should().HaveCount(3, "one try and two more");
+        _esptool.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MacMismatchIsNeverRetried()
+    {
+        await TwoSticksAsync();
+        _esptool.ChipMac = "9c:cc:01:e0:5e:1c";
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.ErrorCode.Should().Be("mac_mismatch");
+        _esptool.FlashIds.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task WrongChipIsNeverRetriedEvenWhenTheOutputAlsoMentionsAConnectFailure()
+    {
+        await TwoSticksAsync();
+        _esptool.FlashIdScript.Enqueue((["Failed to connect", "A fatal error occurred: This chip is ESP32-C3 not ESP32-S3. Wrong --chip argument?"], 2));
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.ErrorCode.Should().Be("not_esp32s3");
+        _esptool.FlashIds.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task WriteIsTriedOnceMoreWhenEsptoolCouldNotConnectBeforeWriting()
+    {
+        var sticks = await TwoSticksAsync();
+        _esptool.WriteScript.Enqueue((FakeEsptool.ConnectFailure, 2));
+        _esptool.OnWrite = _ => sticks.New.Silent = false;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
+        _esptool.Writes.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task WriteIsNotRetriedAfterThePrecheckFailedTwiceAndTheWriteFailsAgain()
+    {
+        await TwoSticksAsync();
+        _esptool.WriteScript.Enqueue((FakeEsptool.ConnectFailure, 2));
+        _esptool.WriteScript.Enqueue((FakeEsptool.ConnectFailure, 2));
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.ErrorCode.Should().Be("flash_failed");
+        _esptool.Writes.Should().HaveCount(2, "one try and one more, not endless");
+    }
+
+    [Theory]
+    [InlineData("Writing at 0x00010000... (30 %)")]
+    [InlineData("Erasing flash (this may take a while)...")]
+    public async Task WriteIsNotRetriedOnceWritingBegan(string progressLine)
+    {
+        await TwoSticksAsync();
+        _esptool.WriteScript.Enqueue(([progressLine, "A fatal error occurred: Failed to connect to ESP32-S3: No serial data received."], 2));
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.ErrorCode.Should().Be("flash_failed");
+        _esptool.Writes.Should().HaveCount(1);
+    }
+
     // ------------------------------------------------------------------ the reservation starts before the probe
 
     [Fact]

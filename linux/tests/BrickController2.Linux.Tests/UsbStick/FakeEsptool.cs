@@ -55,6 +55,26 @@ internal sealed class FakeEsptool : IStickProcessRunner
     public Action<IReadOnlyList<string>>? OnWrite { get; set; }
 
     /// <summary>
+    /// Answers of the next <c>flash-id</c> runs in order (output, exit code); when empty the normal answer is given.
+    /// </summary>
+    public Queue<(string[] Lines, int Exit)> FlashIdScript { get; } = new();
+
+    /// <summary>
+    /// Answers of the next writes in order (output, exit code); when empty the normal write happens.
+    /// </summary>
+    public Queue<(string[] Lines, int Exit)> WriteScript { get; } = new();
+
+    /// <summary>
+    /// The output of esptool when it cannot reach the bootloader.
+    /// </summary>
+    public static readonly string[] ConnectFailure =
+    [
+        "esptool v5.7.0",
+        "Connecting......",
+        "A fatal error occurred: Failed to connect to ESP32-S3: No serial data received.",
+    ];
+
+    /// <summary>
     /// All runs in order: the arguments of each.
     /// </summary>
     public List<IReadOnlyList<string>> Calls { get; } = new();
@@ -83,6 +103,20 @@ internal sealed class FakeEsptool : IStickProcessRunner
         {
             VersionText.Split('\n').ToList().ForEach(onLine);
             return Task.FromResult(0);
+        }
+
+        if (IsWrite(arguments) && WriteScript.Count > 0)
+        {
+            var (scripted, scriptedExit) = WriteScript.Dequeue();
+            scripted.ToList().ForEach(onLine);
+            return Task.FromResult(scriptedExit);
+        }
+
+        if (!IsWrite(arguments) && FlashIdScript.Count > 0)
+        {
+            var (scripted, scriptedExit) = FlashIdScript.Dequeue();
+            scripted.ToList().ForEach(onLine);
+            return Task.FromResult(scriptedExit);
         }
 
         if (IsWrite(arguments))
