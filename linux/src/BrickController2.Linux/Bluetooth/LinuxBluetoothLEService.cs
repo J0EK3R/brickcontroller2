@@ -77,6 +77,12 @@ public sealed class LinuxBluetoothLEService : IBluetoothLEService
     public bool UseShaper { get; }
 
     /// <summary>
+    /// The advertising shaper of this service (it only carries streams while <see cref="UseShaper"/> is true). Exposed so that a
+    /// host layer can offer diagnostics for it; the shaper itself has no MCP or UI knowledge.
+    /// </summary>
+    public AdvertisingShaper Shaper => _shaper;
+
+    /// <summary>
     /// Number of hardware advertising sets the shaper may use (after clamping).
     /// </summary>
     public int AdvertisingSets => _shaperOptions.MaxSets;
