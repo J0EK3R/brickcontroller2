@@ -13,12 +13,14 @@ using Xunit;
 
 namespace BrickController2.Linux.Ext.Tests;
 
+[Collection("process-environment")]
 public sealed class UsbStickToolTests
 {
     private static readonly string[] ExpectedNames =
     [
         "usb_stick_status", "usb_stick_set_mode", "usb_stick_get_params", "usb_stick_set_params", "usb_stick_stats", "usb_stick_test_advertise",
         "usb_stick_reset", "usb_stick_flash", "usb_stick_flash_status", "usb_stick_get_firmware_tuning", "usb_stick_set_firmware_tuning",
+        "usb_stick_firmware", "usb_stick_set_preferred",
     ];
 
     private static async Task<JsonObject> Run(ExtensionHost host, string tool, string arguments = "{}")
@@ -150,8 +152,107 @@ public sealed class UsbStickToolTests
         (await Failure(host, "usb_stick_flash", """{"confirm":true,"path":"/tmp/x.bin"}""")).Should().StartWith("control_disabled");
         Allow(host);
         (await Failure(host, "usb_stick_flash", """{"confirm":false,"path":"/tmp/x.bin"}""")).Should().Contain("confirm");
-        (await Failure(host, "usb_stick_flash", """{"confirm":true}""")).Should().StartWith("invalid_argument");
+        (await Failure(host, "usb_stick_flash", """{"confirm":true,"path":"/tmp/x.bin","source":"bundled"}""")).Should().Contain("cannot be combined");
+        (await Failure(host, "usb_stick_flash", """{"confirm":true,"source":"path"}""")).Should().Contain("needs the argument 'path'");
+        (await Failure(host, "usb_stick_flash", """{"confirm":true,"contentBase64":"not base64!"}""")).Should().Contain("base64");
         (await Run(host, "usb_stick_flash_status"))["job"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Flash_refuses_an_unclear_target_before_anything_runs()
+    {
+        using var world = new StickWorld();
+        using var host = new ExtensionHost();
+        Allow(host);
+
+        // no stick at all
+        (await Failure(host, "usb_stick_flash", """{"confirm":true}""")).Should().StartWith("no_stick");
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        world.Plug("ttyACM1", StickWorld.OldMac);
+        // two sticks and no target, an unknown MAC, an unknown by-id name
+        (await Failure(host, "usb_stick_flash", """{"confirm":true}""")).Should().StartWith("target_ambiguous");
+        (await Failure(host, "usb_stick_flash", """{"confirm":true,"target":"11:22:33:44:55:66"}""")).Should().StartWith("target_not_found");
+        (await Failure(host, "usb_stick_flash", """{"confirm":true,"target":"usb-nothing-if00"}""")).Should().StartWith("target_not_found");
+        // a stick that does not answer is never overwritten without the explicit overwriteUnknown confirmation
+        (await Failure(host, "usb_stick_flash", """{"confirm":true,"target":"70:af:09:df:54:68"}""")).Should().StartWith("needs_confirmation_overwrite");
+        (await Run(host, "usb_stick_flash_status"))["job"].Should().BeNull("no job started for any of the refusals");
+    }
+
+    [Fact]
+    public async Task Status_lists_every_stick_with_mac_state_and_the_choice()
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        world.Plug("ttyACM1", StickWorld.OldMac);
+        using var host = new ExtensionHost();
+
+        var status = await Run(host, "usb_stick_status", """{"probeAll":true}""");
+
+        var candidates = status["candidates"]!.AsArray();
+        candidates.Select(c => c!["mac"]!.GetValue<string>()).Should().Equal(StickWorld.NewMac, StickWorld.OldMac);
+        candidates.Select(c => c!["state"]!.GetValue<string>()).Should().OnlyContain(state => state == "busy" || state == "no_answer");
+        candidates.Should().OnlyContain(c => !c!["inUse"]!.GetValue<bool>() && !c["preferred"]!.GetValue<bool>());
+        status["preferredStick"].Should().BeNull();
+        status["choice"]!.GetValue<string>().Should().Be("automaticmultiple");
+        status["chosenStick"]!.GetValue<string>().Should().Be(StickWorld.NewMac); // lowest MAC
+    }
+
+    [Fact]
+    public async Task SetPreferred_needs_control_stores_and_clears_the_choice()
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        world.Plug("ttyACM1", StickWorld.OldMac);
+        using var host = new ExtensionHost();
+
+        (await Failure(host, "usb_stick_set_preferred", $$"""{"target":"{{StickWorld.OldMac}}"}""")).Should().StartWith("control_disabled");
+        Allow(host);
+        (await Failure(host, "usb_stick_set_preferred", "{}")).Should().Contain("exactly one");
+        (await Failure(host, "usb_stick_set_preferred", $$"""{"target":"{{StickWorld.OldMac}}","clear":true}""")).Should().Contain("exactly one");
+        (await Failure(host, "usb_stick_set_preferred", """{"target":"nonsense"}""")).Should().StartWith("target_not_found");
+
+        var set = await Run(host, "usb_stick_set_preferred", $$"""{"target":"{{StickWorld.OldMac.ToLowerInvariant()}}"}""");
+        var byId = await Run(host, "usb_stick_set_preferred", """{"target":"usb-fake-70:AF:09:DF:54:68-if00"}""");
+        var cleared = await Run(host, "usb_stick_set_preferred", """{"clear":true}""");
+
+        set["preferredStick"]!.GetValue<string>().Should().Be(StickWorld.OldMac);
+        set["candidates"]!.AsArray().Single(c => c!["preferred"]!.GetValue<bool>())!["mac"]!.GetValue<string>().Should().Be(StickWorld.OldMac);
+        set["choice"]!.GetValue<string>().Should().Be("pinned");
+        byId["preferredStick"]!.GetValue<string>().Should().Be(StickWorld.NewMac);
+        cleared["preferredStick"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SetPreferred_accepts_a_stick_that_is_not_plugged_in_and_says_so()
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        using var host = new ExtensionHost();
+        Allow(host);
+
+        var status = await Run(host, "usb_stick_set_preferred", $$"""{"target":"{{StickWorld.OldMac}}"}""");
+
+        status["choice"]!.GetValue<string>().Should().Be("pinnedmissing");
+        status["state"]!.GetValue<string>().Should().Be("not_found");
+    }
+
+    [Fact]
+    public async Task Firmware_tool_reports_the_bundled_image_and_the_sticks_without_asking_github()
+    {
+        using var world = new StickWorld();
+        world.Plug("ttyACM0", StickWorld.NewMac);
+        using var host = new ExtensionHost();
+
+        var answer = await Run(host, "usb_stick_firmware");
+
+        answer["bundled"]!["version"]!.GetValue<string>().Should().Be("0.4.0");
+        answer["bundled"]!["sourceCommit"]!.GetValue<string>().Should().Be("4342d39");
+        answer["release"].Should().BeNull("the release is only asked on request");
+        answer["newest"]!.GetValue<string>().Should().Be("0.4.0");
+        answer["newestSource"]!.GetValue<string>().Should().Be("bundled");
+        var stick = answer["sticks"]!.AsArray().Single()!;
+        stick["mac"]!.GetValue<string>().Should().Be(StickWorld.NewMac);
+        stick["updateAvailable"]!.GetValue<bool>().Should().BeFalse("an unknown stick gets install, not update");
     }
 
     [Fact]

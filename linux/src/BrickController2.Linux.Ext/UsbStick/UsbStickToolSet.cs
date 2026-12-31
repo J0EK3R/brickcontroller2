@@ -23,6 +23,7 @@ public sealed class UsbStickToolSet
 {
     private static readonly string[] Modes = ["off", "auto", "only"];
     private static readonly string[] Pdus = ["ind", "scan", "nonconn"];
+    private static readonly string[] Sources = ["bundled", "release", "path", "url", "contentBase64"];
     private readonly LinuxStickService _stick;
     private readonly StickFlasher _flasher;
     private readonly StickFirmwareFeatures _firmware;
@@ -46,14 +47,14 @@ public sealed class UsbStickToolSet
     /// <summary>
     /// Number of tools in <see cref="All"/>.
     /// </summary>
-    public const int ToolCount = 11;
+    public const int ToolCount = 13;
 
     /// <summary>
     /// All tools of the set, in the order of the documentation. Built once.
     /// </summary>
     public IReadOnlyList<UsbStickTool> All => _all ??=
     [
-        Status, SetMode, GetParams, SetParams, Stats, TestAdvertise, Reset, Flash, FlashStatus, GetFirmwareTuning, SetFirmwareTuning,
+        Status, SetMode, GetParams, SetParams, Stats, TestAdvertise, Reset, Flash, FlashStatus, GetFirmwareTuning, SetFirmwareTuning, Firmware, SetPreferred,
     ];
 
     private IReadOnlyList<UsbStickTool>? _all;
@@ -65,15 +66,23 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool Status => new(
         "usb_stick_status",
-        "State of the optional USB advertiser stick of this Linux host: mode (off, auto, only), state (not_found, connected, idle, lost, incompatible), port, firmware and protocol version, limits (sets, intervals), the sets in use and the serial devices that look like a stick. 'probe' opens the port and asks the stick (also with mode off).",
+        "State of the optional USB advertiser stick of this Linux host: mode (off, auto, only), state (not_found, connected, idle, lost, incompatible), port, firmware and protocol version, limits (sets, intervals), the sets in use and the serial devices that look like a stick. Every candidate carries mac, firmware, protocol, state (unknown, in_use, bc2_firmware, incompatible, no_answer, busy, flashing), inUse and preferred; preferredStick is the MAC chosen for advertising (null = none, then the lowest MAC that answers is used). 'probe' opens the port of the stick in use and asks it (also with mode off); 'probeAll' also asks every stick that is not in use (one at a time; never the stick in use, never one that is being flashed).",
         true,
-        ControlSchema.Object([], ("probe", ControlSchema.Boolean("Open the port and ask the stick before answering.", false))),
-        ["probe"],
+        ControlSchema.Object(
+            [],
+            ("probe", ControlSchema.Boolean("Open the port and ask the stick before answering.", false)),
+            ("probeAll", ControlSchema.Boolean("Also ask the sticks that are not in use who they are (HELLO), so mac / firmware / state of every candidate are current.", false))),
+        ["probe", "probeAll"],
         async (args, ct) =>
         {
             if (args.GetBool("probe", false))
             {
                 await _stick.EnsureConnectedAsync(forceProbe: true, ct).ConfigureAwait(false);
+            }
+
+            if (args.GetBool("probeAll", false))
+            {
+                await _stick.RefreshSticksAsync(ct).ConfigureAwait(false);
             }
 
             return Describe();
@@ -268,23 +277,24 @@ public sealed class UsbStickToolSet
         });
 
     /// <summary>
-
     /// usb_stick_flash.
-
     /// </summary>
     public UsbStickTool Flash => new(
         "usb_stick_flash",
-        "Writes a merged firmware image (starts with the bootloader, flash offset 0x0) to the stick with esptool (needs 'allow control' and confirm=true). Give exactly one of path (file on the host), url (https) or contentBase64; sha256 verifies the image. The job runs in the background: poll usb_stick_flash_status. The old firmware stays on the stick until the write starts; the stick must not be used by devices of the host. Needs esptool (install-linux.sh --with-stick-tools).",
+        "Writes a merged firmware image (flash offset 0x0) to ONE chosen stick with esptool (needs 'allow control' and confirm=true). target = MAC address (or by-id name) of the stick; required when more than one stick is plugged in. source = bundled (default: the image shipped with the host), release (newest GitHub release, needs a checksum) or path / url / contentBase64 (an own file; giving one of them implies it); sha256 verifies the image. A stick that does not run BC2 firmware, and an image that is not a BC2 image, need overwriteUnknown=true. Before writing esptool checks chip (ESP32-S3), MAC (must be the target) and flash size; only the re-appearance of the SAME MAC counts afterwards. A stick other than the one in use is flashed without touching the connection of the host; the stick in use must not be used by devices. The job runs in the background: poll usb_stick_flash_status. Needs esptool (install-linux.sh --with-stick-tools).",
         false,
         ControlSchema.Object(
             ["confirm"],
             ("confirm", ControlSchema.Boolean("Must be true: flashing replaces the firmware of the stick.", false)),
+            ("target", Schema.String("MAC address (70:AF:09:DF:54:68) or by-id name of the stick to flash; required with more than one stick.")),
+            ("source", Schema.String("Where the image comes from; default bundled.", Sources)),
+            ("overwriteUnknown", ControlSchema.Boolean("Confirm that a stick without BC2 firmware, or an image that is not a BC2 image, may be written.", false)),
             ("path", Schema.String("Image file on the host.")),
             ("url", Schema.String("https URL of the image.")),
             ("contentBase64", Schema.String("The image itself, base64 (up to 8 MB).")),
             ("sha256", Schema.String("Expected SHA-256 of the image as hex.")),
             ("baud", ControlSchema.Integer("Flash baud rate.", 115200, 2000000, 460800))),
-        ["confirm", "path", "url", "contentBase64", "sha256", "baud"],
+        ["confirm", "target", "source", "overwriteUnknown", "path", "url", "contentBase64", "sha256", "baud"],
         async (args, _) =>
         {
             _gate.RequireControl();
@@ -293,15 +303,50 @@ public sealed class UsbStickToolSet
                 throw new McpArgumentException("Flashing replaces the firmware of the stick: pass confirm=true.");
             }
 
-            var content = args.GetString("contentBase64");
-            var request = new StickFlashRequest(
-                args.GetString("path"),
-                args.GetString("url"),
-                content is null ? null : Convert.FromBase64String(content),
-                args.GetString("sha256"),
-                args.GetInt("baud", 460800, 115200, 2000000));
-            return DescribeJob(await _flasher.StartAsync(request).ConfigureAwait(false));
+            return DescribeJob(await _flasher.StartAsync(ReadFlashRequest(args)).ConfigureAwait(false));
         });
+
+    /// <summary>
+    /// Reads the arguments of usb_stick_flash into a request. An own file (path, url, contentBase64) implies the source "file"; naming
+    /// a source and giving a file of another kind is refused.
+    /// </summary>
+    private static StickFlashRequest ReadFlashRequest(ControlArgs args)
+    {
+        var path = args.GetString("path");
+        var url = args.GetString("url");
+        var contentText = args.GetString("contentBase64");
+        var source = args.GetString("source");
+        var fileGiven = path is not null || url is not null || contentText is not null;
+        if (source is "path" or "url" or "contentBase64" && !(source == "path" ? path is not null : source == "url" ? url is not null : contentText is not null))
+        {
+            throw new McpArgumentException($"source '{source}' needs the argument '{source}'.");
+        }
+
+        if (fileGiven && source is "bundled" or "release")
+        {
+            throw new McpArgumentException($"source '{source}' cannot be combined with an own file (path, url or contentBase64).");
+        }
+
+        byte[]? content;
+        try
+        {
+            content = contentText is null ? null : Convert.FromBase64String(contentText);
+        }
+        catch (FormatException)
+        {
+            throw new McpArgumentException("Argument 'contentBase64' is not valid base64.");
+        }
+
+        return new StickFlashRequest(
+            path,
+            url,
+            content,
+            args.GetString("sha256"),
+            args.GetInt("baud", 460800, 115200, 2000000),
+            Target: args.GetString("target"),
+            OverwriteUnknown: args.GetBool("overwriteUnknown", false),
+            Origin: fileGiven ? StickImageOrigin.File : source == "release" ? StickImageOrigin.Release : StickImageOrigin.Bundled);
+    }
 
     /// <summary>
 
@@ -310,7 +355,7 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool FlashStatus => new(
         "usb_stick_flash_status",
-        "State of a flash job (newest job without jobId): queued, running, done or failed, error text, firmware before and after, the last lines of the esptool output.",
+        "State of a flash job (newest job without jobId): state (queued, running, done, failed), phase (resolving, prechecking, writing, waiting, verifying, done, failed), percent of the write, target (MAC), imageVersion and imageOrigin, error text and errorCode, firmware before and after, the last lines of the esptool output.",
         true,
         ControlSchema.Object([], ("jobId", Schema.String("Job id from usb_stick_flash."))),
         ["jobId"],
@@ -364,6 +409,105 @@ public sealed class UsbStickToolSet
             return applied;
         });
 
+    /// <summary>
+    /// usb_stick_firmware.
+    /// </summary>
+    public UsbStickTool Firmware => new(
+        "usb_stick_firmware",
+        "Read only: the firmware images that can be installed and the firmware every stick runs. bundled = the image shipped with the host (version, protocol, sha256, sourceCommit); release = the result of the last release check (checkRelease:true asks GitHub now: timeout 10 s, offline is a message, a release without checksum is shown but installable=false); newest = highest plain version among the bundled image and an installable release; sticks = every candidate with mac, port, state, firmware and updateAvailable (a stick gets an update only when it runs a plain version lower than newest, never a downgrade). The state of sticks that were not asked yet is 'unknown': call usb_stick_status with probeAll:true first.",
+        true,
+        ControlSchema.Object([], ("checkRelease", ControlSchema.Boolean("Ask GitHub for the newest release now (never done in the background).", false))),
+        ["checkRelease"],
+        async (args, ct) =>
+        {
+            if (args.GetBool("checkRelease", false))
+            {
+                await _flasher.Catalog.CheckReleaseAsync(ct).ConfigureAwait(false);
+            }
+
+            return DescribeFirmware();
+        });
+
+    /// <summary>
+    /// usb_stick_set_preferred.
+    /// </summary>
+    public UsbStickTool SetPreferred => new(
+        "usb_stick_set_preferred",
+        "Chooses the stick BC2 advertises through (needs 'allow control'): target = MAC address (it need not be plugged in) or by-id name of a plugged in stick; clear:true removes the choice. With a choice ONLY that stick is opened by the advertiser path (none plugged in = no stick, the kernel advertiser in mode auto); without one the sticks are tried in the order of their MAC. Stored over restarts, the connection is replaced; refused while devices of the host advertise through the stick (sets_in_use).",
+        false,
+        ControlSchema.Object(
+            [],
+            ("target", Schema.String("MAC address or by-id name of the stick.")),
+            ("clear", ControlSchema.Boolean("Remove the choice.", false))),
+        ["target", "clear"],
+        async (args, _) =>
+        {
+            _gate.RequireControl();
+            var clear = args.GetBool("clear", false);
+            var target = args.GetString("target");
+            if (clear == (target is not null))
+            {
+                throw new McpArgumentException("Give exactly one of 'target' and 'clear'.");
+            }
+
+            await _stick.SetPreferredAsync(clear ? null : ResolvePreferred(target!)).ConfigureAwait(false);
+            return Describe();
+        });
+
+    /// <summary>
+    /// A MAC address is taken as it is (the stick may be plugged in later); a by-id name must belong to a stick that is plugged in now.
+    /// </summary>
+    private string ResolvePreferred(string target)
+        => StickSelection.NormalizeMac(target) ?? StickFlasher.ResolveTarget(_stick.GetStatus().Candidates, target).Serial!;
+
+    /// <summary>
+    /// The answer of usb_stick_firmware.
+    /// </summary>
+    private JsonObject DescribeFirmware()
+    {
+        var catalog = _flasher.Catalog;
+        var bundled = catalog.ReadBundled(out var problem);
+        var check = catalog.LastCheck;
+        var newest = catalog.NewestVersion(out var newestSource);
+        var sticks = new JsonArray();
+        foreach (var stick in _stick.GetStatus().Sticks ?? [])
+        {
+            sticks.Add(new JsonObject
+            {
+                ["mac"] = stick.Mac, ["port"] = stick.Candidate.Port, ["state"] = StateName(stick.State), ["firmware"] = stick.Firmware,
+                ["protocol"] = stick.Protocol, ["preferred"] = stick.Preferred,
+                ["updateAvailable"] = stick.State is StickCandidateState.InUse or StickCandidateState.Bc2Firmware && StickFirmwareCatalog.IsUpdate(stick.Firmware, newest),
+            });
+        }
+
+        return new JsonObject
+        {
+            ["bundled"] = bundled is null ? null : new JsonObject
+            {
+                ["version"] = bundled.Version, ["protocol"] = bundled.Protocol, ["sha256"] = bundled.Sha256, ["sourceCommit"] = bundled.SourceCommit, ["flashSize"] = bundled.FlashSize,
+            },
+            ["bundledProblem"] = problem,
+            ["release"] = check is null ? null : new JsonObject
+            {
+                ["code"] = check.Code, ["message"] = check.Message, ["checkedAt"] = check.CheckedAt.ToString("O", CultureInfo.InvariantCulture),
+                ["tag"] = check.Image?.Tag, ["asset"] = check.Image?.AssetName, ["installable"] = check.HasInstallableImage,
+            },
+            ["newest"] = newest?.ToString(),
+            ["newestSource"] = newest is null ? null : newestSource.ToString().ToLowerInvariant(),
+            ["preferredStick"] = _stick.PreferredId,
+            ["sticks"] = sticks,
+        };
+    }
+
+    // The state of a stick as the lower case name with underscores the tools use.
+    private static string StateName(StickCandidateState state) => state switch
+    {
+        StickCandidateState.InUse => "in_use",
+        StickCandidateState.Bc2Firmware => "bc2_firmware",
+        StickCandidateState.NoAnswer => "no_answer",
+        _ => state.ToString().ToLowerInvariant(),
+    };
+
     // The status answer shared by status, set_mode and reset.
     private JsonObject Describe()
     {
@@ -381,7 +525,14 @@ public sealed class UsbStickToolSet
         var candidates = new JsonArray();
         foreach (var c in s.Candidates)
         {
-            candidates.Add(new JsonObject { ["port"] = c.Port, ["byId"] = c.ById, ["vid"] = c.Vid, ["pid"] = c.Pid, ["serial"] = c.Serial });
+            var info = s.Sticks?.FirstOrDefault(i => i.Candidate.Port == c.Port);
+            candidates.Add(new JsonObject
+            {
+                ["port"] = c.Port, ["byId"] = c.ById, ["vid"] = c.Vid, ["pid"] = c.Pid, ["serial"] = c.Serial,
+                ["mac"] = info?.Mac, ["firmware"] = info?.Firmware, ["protocol"] = info?.Protocol,
+                ["state"] = StateName(info?.State ?? StickCandidateState.Unknown),
+                ["inUse"] = info?.State == StickCandidateState.InUse, ["preferred"] = info?.Preferred ?? false,
+            });
         }
 
         return new JsonObject
@@ -398,6 +549,9 @@ public sealed class UsbStickToolSet
             ["shaperFlags"] = s.Capabilities?.ShaperFlags,
             ["devices"] = _stick.DeviceCount,
             ["sets"] = sets,
+            ["preferredStick"] = s.PreferredId,
+            ["choice"] = s.Choice.ToString().ToLowerInvariant(),
+            ["chosenStick"] = s.ChosenId,
             ["candidates"] = candidates,
         };
     }
@@ -485,7 +639,13 @@ public sealed class UsbStickToolSet
     {
         ["jobId"] = job.JobId,
         ["state"] = job.State.ToString().ToLowerInvariant(),
+        ["phase"] = job.Phase.ToString().ToLowerInvariant(),
+        ["percent"] = job.Percent,
+        ["target"] = job.Target,
+        ["imageVersion"] = job.ImageVersion,
+        ["imageOrigin"] = job.ImageOrigin.ToString().ToLowerInvariant(),
         ["error"] = job.Error,
+        ["errorCode"] = job.ErrorCode,
         ["oldFirmware"] = job.OldFirmware,
         ["newFirmware"] = job.NewFirmware,
         ["started"] = job.Started.ToString("O", CultureInfo.InvariantCulture),
