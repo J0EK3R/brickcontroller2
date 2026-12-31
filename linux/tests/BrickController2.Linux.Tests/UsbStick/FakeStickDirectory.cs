@@ -49,7 +49,7 @@ internal sealed class FakeStickDirectory : IStickDirectory
     public Func<string?> PreferredProvider { get; }
 
     /// <summary>
-    /// True (default): sticks have a by-id link named after their MAC; false: they have none and esptool gets the tty.
+    /// True (default): sticks have a by-id link named after their MAC; false: they have none (the flasher refuses to write them).
     /// </summary>
     public bool ByIdLinks { get; set; } = true;
 
@@ -57,6 +57,11 @@ internal sealed class FakeStickDirectory : IStickDirectory
     /// Ports that were handed out through <see cref="EnumerateCandidates"/> in the order of the hand-out.
     /// </summary>
     public List<string> Enumerated { get; } = new();
+
+    /// <summary>
+    /// For every transport created: whether the stick was reserved at that moment (a probe of a reserved stick comes from the flasher).
+    /// </summary>
+    public List<(string Port, bool Reserved)> CreatedWhileReserved { get; } = new();
 
     /// <inheritdoc />
     public string? PreferredId => StickSelection.NormalizeMac(PreferredProvider());
@@ -85,11 +90,12 @@ internal sealed class FakeStickDirectory : IStickDirectory
     {
         var transport = new FakeStickTransport(candidate.Port, Inner.Ports.GetValueOrDefault(candidate.Port)) { FailOpen = BusyPorts.Contains(candidate.Port) };
         Inner.Created.Add(transport);
+        CreatedWhileReserved.Add((candidate.Port, candidate.Serial is not null && IsReserved(candidate.Serial)));
         return transport;
     }
 
     /// <inheritdoc />
-    public string EsptoolPath(StickCandidate candidate) => candidate.ById is null ? candidate.Port : "/dev/serial/by-id/" + candidate.ById;
+    public string? EsptoolPath(StickCandidate candidate) => candidate.ById is null ? null : "/dev/serial/by-id/" + candidate.ById;
 
     /// <inheritdoc />
     public IDisposable Reserve(string mac)

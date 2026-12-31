@@ -28,7 +28,7 @@
                 <div class="card stick-card" data-mac="@stick.Mac" data-state="@stick.State.ToString().ToLowerInvariant()">
                     <div class="row">
                         <strong class="stick-mac">@(stick.Mac ?? L["no MAC address"])</strong>
-                        @if (stick.State == StickCandidateState.InUse)
+                        @if (stick.State == StickCandidateState.InUse && _status.Mode != LinuxUsbAdvertiserMode.Off)
                         {
                             <span class="badge ok" data-badge="in-use">@L["in use for advertising"]</span>
                         }
@@ -42,7 +42,7 @@
                         }
                     </div>
                     <dl class="kv" style="margin-top:6px">
-                        <dt>@L["State"]</dt><dd class="stick-state">@UsbStickText.StickState(L, stick)</dd>
+                        <dt>@L["State"]</dt><dd class="stick-state">@UsbStickText.StickState(L, stick, _status.Mode)</dd>
                         <dt>@L["Port"]</dt><dd>@stick.Candidate.Port @(stick.Candidate.ById is null ? "" : $"({stick.Candidate.ById})")</dd>
                     </dl>
                     <div class="actions">
@@ -69,7 +69,7 @@
     }
 
     <div class="row">
-        <button type="button" id="stick-refresh" disabled="@(Busy || _refreshing)" @onclick="RefreshAsync">@L["Refresh"]</button>
+        <button type="button" id="stick-refresh" disabled="@(Busy || _refreshing)" @onclick="RefreshAsync">@L["Reload list"]</button>
         <button type="button" id="stick-check" disabled="@(Busy || _checking)" @onclick="CheckAsync">@L["Check for updates"]</button>
         <span class="muted" id="stick-versions">@VersionsText</span>
     </div>
@@ -78,15 +78,15 @@
     {
         <div class="card" id="stick-confirm">
             <h3>@L["Write firmware to the stick {0}", target.Mac]</h3>
-            <p>@UsbStickText.StickState(L, target)</p>
+            <p>@UsbStickText.StickState(L, target, _status.Mode)</p>
 
             <fieldset class="stack" style="border:0;padding:0;margin:0">
                 <legend class="muted">@L["Firmware image"]</legend>
-                <label class="row"><input type="radio" name="stick-origin" value="bundled" checked="@(_origin == StickImageOrigin.Bundled)" @onchange="() => SetOrigin(StickImageOrigin.Bundled)" />
+                <label class="row" style="flex-wrap:nowrap;align-items:flex-start"><input style="flex:none" type="radio" name="stick-origin" value="bundled" checked="@(_origin == StickImageOrigin.Bundled)" @onchange="() => SetOrigin(StickImageOrigin.Bundled)" />
                     <span>@BundledText</span></label>
-                <label class="row"><input type="radio" name="stick-origin" value="release" checked="@(_origin == StickImageOrigin.Release)" disabled="@(!ReleaseInstallable)" @onchange="() => SetOrigin(StickImageOrigin.Release)" />
+                <label class="row" style="flex-wrap:nowrap;align-items:flex-start"><input style="flex:none" type="radio" name="stick-origin" value="release" checked="@(_origin == StickImageOrigin.Release)" disabled="@(!ReleaseInstallable)" @onchange="() => SetOrigin(StickImageOrigin.Release)" />
                     <span>@ReleaseText</span></label>
-                <label class="row"><input type="radio" name="stick-origin" value="file" checked="@(_origin == StickImageOrigin.File)" @onchange="() => SetOrigin(StickImageOrigin.File)" />
+                <label class="row" style="flex-wrap:nowrap;align-items:flex-start"><input style="flex:none" type="radio" name="stick-origin" value="file" checked="@(_origin == StickImageOrigin.File)" @onchange="() => SetOrigin(StickImageOrigin.File)" />
                     <span>@L["Own file"]</span></label>
                 @if (_origin == StickImageOrigin.File)
                 {
@@ -105,8 +105,8 @@
 
             @if (NeedsConfirmation)
             {
-                <label class="row">
-                    <input type="checkbox" id="stick-overwrite" checked="@_overwrite" @onchange="e => _overwrite = (bool)(e.Value ?? false)" />
+                <label class="row" style="flex-wrap:nowrap;align-items:flex-start">
+                    <input style="flex:none" type="checkbox" id="stick-overwrite" checked="@_overwrite" @onchange="e => _overwrite = (bool)(e.Value ?? false)" />
                     <span>@OverwriteText</span>
                 </label>
             }

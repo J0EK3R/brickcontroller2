@@ -185,18 +185,83 @@ public sealed class StickFlasherTests : IDisposable
     }
 
     [Fact]
+    public async Task StickWithoutAByIdLinkIsRefusedBeforeAnythingIsWritten()
+    {
+        await TwoSticksAsync();
+        _rig.StickDirectory.ByIdLinks = false; // the tty number could change under the job, so the tty is never handed to esptool
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.State.Should().Be(StickFlashState.Failed);
+        job.ErrorCode.Should().Be("no_by_id_link");
+        job.Error.Should().Contain("by-id").And.Contain("Nothing was written");
+        _esptool.FlashIds.Should().BeEmpty();
+        _esptool.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task TtyThatIsRenumberedAfterThePrecheckIsLookedUpAgain()
     {
         var sticks = await TwoSticksAsync();
-        _rig.StickDirectory.ByIdLinks = false; // no by-id link: esptool gets the tty, so a stale name would hit the wrong port
         _esptool.AfterFlashId = () => Renumber(NewPort, "/dev/ttyACM4");
         _esptool.OnWrite = _ => sticks.New.Silent = false;
 
         var job = await FinishedAsync(await Flasher().StartAsync(Request()));
 
         job.State.Should().Be(StickFlashState.Done, string.Join("|", job.LogTail()));
-        _esptool.FlashIds.Single().Should().Contain(NewPort);
-        _esptool.Writes.Single().Should().Contain("/dev/ttyACM4").And.NotContain(NewPort);
+        string.Join(' ', _esptool.Writes.Single()).Should().Contain("/dev/serial/by-id/").And.NotContain(NewPort);
+    }
+
+    // ------------------------------------------------------------------ the reservation starts before the probe
+
+    [Fact]
+    public async Task TargetIsReservedWhileItIsProbedBeforeTheJobStarts()
+    {
+        await TwoSticksAsync();
+        _rig.StickDirectory.CreatedWhileReserved.Clear();
+
+        await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        _rig.StickDirectory.CreatedWhileReserved.Should().Contain(x => x.Port == NewPort)
+            .And.OnlyContain(x => x.Port != NewPort || x.Reserved, "the probe of the target happens under the reservation");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReservationIsReleasedWhenTheStartIsRefused(bool unconfirmed)
+    {
+        await TwoSticksAsync();
+        var flasher = Flasher();
+
+        var act = () => flasher.StartAsync(unconfirmed ? Request(overwrite: false) : Request(content: Image(project: "other-app")) with { OverwriteUnknown = false });
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().StartWith("needs_confirmation");
+        _rig.StickDirectory.IsReserved(NewMac).Should().BeFalse();
+        flasher.GetJob().Should().BeNull("a refused start leaves no job behind");
+    }
+
+    [Fact]
+    public async Task ReservationIsReleasedWhenTheImageIsInvalid()
+    {
+        await TwoSticksAsync();
+
+        var act = () => Flasher().StartAsync(Request(content: [1, 2, 3]));
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_image");
+        _rig.StickDirectory.IsReserved(NewMac).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ReservationIsReleasedWhenTheJobEnds()
+    {
+        await TwoSticksAsync();
+        _esptool.FlashIdExit = 2;
+
+        var job = await FinishedAsync(await Flasher().StartAsync(Request()));
+
+        job.State.Should().Be(StickFlashState.Failed);
+        await StickRig.UntilAsync(() => !_rig.StickDirectory.IsReserved(NewMac));
     }
 
     private void Renumber(string from, string to)

@@ -261,6 +261,126 @@ public sealed class StickFirmwareCatalogTests : IDisposable
         }
     }
 
+    // ------------------------------------------------------------------ download limits and https
+
+    private static StickReleaseImage ReleaseImage(string sha, string url = "https://example.invalid/fw.bin") => new("v0.5.0", "fw.bin", url, sha);
+
+    [Fact]
+    public async Task OversizedBodyWithoutContentLengthIsStoppedWhileReading()
+    {
+        var read = 0L;
+        var catalog = Catalog(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new CountingContent(StickImageValidator.MaxBytes * 3L, n => read = n) });
+
+        var act = () => catalog.DownloadAsync(ReleaseImage(new string('a', 64)));
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_image");
+        read.Should().BeLessThan(StickImageValidator.MaxBytes * 2L, "the host never buffers more than the limit plus one chunk");
+    }
+
+    [Fact]
+    public async Task UrlDownloadStopsAtTheLimitToo()
+    {
+        var catalog = Catalog(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new CountingContent(StickImageValidator.MaxBytes + 1L, _ => { }) });
+
+        var act = () => catalog.DownloadUrlAsync("https://example.invalid/big.bin");
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_image");
+    }
+
+    [Theory]
+    [InlineData("http://example.invalid/fw.bin")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("not a url")]
+    public async Task OnlyHttpsAddressesAreDownloaded(string url)
+    {
+        var called = false;
+        var catalog = Catalog(_ => { called = true; return new HttpResponseMessage(HttpStatusCode.OK); });
+
+        var act = () => catalog.DownloadUrlAsync(url);
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_argument");
+        var release = () => catalog.DownloadAsync(ReleaseImage(new string('a', 64), url));
+        (await release.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_argument");
+        called.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RedirectToHttpIsRefusedAndRedirectToHttpsIsFollowed()
+    {
+        var calls = new List<string>();
+        var catalog = Catalog(request =>
+        {
+            calls.Add(request.RequestUri!.ToString());
+            return request.RequestUri.AbsolutePath switch
+            {
+                "/start" => Redirect("https://cdn.example.invalid/real.bin"),
+                "/real.bin" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_image) },
+                _ => Redirect("http://evil.invalid/fw.bin"),
+            };
+        });
+
+        (await catalog.DownloadUrlAsync("https://example.invalid/start")).Should().Equal(_image);
+        var act = () => catalog.DownloadUrlAsync("https://example.invalid/downgrade");
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("invalid_argument");
+        calls.Should().NotContain(c => c.StartsWith("http://", StringComparison.Ordinal), "the plain http address is never requested");
+    }
+
+    [Fact]
+    public async Task EndlessRedirectsAreStopped()
+    {
+        var catalog = Catalog(_ => Redirect("https://example.invalid/again"));
+
+        var act = () => catalog.DownloadUrlAsync("https://example.invalid/again");
+
+        (await act.Should().ThrowAsync<StickToolException>()).Which.Code.Should().Be("download_failed");
+    }
+
+    private static HttpResponseMessage Redirect(string to)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Found);
+        response.Headers.Location = new Uri(to);
+        return response;
+    }
+
+    /// <summary>
+    /// A body of a given length that reports no Content-Length and tells how much of it was read.
+    /// </summary>
+    private sealed class CountingContent(long length, Action<long> report) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new NotSupportedException();
+
+        protected override bool TryComputeLength(out long length1)
+        {
+            length1 = 0;
+            return false;
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult<Stream>(new Counter(length, report));
+
+        private sealed class Counter(long length, Action<long> report) : Stream
+        {
+            private long _position;
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => _position; set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                var n = (int)Math.Min(count, length - _position);
+                _position += n;
+                report(_position);
+                return n;
+            }
+        }
+    }
+
     /// <summary>
     /// An HTTP handler that answers from a delegate.
     /// </summary>

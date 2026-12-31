@@ -55,8 +55,10 @@ public static class UsbStickText
     /// </summary>
     /// <param name="L">UI texts.</param>
     /// <param name="stick">The stick.</param>
-    public static string StickState(IStringLocalizer<Strings> L, StickCandidateInfo stick) => stick.State switch
+    public static string StickState(IStringLocalizer<Strings> L, StickCandidateInfo stick, LinuxUsbAdvertiserMode mode = LinuxUsbAdvertiserMode.Auto) => stick.State switch
     {
+        // with the USB advertiser off the host holds the stick open but does not advertise through it
+        StickCandidateState.InUse when mode == LinuxUsbAdvertiserMode.Off => L["BC2 firmware {0} (protocol {1})", stick.Firmware ?? "?", stick.Protocol ?? "?"],
         StickCandidateState.InUse => L["In use for advertising: firmware {0}", stick.Firmware ?? "?"],
         StickCandidateState.Bc2Firmware => L["BC2 firmware {0} (protocol {1})", stick.Firmware ?? "?", stick.Protocol ?? "?"],
         StickCandidateState.Incompatible => L["BC2 firmware with an incompatible protocol version"],
@@ -71,13 +73,22 @@ public static class UsbStickText
     /// </summary>
     /// <param name="L">UI texts.</param>
     /// <param name="status">What the stick service reports.</param>
-    public static string? ChoiceHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Choice switch
+    public static string? ChoiceHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Mode == LinuxUsbAdvertiserMode.Off ? OffHint(L, status) : status.Choice switch
     {
         StickChoice.Pinned => L["BC2 advertises through the chosen stick {0}.", status.PreferredId ?? "?"],
         StickChoice.PinnedMissing => L["The chosen stick {0} is not plugged in: BC2 uses no stick.", status.PreferredId ?? "?"],
         StickChoice.AutomaticMultiple => L["{0} sticks are plugged in and none is chosen: BC2 uses the one with the lowest MAC address ({1}). Choose one with \"Use for advertising\".",
             status.Candidates.Count, status.ChosenId ?? "?"],
         _ => null,
+    };
+
+    /// <summary>
+    /// The hint while the USB advertiser is off: a chosen stick is remembered, but nothing advertises through it.
+    /// </summary>
+    private static string? OffHint(IStringLocalizer<Strings> L, StickStatusSnapshot status) => status.Choice switch
+    {
+        StickChoice.Pinned or StickChoice.PinnedMissing => L["The stick {0} is chosen, but the USB advertiser is off: BC2 does not advertise through a stick.", status.PreferredId ?? "?"],
+        _ => status.Candidates.Count == 0 ? null : L["The USB advertiser is off: BC2 does not advertise through a stick."],
     };
 
     /// <summary>

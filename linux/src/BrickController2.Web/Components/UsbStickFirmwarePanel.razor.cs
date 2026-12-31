@@ -13,7 +13,7 @@ namespace BrickController2.Web.Components;
 /// <summary>
 /// The firmware section of Settings, USB stick. It never writes without the user pressing "Install now" on a chosen stick: the target is the MAC
 /// address of the row, the confirmation block names it, and the flasher checks it again with esptool. Polling (the base class) keeps the list
-/// and the job card current; the sticks are asked once when the page opens, on "Refresh" and when the set of plugged in sticks changes.
+/// and the job card current; the sticks are asked once when the page opens, on "Reload list" and when the set of plugged in sticks changes.
 /// </summary>
 public partial class UsbStickFirmwarePanel
 {

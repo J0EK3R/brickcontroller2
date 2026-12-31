@@ -41,11 +41,11 @@ public interface IStickDirectory : IStickLocator
     IStickTransport CreateTransport(StickCandidate candidate);
 
     /// <summary>
-    /// The device name esptool should use for this stick: the by-id link (it contains the MAC and survives renumbering of the tty) when it
-    /// exists, else the tty node.
+    /// The device name esptool should use for this stick: the by-id link (it contains the MAC and survives renumbering of the tty).
+    /// Null when the stick has no by-id link: a tty node is never used for writing, because its number can change under the job.
     /// </summary>
     /// <param name="candidate">The candidate.</param>
-    string EsptoolPath(StickCandidate candidate);
+    string? EsptoolPath(StickCandidate candidate);
 
     /// <summary>
     /// Keeps the stick with this MAC out of <see cref="IStickLocator.EnumerateCandidates"/> and
@@ -164,8 +164,8 @@ public sealed class LinuxStickLocator : IStickDirectory
     public IStickTransport CreateTransport(StickCandidate candidate) => new LinuxSerialStickTransport(candidate.Port);
 
     /// <inheritdoc />
-    public string EsptoolPath(StickCandidate candidate)
-        => candidate.ById is null ? candidate.Port : Path.Combine(_devRoot, "serial", "by-id", candidate.ById);
+    public string? EsptoolPath(StickCandidate candidate)
+        => candidate.ById is null ? null : Path.Combine(_devRoot, "serial", "by-id", candidate.ById);
 
     /// <inheritdoc />
     public IDisposable Reserve(string mac)

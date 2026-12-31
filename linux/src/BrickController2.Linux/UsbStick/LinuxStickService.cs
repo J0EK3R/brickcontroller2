@@ -584,10 +584,10 @@ public sealed class LinuxStickService : IDisposable
         => _directory is not null && candidate.Serial is not null ? _directory.Reserve(candidate.Serial) : new NoReservation();
 
     /// <summary>
-    /// The device name esptool should use for the stick (by-id link when there is one).
+    /// The device name esptool should use for the stick: its by-id link, or null when it has none (it is then not written).
     /// </summary>
     /// <param name="candidate">The stick.</param>
-    internal string EsptoolPath(StickCandidate candidate) => _directory?.EsptoolPath(candidate) ?? candidate.Port;
+    internal string? EsptoolPath(StickCandidate candidate) => _directory?.EsptoolPath(candidate);
 
     /// <summary>
     /// True when the open connection of the host is on this stick.

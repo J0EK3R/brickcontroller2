@@ -65,7 +65,7 @@ The Pi carries the stick and the sniffer dongle, so one agent can do everything:
 port, by-id name and state, and the buttons for the firmware. The same functions exist as MCP tools (see below).
 
 * **List.** The list is read from sysfs (nothing is opened). The sticks are asked who they are (HELLO, the same handshake the connection uses) when the
-  page opens, on *Refresh* and when a stick is plugged in or pulled; the stick the host advertises through is described from its open connection, its
+  page opens, on *Reload list* and when a stick is plugged in or pulled; the stick the host advertises through is described from its open connection, its
   port is never opened a second time. States: *in use for advertising*, *BC2 firmware x.y.z (protocol a.b)*, *no BC2 firmware (does not answer)*,
   *port held by another program*, *being flashed*.
 * **Identity.** A stick is identified by its MAC address (the USB serial number of the ESP32-S3 USB Serial/JTAG peripheral; it survives a re-plug that
@@ -78,7 +78,9 @@ port, by-id name and state, and the buttons for the firmware. The same functions
   *Newest release* (GitHub release of `J0EK3R/ble-usb-advertiser`, asset `bc2-usb-advertiser-*-merged.bin`; only asked when you press *Check for updates*,
   never in the background; needs a SHA-256 from the release (`digest` field or a `.sha256` file), otherwise it is shown but not offered), and *Own file*
   (upload up to 8 MB). Every image is verified before it is written: size, SHA-256, ESP image header (chip id ESP32-S3, flash size) and, for BC2 images,
-  the application descriptor (`bc2-usb-advertiser`).
+  the application descriptor (`bc2-usb-advertiser`). The checksum of a release comes from the same GitHub release as the image: it protects against a
+  corrupted download only, not against a manipulated release. Downloads (release asset or `url`) must be https, also after redirects, and stop at 8 MB.
+  A stick without a `/dev/serial/by-id` link is not written (the udev rule creates it).
 * **Progress.** The job card shows the step (looking up, checking chip / MAC / flash size, writing with a progress bar, waiting, asking the stick),
   the firmware before and after, readable errors and the esptool output in *Details*.
 
@@ -158,7 +160,7 @@ whiten for byte 15); the shared set lease takes the choice as an optional argume
 ## Troubleshooting
 
 * Two sticks and the wrong one advertises: choose the stick in Settings -> USB stick (*Use for advertising*) or `usb_stick_set_preferred`.
-* A stick is listed as *no BC2 firmware (does not answer)* although it has: it may still be booting, in its ROM bootloader, or another program holds the port; press *Refresh*.
+* A stick is listed as *no BC2 firmware (does not answer)* although it has: it may still be booting, in its ROM bootloader, or another program holds the port; press *Reload list*.
 * `no_stick` / state `not_found`: `ls -l /dev/serial/by-id`, `id` of the service user (`dialout`), `udevadm test` of the rule.
 * State `incompatible`: the firmware speaks another protocol major version.
 * State `lost` that does not recover: unplug and plug in again; `usb_stick_reset`.
