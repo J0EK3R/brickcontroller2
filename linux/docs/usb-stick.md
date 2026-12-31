@@ -1,7 +1,7 @@
 # USB advertiser stick on the Linux host
 
-The host can advertise through our ESP32-S3 USB advertiser stick (`ble-usb-advertiser`, serial protocol 1.1) instead of the kernel advertiser
-of the Raspberry Pi. The stick has five real parallel advertising sets, an exact advertising interval per set and a keep-alive: when the host
+The host can advertise through our ESP32-S3 USB advertiser stick (`ble-usb-advertiser`, serial protocol 1.1 to 1.3) instead of the kernel advertiser
+of the Raspberry Pi. The stick has five real parallel advertising sets (firmware 0.4.0 with protocol 1.3: up to 16 sets, see below), an exact advertising interval per set and a keep-alive: when the host
 disappears (crash, kill -9) the stick stops advertising after two seconds. The kernel advertiser keeps the last telegram on air for several
 seconds (see `raspberry-pi.md`).
 
@@ -21,7 +21,7 @@ Only advertising is used. Scanning and GATT stay with BlueZ.
 |---|---|
 | `Off` (default) | The stick is not used and no serial port is opened. The host behaves exactly as without this feature. |
 | `Auto` | A new advertising device gets a set of the stick when one is connected and a set is free, otherwise the kernel advertiser. |
-| `Only` | The kernel advertiser is never used. Without a stick (or with all five sets in use) a new device gets no advertiser; the status line says "Stick required but not found". |
+| `Only` | The kernel advertiser is never used. Without a stick (or with all usable sets in use: 5, or 16 with a protocol 1.3 stick) a new device gets no advertiser; the status line says "Stick required but not found". |
 
 The mode is stored in the preferences (`UsbAdvertiser`), and it applies to devices created afterwards. A device that already advertises keeps
 its advertiser until it is disconnected and connected again (no live switching). A device created while the stick was missing stays on the
@@ -67,16 +67,16 @@ after the last use.
 
 | Tool | Purpose |
 |---|---|
-| `usb_stick_status` | mode, state (`not_found`, `connected`, `idle`, `lost`, `incompatible`), port, by-id name, firmware, protocol, limits, the sets in use, all candidate ports, whether the firmware supports tuning (protocol 1.2). `probe:true` forces a handshake of the stick in use; `probeAll:true` also asks the sticks that are not in use and lists each with MAC address, firmware, state and whether it is the chosen one (`preferredStick`). |
+| `usb_stick_status` | mode, state (`not_found`, `connected`, `idle`, `lost`, `incompatible`), port, by-id name, firmware, protocol, limits (`maxSets` plus, with protocol 1.3, `usableSets` = set ids the host may lease, `maxVirtualSets`, `physicalSets`), `shaperFlags`, the sets in use, all candidate ports, whether the firmware supports tuning (protocol 1.2). `probe:true` forces a handshake of the stick in use; `probeAll:true` also asks the sticks that are not in use and lists each with MAC address, firmware, state and whether it is the chosen one (`preferredStick`). |
 | `usb_stick_set_mode` | `off`, `auto` or `only`; persisted. |
 | `usb_stick_get_params` / `usb_stick_set_params` | host side parameters: `intervalUnits` and `txPowerDbm` that replace the values of every device set (null = what the device asks for), `clear` removes both, `restartSets` (default true) applies them to running sets at once, `persist` keeps them over a restart. `usb_stick_get_params` also lists the firmware tuning values when the firmware has them. |
-| `usb_stick_stats` | host side: round trip times of SET_START / SET_UPDATE (min / avg / max / p95), failed requests, losses, reconnects, processing time of the stick for the telegrams of the test advertiser; `sample:true` asks the stick (running sets, parse errors, uptime); `firmware:true` adds the counters of the firmware (protocol 1.2: frames, update processing time min/avg/max, BLE errors); `reset:true` zeroes the counters after reading (needs allow control). |
+| `usb_stick_stats` | host side: round trip times of SET_START / SET_UPDATE (min / avg / max / p95), failed requests, losses, reconnects, processing time of the stick for the telegrams of the test advertiser; `sample:true` asks the stick (running sets, parse errors, uptime); `firmware:true` adds the counters of the firmware (protocol 1.2: frames, update processing time min/avg/max, BLE errors; protocol 1.3: `shaperSlots`, `shaperCompletes`, `shaperSlotTimeouts`, `shaperGapMsMax`, `shaperStopLate`, `slotsMinusCompletes`, null with older firmware); `reset:true` zeroes the counters after reading (needs allow control). |
 | `usb_stick_test_advertise` | `start`, `update`, `stop`, `stop_all` of a test set with any PDU type, flags field, interval, TX power and payload, independent of the devices; needs allow control AND allow raw send. `durationMs` stops it by itself. |
 | `usb_stick_reset` | closes the port and opens it again with a new handshake (stops the test sets, restores the firmware defaults of the tuning); refused while devices of the host advertise through the stick. |
 | `usb_stick_flash` / `usb_stick_flash_status` | write a firmware image onto a chosen stick with esptool (see "Firmware management"). |
 | `usb_stick_firmware` | read only: bundled version, firmware of every stick, update available; `checkRelease:true` asks GitHub for the newest release. |
 | `usb_stick_set_preferred` | `target` (MAC address or by-id name) or `clear:true`: the stick BC2 advertises through; needs allow control. |
-| `usb_stick_get_firmware_tuning` / `usb_stick_set_firmware_tuning` | tuning values of the firmware (protocol 1.2, firmware 0.3.0 and newer): `chanMap` (1..7, bit0 = channel 37, bit1 = 38, bit2 = 39), `intervalSpread` (0..1024, 0.625 ms units), `updateMode` (0 in place, 1 restart the set); volatile, applied to sets started afterwards; `not_supported` with an older firmware. |
+| `usb_stick_get_firmware_tuning` / `usb_stick_set_firmware_tuning` | tuning values of the firmware (protocol 1.2, firmware 0.3.0 and newer): `chanMap` (1..7, bit0 = channel 37, bit1 = 38, bit2 = 39), `intervalSpread` (0..1024, 0.625 ms units), `updateMode` (0 in place, 1 restart the set) and, with protocol 1.3, `shaperMode` (0 off, 1 automatic above 5 sets, 2 always shaped), `slotEvents` (1..8), `minSends` (1..16), `maxAgeMs` (50..5000) and the read-only `shaperState` (0 direct, 1 shaped, also given as `shaperStateName`); volatile, applied to sets started afterwards; `not_supported` with an older firmware. |
 
 ## Optimising the firmware (the loop an agent can run on the Pi)
 

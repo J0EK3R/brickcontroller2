@@ -167,6 +167,32 @@ public sealed class UsbStickToolTests
     }
 
     [Fact]
+    public async Task Set_firmware_tuning_offers_the_shaper_keys_but_not_the_read_only_state()
+    {
+        using var host = new ExtensionHost();
+        var tool = host.Container.Resolve<IEnumerable<IMcpTool>>().Single(t => t.Name == "usb_stick_set_firmware_tuning");
+
+        var properties = tool.CreateInputSchema()["properties"]!.AsObject().Select(p => p.Key).ToList();
+
+        properties.Should().Contain(["chanMap", "intervalSpread", "updateMode", "shaperMode", "slotEvents", "minSends", "maxAgeMs"]);
+        properties.Should().NotContain("shaperState");
+        Allow(host);
+        (await Failure(host, "usb_stick_set_firmware_tuning", """{"shaperMode":3}""")).Should().Contain("shaperMode");
+        (await Failure(host, "usb_stick_set_firmware_tuning", """{"slotEvents":4}""")).Should().StartWith("no_stick");
+    }
+
+    [Fact]
+    public async Task Status_without_a_stick_has_no_limits_and_no_shaper_flags()
+    {
+        using var host = new ExtensionHost();
+
+        var status = await Run(host, "usb_stick_status");
+
+        status["limits"].Should().BeNull();
+        status["shaperFlags"].Should().BeNull();
+    }
+
+    [Fact]
     public async Task Reset_without_a_stick_answers_the_status()
     {
         using var host = new ExtensionHost();

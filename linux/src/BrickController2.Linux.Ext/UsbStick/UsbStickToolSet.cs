@@ -104,7 +104,7 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool GetParams => new(
         "usb_stick_get_params",
-        "Parameters that apply to the sets the host starts on the stick: 'host' = overrides of interval (0.625 ms units, 32..16384) and TX power (dBm) that replace what the devices ask for (null = no override), 'limits' of the firmware, and, when the firmware speaks protocol 1.2, 'firmware' = its tuning values (chanMap, intervalSpread, updateMode).",
+        "Parameters that apply to the sets the host starts on the stick: 'host' = overrides of interval (0.625 ms units, 32..16384) and TX power (dBm) that replace what the devices ask for (null = no override), 'limits' of the firmware, and, when the firmware speaks protocol 1.2, 'firmware' = its tuning values (chanMap, intervalSpread, updateMode and, with protocol 1.3, the shaper keys incl. shaperState).",
         true,
         ControlSchema.Object([]),
         [],
@@ -157,7 +157,7 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool Stats => new(
         "usb_stick_stats",
-        "Latency and error figures of the stick: host side (SET_START / SET_UPDATE round trips min/avg/max/p95 in ms, failed requests, losses, reconnects; processing time of the stick for the telegrams of usb_stick_test_advertise), optionally 'sample' (asks the stick: running sets, parse errors, uptime) and, with protocol 1.2, 'firmware' (its own counters: frames, update processing time, BLE errors). 'reset' zeroes the host counters (and with firmware=true those of the firmware) after reading and needs 'allow control'.",
+        "Latency and error figures of the stick: host side (SET_START / SET_UPDATE round trips min/avg/max/p95 in ms, failed requests, losses, reconnects; processing time of the stick for the telegrams of usb_stick_test_advertise), optionally 'sample' (asks the stick: running sets, parse errors, uptime) and, with protocol 1.2, 'firmware' (its own counters: frames, update processing time, BLE errors; with protocol 1.3 also shaperSlots, shaperCompletes, shaperSlotTimeouts, shaperGapMsMax, shaperStopLate and slotsMinusCompletes). 'reset' zeroes the host counters (and with firmware=true those of the firmware) after reading and needs 'allow control'.",
         false,
         ControlSchema.Object(
             [],
@@ -323,7 +323,7 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool GetFirmwareTuning => new(
         "usb_stick_get_firmware_tuning",
-        "Reads the tuning values of the stick firmware (protocol 1.2): chanMap (1..7, bit0 = channel 37, bit1 = 38, bit2 = 39), intervalSpread (0..1024, 0.625 ms units added to the interval of sets started afterwards), updateMode (0 = update in place, 1 = restart the set on every update). Answers not_supported with older firmware.",
+        "Reads the tuning values of the stick firmware (protocol 1.2): chanMap (1..7, bit0 = channel 37, bit1 = 38, bit2 = 39), intervalSpread (0..1024, 0.625 ms units added to the interval of sets started afterwards), updateMode (0 = update in place, 1 = restart the set on every update); with protocol 1.3 also the shaper keys shaperMode (0 off, 1 automatic above 5 sets, 2 always shaped), slotEvents (1..8), minSends (1..16), maxAgeMs (50..5000) and the read-only shaperState (0 = direct, 1 = shaped; shaperStateName gives the word). Answers not_supported with older firmware.",
         true,
         ControlSchema.Object([]),
         [],
@@ -336,21 +336,26 @@ public sealed class UsbStickToolSet
     /// </summary>
     public UsbStickTool SetFirmwareTuning => new(
         "usb_stick_set_firmware_tuning",
-        "Changes tuning values of the stick firmware (protocol 1.2, needs 'allow control'): chanMap, intervalSpread (apply to sets started afterwards: restart them with usb_stick_set_params restartSets), updateMode. The values are volatile: a new session (replug, keep-alive loss, usb_stick_reset) restores the firmware defaults. Answers the values the firmware applied.",
+        "Changes tuning values of the stick firmware (protocol 1.2, needs 'allow control'): chanMap, intervalSpread (apply to sets started afterwards: restart them with usb_stick_set_params restartSets), updateMode and, with protocol 1.3, the shaper keys shaperMode, slotEvents, minSends, maxAgeMs (shaperState is read only). The values are volatile: a new session (replug, keep-alive loss, usb_stick_reset) restores the firmware defaults. Answers the values the firmware applied.",
         false,
         ControlSchema.Object(
             [],
             ("chanMap", ControlSchema.Integer("Advertising channels, bit0 = 37, bit1 = 38, bit2 = 39.", 1, 7, 7)),
             ("intervalSpread", ControlSchema.Integer("Added to the interval of sets started afterwards (0.625 ms units).", 0, 1024, 0)),
-            ("updateMode", ControlSchema.Integer("0 = update in place, 1 = restart the set on every update.", 0, 1, 0))),
-        ["chanMap", "intervalSpread", "updateMode"],
+            ("updateMode", ControlSchema.Integer("0 = update in place, 1 = restart the set on every update.", 0, 1, 0)),
+            ("shaperMode", ControlSchema.Integer("Protocol 1.3: 0 = shaper off, 1 = automatic (shaped above 5 sets), 2 = always shaped.", 0, 2, 1)),
+            ("slotEvents", ControlSchema.Integer("Protocol 1.3: advertising events per shaper slot.", 1, 8, 2)),
+            ("minSends", ControlSchema.Integer("Protocol 1.3: events every new value must be confirmed on air.", 1, 16, 3)),
+            ("maxAgeMs", ControlSchema.Integer("Protocol 1.3: an unchanged set not served for this long gets priority.", 50, 5000, 400))),
+        ["chanMap", "intervalSpread", "updateMode", "shaperMode", "slotEvents", "minSends", "maxAgeMs"],
         async (args, _) =>
         {
             _gate.RequireControl();
             var applied = new JsonObject();
             foreach (var (name, limits) in StickFirmwareCodec.Keys)
             {
-                if (args.Has(name))
+                // shaperState is read only and not part of the schema
+                if (name != StickFirmwareCodec.ReadOnlyKey && args.Has(name))
                 {
                     applied[name] = await _firmware.SetTuningAsync(name, args.GetInt(name, limits.Default, limits.Min, limits.Max)).ConfigureAwait(false);
                 }
@@ -390,6 +395,7 @@ public sealed class UsbStickToolSet
             ["deviceId"] = s.DeviceId,
             ["firmwareTuning"] = _firmware.Supported,
             ["limits"] = DescribeCapabilities(s.Capabilities),
+            ["shaperFlags"] = s.Capabilities?.ShaperFlags,
             ["devices"] = _stick.DeviceCount,
             ["sets"] = sets,
             ["candidates"] = candidates,
@@ -402,6 +408,8 @@ public sealed class UsbStickToolSet
         {
             ["maxSets"] = c.MaxSets, ["minIntervalUnits"] = c.MinIntervalUnits, ["maxIntervalUnits"] = c.MaxIntervalUnits, ["keepAliveMs"] = c.KeepAliveMs,
             ["maxDataWithFlags"] = c.MaxDataWithFlags, ["maxDataNoFlags"] = c.MaxDataNoFlags,
+            // protocol 1.3: set ids the host may use (virtual sets), what the stick reported about them
+            ["usableSets"] = c.UsableSets > 0 ? c.UsableSets : c.MaxSets, ["maxVirtualSets"] = c.MaxVirtualSets, ["physicalSets"] = c.PhysicalSets,
         };
 
     private static JsonObject DescribeTuning(StickTuning t) => new() { ["intervalUnits"] = (int?)t.IntervalUnits, ["txPowerDbm"] = (int?)t.TxPowerDbm };
@@ -414,7 +422,19 @@ public sealed class UsbStickToolSet
             var values = new JsonObject();
             foreach (var name in StickFirmwareCodec.Keys.Keys)
             {
-                values[name] = await _firmware.GetTuningAsync(name).ConfigureAwait(false);
+                try
+                {
+                    values[name] = await _firmware.GetTuningAsync(name).ConfigureAwait(false);
+                }
+                catch (StickToolException ex) when (ex.Code == "not_supported" && StickFirmwareCodec.Keys[name].Key >= StickFirmwareCodec.FirstShaperKey)
+                {
+                    // a stick older than protocol 1.3 simply has no shaper keys
+                }
+            }
+
+            if (values[StickFirmwareCodec.ReadOnlyKey] is { } state)
+            {
+                values["shaperStateName"] = state.GetValue<int>() == 0 ? "direct" : "shaped";
             }
 
             return values;
@@ -450,6 +470,10 @@ public sealed class UsbStickToolSet
         ["uptimeMs"] = s.UptimeMs, ["framesRx"] = s.FramesRx, ["parseErrors"] = s.ParseErrors, ["setStarts"] = s.SetStarts, ["setUpdates"] = s.SetUpdates,
         ["bleErrors"] = s.BleErrors, ["updateUsLast"] = s.UpdateUsLast, ["updateUsMax"] = s.UpdateUsMax, ["updateUsTotal"] = s.UpdateUsTotal,
         ["updateUsAvg"] = s.SetUpdates == 0 ? null : Math.Round((double)s.UpdateUsTotal / s.SetUpdates, 1), ["gattDrops"] = s.GattDrops,
+        // protocol 1.3 shaper counters; null with a 40 byte answer (older firmware)
+        ["shaperSlots"] = s.ShaperSlots, ["shaperCompletes"] = s.ShaperCompletes, ["shaperSlotTimeouts"] = s.ShaperSlotTimeouts,
+        ["shaperGapMsMax"] = s.ShaperGapMsMax, ["shaperStopLate"] = s.ShaperStopLate,
+        ["slotsMinusCompletes"] = s.ShaperSlots is { } slots && s.ShaperCompletes is { } completes ? (long)slots - completes : null,
     };
 
     private static JsonObject DescribeResult(StickTestResult r) => new()
