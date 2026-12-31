@@ -194,6 +194,12 @@ public partial class UsbStickFirmwarePanel
             {
                 var chunk = await JS.InvokeAsync<string?>("bc2.readFileChunk", "stick-upload", offset, UploadChunkBytes);
                 buffer.Write(Convert.FromBase64String(chunk ?? string.Empty));
+                if (buffer.Length > MaxUploadBytes)
+                {
+                    // the size the browser reported was wrong: stop as soon as more than the limit arrived
+                    Report(L["The file is larger than {0} MB.", MaxUploadBytes / 1024 / 1024], isError: true);
+                    return;
+                }
             }
 
             _upload = buffer.ToArray();

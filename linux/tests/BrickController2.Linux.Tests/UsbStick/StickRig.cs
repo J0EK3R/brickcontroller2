@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BrickController2.Linux.Platform;
 using BrickController2.Linux.UsbStick;
@@ -29,13 +30,27 @@ internal sealed class StickRig : IDisposable
     {
         Locator = new FakeStickLocator();
         Preferences = new JsonPreferencesService(Path.Combine(_folder, "preferences.json"));
-        StickDirectory = new FakeStickDirectory(Locator, () => LinuxStickService.ReadPreferredId(Preferences));
+        StickDirectory = new FakeStickDirectory(Locator, () =>
+        {
+            // the one-shot hook lets a test change something while the service looks at the sticks (in the middle of a poll step)
+            var hook = Interlocked.Exchange(ref _onStickLookup, null);
+            hook?.Invoke();
+            return LinuxStickService.ReadPreferredId(Preferences);
+        });
         Service = NewService();
         if (plugged)
         {
             Plug(maxSets);
         }
     }
+
+    private Action? _onStickLookup;
+
+    /// <summary>
+    /// Runs the action once, the next time the service looks at the plugged in sticks.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    public void OnNextStickLookup(Action action) => _onStickLookup = action;
 
     public FakeStickLocator Locator { get; }
 

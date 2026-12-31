@@ -103,6 +103,20 @@ public sealed class StickIdleCloseTests
     }
 
     [Fact]
+    public async Task ModeSetToOffInTheMiddleOfAPollStepStillReleasesTheStick()
+    {
+        using var rig = new StickRig();
+        // the mode is Auto and the poll step is about to connect; while it looks at the sticks the mode goes to Off (an MCP call)
+        rig.Preferences.Set(LinuxUsbAdvertiserModes.PreferenceKey, LinuxUsbAdvertiserMode.Auto);
+        rig.OnNextStickLookup(() => rig.Preferences.Set(LinuxUsbAdvertiserModes.PreferenceKey, LinuxUsbAdvertiserMode.Off));
+
+        await rig.Service.PollOnceAsync();
+
+        rig.Service.GetStatus().State.Should().Be("connected");
+        (await StateBecomesAsync(rig.Service, "idle")).Should().BeTrue("the poll arms the idle close at its end when the mode is Off by then");
+    }
+
+    [Fact]
     public async Task ASetInUseKeepsThePortOpenPastTheIdleTime()
     {
         using var rig = new StickRig();

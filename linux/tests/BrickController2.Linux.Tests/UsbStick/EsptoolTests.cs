@@ -127,6 +127,17 @@ public sealed class EsptoolTests
     public void NoComplaintGivesNull() => StickEsptoolOutput.FindWrongChip(CapturedFlashId).Should().BeNull();
 
     [Theory]
+    [InlineData("Writing at 0x00010000... (12 %)", true)]
+    [InlineData("Erasing flash (this may take a while)...", true)]
+    [InlineData("Flash will be erased from 0x00000000 to 0x0007ffff...", true)] // the erase runs inside the begin command, before any "Writing at"
+    [InlineData("Compressed 535296 bytes to 301234...", true)]
+    [InlineData("Wrote 535296 bytes at 0x00000000 in 5.1 seconds", true)]
+    [InlineData("Connecting....", false)]
+    [InlineData("A fatal error occurred: Failed to connect to ESP32-S3: Timed out waiting for packet header", false)]
+    public void WritingStartedIsSeenAsSoonAsEsptoolBeginsToErase(string line, bool started)
+        => StickEsptoolOutput.WritingStarted(["esptool v5.0", line]).Should().Be(started);
+
+    [Theory]
     [InlineData("Writing at 0x00010000... (12 %)", 12)] // esptool 4
     [InlineData("Writing at 0x00020000 [=====>    ]  42.5% 100/200 bytes...", 43)] // esptool 5 style with a bar
     [InlineData("Writing at 0x00000000... (100 %)", 100)]

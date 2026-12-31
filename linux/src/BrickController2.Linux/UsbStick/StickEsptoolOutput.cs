@@ -98,6 +98,9 @@ public static class StickEsptoolOutput
     public static bool WritingStarted(IEnumerable<string> lines) => lines.Any(line =>
         line.Contains("Writing at", StringComparison.OrdinalIgnoreCase)
         || line.Contains("Erasing", StringComparison.OrdinalIgnoreCase)
+        // esptool erases inside the begin command, after these two lines and before the first "Writing at"
+        || line.Contains("Flash will be erased", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Compressed ", StringComparison.Ordinal)
         || line.Contains("Wrote ", StringComparison.Ordinal));
 
     /// <summary>

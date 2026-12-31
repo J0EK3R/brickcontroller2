@@ -380,8 +380,21 @@ public sealed class LinuxStickService : IDisposable
     /// </summary>
     /// <param name="connection">The connection that just connected.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
-    private static Task ArmIdleCloseAsync(UsbStickConnection connection, CancellationToken cancellationToken)
-        => connection.TryConnectAsync(cancellationToken: cancellationToken);
+    private async Task ArmIdleCloseAsync(UsbStickConnection connection, CancellationToken cancellationToken)
+    {
+        if (IsExclusive)
+        {
+            // the stick is being flashed: the port must not be touched
+            return;
+        }
+
+        var wasConnected = connection.IsConnected;
+        if (await connection.TryConnectAsync(cancellationToken: cancellationToken).ConfigureAwait(false) && !wasConnected)
+        {
+            // the idle close fired just before the call, so the call only reconnected (a connect arms no timer): ask once more
+            await connection.TryConnectAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Arms the idle timer of an open connection without waiting for it (the mode setter is synchronous).
@@ -389,7 +402,7 @@ public sealed class LinuxStickService : IDisposable
     private void ArmIdleCloseInBackground()
     {
         var connection = Connection;
-        if (!connection.IsConnected)
+        if (!connection.IsConnected || IsExclusive)
         {
             return;
         }
@@ -800,6 +813,21 @@ public sealed class LinuxStickService : IDisposable
         {
             return;
         }
+
+        await PollStepAsync().ConfigureAwait(false);
+
+        // the mode may have gone to Off while the step probed: the poll no longer restarts the idle timer, so arm it here
+        if (Mode == LinuxUsbAdvertiserMode.Off && Connection.IsConnected)
+        {
+            await ArmIdleCloseAsync(Connection, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The work of one poll: restart the idle timer while connected, otherwise probe a new or retried port.
+    /// </summary>
+    private async Task PollStepAsync()
+    {
 
         var connection = Connection;
         var state = connection.Status.State;
