@@ -172,26 +172,40 @@ namespace BrickController2.DeviceManagement
         }
 
 
+        /// <summary>
+        /// Connects a device to this handler. All devices of the DeviceType share ONE advertiser device: it is created
+        /// for the first device that connects and kept until the last device disconnects. A device only becomes "connected"
+        /// when an advertiser exists; if the Bluetooth service has none to give (e.g. all advertising sets of the platform
+        /// are in use) the call returns false and leaves no trace, so the next attempt asks the service again instead of
+        /// reporting a stale "connected".
+        /// </summary>
+        /// <param name="requestingDevice">The device that wants to connect.</param>
+        /// <returns>True when the device is connected and has an advertiser, false when no advertiser could be created.</returns>
         public async Task<bool> TryConnectAsync(BluetoothAdvertisingDevice requestingDevice)
         {
             using (await _asyncLock.LockAsync())
             {
-                // check if device is connected already
+                // check if device is connected already (it can only be in the list when an advertiser exists)
                 if (_connectedDeviceList.Contains(requestingDevice))
                 {
                     return true;
                 }
 
-                _connectedDeviceList.Add(requestingDevice);
-
-                // on first connected device
-                if (_connectedDeviceList.Count == 1)
+                // No advertiser yet (first device, or an earlier attempt found none): ask the BLEService for one.
+                // This happens BEFORE the device is added to the list, so a failure leaves the handler untouched.
+                if (_bleAdvertiserDevice == null)
                 {
-                    // get advertiserdevice from BLEService
                     _bleAdvertiserDevice = _bleService?.CreateBluetoothLEAdvertiserDevice();
+
+                    if (_bleAdvertiserDevice == null)
+                    {
+                        return false;
+                    }
                 }
 
-                return _bleAdvertiserDevice != null;
+                // further devices of the DeviceType simply share the existing advertiser
+                _connectedDeviceList.Add(requestingDevice);
+                return true;
             }
         }
 
