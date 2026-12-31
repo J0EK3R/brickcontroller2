@@ -227,6 +227,26 @@ public sealed class StickFirmwareCatalogTests : IDisposable
     [Fact]
     public void NoVersionAvailableMeansNoUpdate() => StickFirmwareCatalog.IsUpdate("0.3.0", null).Should().BeFalse();
 
+    private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
+
+    [Fact]
+    public async Task TheImageShippedInTheRepositoryIsAValidBc2Image()
+    {
+        // linux/tests/BrickController2.Linux.Tests/UsbStick/<this file> -> linux/firmware/stick
+        var shipped = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "..", "..", "firmware", "stick"));
+        var catalog = new StickFirmwareCatalog(() => shipped);
+
+        var (manifest, content) = await catalog.LoadBundledAsync(); // also checks the file against the SHA-256 of the manifest
+        var info = StickImageValidator.Inspect(content, manifest.Sha256);
+
+        info.IsBc2Image.Should().BeTrue();
+        info.FlashBytes.Should().Be(8 * 1024 * 1024);
+        manifest.ParsedVersion.Should().NotBeNull("the manifest version is a plain x.y.z");
+        manifest.SourceCommit.Should().MatchRegex("^[0-9a-f]{7}$");
+        manifest.Protocol.Should().MatchRegex(@"^\d+\.\d+$");
+        Path.GetFileName(manifest.Path).Should().Be($"bc2-usb-advertiser-{manifest.Version}-merged.bin");
+    }
+
     [Fact]
     public void DirectoryCanBeOverriddenByTheEnvironment()
     {

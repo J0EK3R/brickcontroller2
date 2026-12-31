@@ -73,6 +73,8 @@ rm -rf "$opt"
 mkdir -p "$opt" "$(dirname "$link")" "$(dirname "$unit")" "$data"
 cp -a "$src/." "$opt/"
 rm -rf "$opt/install"
+# The firmware image of the stick must be readable by the service user (it runs with ProtectHome and writes only below its data folder).
+[ -d "$opt/firmware" ] && chmod -R a+rX "$opt/firmware"
 ln -sfn /opt/brickcontroller2/brickcontroller2 "$link"
 
 # Unit; --no-lan restricts the listen address.
