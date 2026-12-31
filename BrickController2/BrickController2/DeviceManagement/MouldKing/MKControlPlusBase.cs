@@ -471,6 +471,15 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     public override bool CanChangeMaxServoAngle(int channel) => true;
 
     /// <summary>
+    /// Largest max servo angle in degrees that devices of this class accept, the same for every channel and motor type.
+    /// Subclasses with a larger range override it.
+    /// </summary>
+    protected virtual int MaxServoAngleLimit => ControllerDefaults.DEFAULT_MAX_SERVO_ANGLE_LIMIT;
+
+    /// <inheritdoc />
+    public override int GetMaxServoAngleLimit(int channel) => MaxServoAngleLimit;
+
+    /// <summary>
     /// "Auto calibration" does not search for mechanical end stops here.
     /// It defines the current shaft position as center (as base angle), see <see cref="AutoCalibrateOutputAsync"/>.
     /// </summary>
@@ -801,8 +810,10 @@ internal abstract class MKControlPlusBase : BluetoothDevice
             }
         }
 
-        // angle relative to the center, never larger than the configured max servo angle
-        var angle = value * GetMaxServoAngle(channel);
+        // angle relative to the center, never larger than the configured max servo angle;
+        // computed in double, so that angles of many turns keep their precision; for angles up to 180 degrees the
+        // exact product can differ from the former float product by one encoder unit (0.0006 degrees), accepted
+        var angle = (double)value * GetMaxServoAngle(channel);
         var target = _centerPositions[channel] + AngleToPosition(channel, angle);
 
         // the group detects whether the target changed and schedules the transmission
@@ -818,14 +829,15 @@ internal abstract class MKControlPlusBase : BluetoothDevice
 
     /// <summary>
     /// Max servo angle of the channel in degrees, falls back to the default if none is configured
-    /// (same logic as in WirelessProtocolBasedDevice).
+    /// (same logic as in WirelessProtocolBasedDevice) and never exceeds the limit of the device,
+    /// so a creation made for a device with a larger range can not drive this one further than it may go.
     /// </summary>
     /// <param name="channel">Channel index (0 = A ... ChannelCount - 1).</param>
     /// <returns>Max servo angle in degrees.</returns>
     private int GetMaxServoAngle(int channel)
     {
         var maxServoAngle = _channelConfigs.Get(channel).MaxServoAngle;
-        return maxServoAngle > 0 ? maxServoAngle : DEFAULT_MAX_SERVO_ANGLE;
+        return maxServoAngle > 0 ? Math.Min(maxServoAngle, MaxServoAngleLimit) : DEFAULT_MAX_SERVO_ANGLE;
     }
 
     /// <summary>
@@ -848,12 +860,14 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// Converts an angle in degrees to encoder position units of the motor type set for the channel.
     /// Known limitation: if the motor type is changed while a servo channel is already centred, its center
     /// position stays in the old units until the next calibration or base angle move.
+    /// The result is limited to +/- <see cref="int.MaxValue"/>, so that a larger angle than any device allows can
+    /// never wrap around to a target in the opposite direction.
     /// </summary>
     /// <param name="channel">Channel index (0 = A ... ChannelCount - 1).</param>
     /// <param name="angle">Angle in degrees.</param>
     /// <returns>Position in module counter units.</returns>
     internal int AngleToPosition(int channel, double angle)
-        => (int)Math.Round(angle * _config.UnitsPerDegree(channel));
+        => (int)Math.Clamp(Math.Round(angle * _config.UnitsPerDegree(channel)), -(double)int.MaxValue, int.MaxValue);
 
     /// <summary>
     /// Makes the given base angle the center of a servo channel and moves the motor there.
@@ -1774,6 +1788,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// <summary>
     /// Called by the base class while the connection is still up (after the output loop was stopped).
     /// The module keeps the last speed values (they are not resent by the module), so stop all motors.
+    /// The all-zero speed message also cancels a running servo move (position message). It is written best effort before
+    /// the link is closed; if the link is already gone the write fails and a running servo move runs on to its target.
     /// </summary>
     protected override async ValueTask BeforeDisconnectAsync(CancellationToken token)
     {

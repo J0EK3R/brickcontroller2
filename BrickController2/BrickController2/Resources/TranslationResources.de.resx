@@ -546,6 +546,12 @@
   <data name="ServoAngle" xml:space="preserve">
     <value>Servobereich</value>
   </data>
+  <data name="ServoRangeLongMoveHint" xml:space="preserve">
+    <value>Große Winkel bedeuten viele Umdrehungen (1000 Umdrehungen: etwa 8 Minuten mit einem XL-Motor). Bei Verbindungsverlust fährt der Motor bis zum Ziel weiter und lässt sich nicht stoppen.</value>
+  </data>
+  <data name="ServoTurns" xml:space="preserve">
+    <value>{0} Umdrehungen</value>
+  </data>
   <data name="Help" xml:space="preserve">
     <value>Hilfe</value>
   </data>

@@ -2635,6 +2635,24 @@ namespace BrickController2.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Large angles run for many turns.
+        /// </summary>
+        internal static string ServoRangeLongMoveHint {
+            get {
+                return ResourceManager.GetString("ServoRangeLongMoveHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} turns.
+        /// </summary>
+        internal static string ServoTurns {
+            get {
+                return ResourceManager.GetString("ServoTurns", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Settings.
         /// </summary>
         internal static string Settings {
