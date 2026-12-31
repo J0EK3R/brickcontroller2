@@ -39,6 +39,10 @@
                         }
                     </div>
                 </div>
+                @if (_selected.Items[0].GroupId == "UsbStick")
+                {
+                    <UsbStickFirmwarePanel />
+                }
                 break;
             case SettingsTopicKind.WebAccess:
                 @WebAccess
