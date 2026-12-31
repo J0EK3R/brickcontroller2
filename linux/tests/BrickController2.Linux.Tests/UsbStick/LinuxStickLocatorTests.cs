@@ -91,4 +91,114 @@ public sealed class LinuxStickLocatorTests : IDisposable
         transports.Should().ContainSingle().Which.Name.Should().EndWith("ttyACM1");
         transports.ForEach(t => t.Dispose());
     }
+
+    private const string Old = "9C:CC:01:E0:5E:1C";
+    private const string New = "70:AF:09:DF:54:68";
+
+    private LinuxStickLocator Create(string? preferred) => new(Path.Combine(_root, "sys"), Path.Combine(_root, "dev"), () => preferred);
+
+    private static string[] Names(LinuxStickLocator locator) => locator.ListCandidatePortNames().Select(Path.GetFileName).ToArray()!;
+
+    [Fact]
+    public void WithoutAPreferenceTheOrderIsByMacNotByPort()
+    {
+        AddTty("ttyACM0", "303a", "1001", Old);
+        AddTty("ttyACM2", "303a", "1001", New);
+
+        // the stick with the lower MAC comes first although its tty has the higher number
+        Names(Create(null)).Should().Equal("ttyACM2", "ttyACM0");
+        Create(null).FindCandidates().Select(c => Path.GetFileName(c.Port)).Should().Equal("ttyACM0", "ttyACM2"); // the list for the UI stays by port
+    }
+
+    [Fact]
+    public void RenumberingTheTtysDoesNotChangeTheChoice()
+    {
+        AddTty("ttyACM0", "303a", "1001", Old);
+        AddTty("ttyACM2", "303a", "1001", New);
+        Names(Create(null)).Should().Equal("ttyACM2", "ttyACM0");
+
+        // replug: the kernel hands out other numbers
+        Directory.Delete(Path.Combine(_root, "devices"), recursive: true);
+        Directory.Delete(Path.Combine(_root, "sys"), recursive: true);
+        AddTty("ttyACM0", "303a", "1001", New);
+        AddTty("ttyACM3", "303a", "1001", Old);
+
+        Names(Create(null)).Should().Equal("ttyACM0", "ttyACM3"); // still the lower MAC first: now it is ttyACM0
+    }
+
+    [Fact]
+    public void PreferredStickIsTheOnlyOneTheConnectionMayOpen()
+    {
+        AddTty("ttyACM0", "303a", "1001", New);
+        AddTty("ttyACM2", "303a", "1001", Old);
+
+        Names(Create(Old)).Should().Equal("ttyACM2");
+        Names(Create(Old.ToLowerInvariant())).Should().Equal("ttyACM2"); // any case
+        Create(Old).EnumerateCandidates().Select(t => Path.GetFileName(t.Name)).Should().Equal("ttyACM2");
+        Create(Old).FindCandidates().Should().HaveCount(2); // the list for the UI still shows both
+    }
+
+    [Fact]
+    public void MissingPreferredStickMeansNoCandidateAtAll()
+    {
+        AddTty("ttyACM0", "303a", "1001", New);
+
+        Names(Create(Old)).Should().BeEmpty();
+        Create(Old).PreferredId.Should().Be(Old);
+    }
+
+    [Fact]
+    public void ReservedStickIsNotEnumeratedUntilTheHandleIsDisposed()
+    {
+        AddTty("ttyACM0", "303a", "1001", New);
+        AddTty("ttyACM2", "303a", "1001", Old);
+        var locator = Create(null);
+
+        var handle = locator.Reserve(New.ToLowerInvariant());
+
+        locator.IsReserved(New).Should().BeTrue();
+        Names(locator).Should().Equal("ttyACM2");
+        locator.FindCandidates().Should().HaveCount(2); // the UI list keeps it (as "flashing")
+        handle.Dispose();
+        handle.Dispose(); // a second dispose changes nothing
+        Names(locator).Should().Equal("ttyACM0", "ttyACM2"); // New (ttyACM0) has the lower MAC again
+        locator.IsReserved(New).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TwoReservationsOfTheSameStickNeedTwoDisposes()
+    {
+        AddTty("ttyACM0", "303a", "1001", New);
+        var locator = Create(null);
+        var first = locator.Reserve(New);
+        var second = locator.Reserve(New);
+
+        first.Dispose();
+
+        locator.IsReserved(New).Should().BeTrue();
+        second.Dispose();
+        locator.IsReserved(New).Should().BeFalse();
+    }
+
+    [Fact]
+    public void SticksWithoutAMacAreListedLastAndCannotBePreferred()
+    {
+        AddTty("ttyACM0", "303a", "1001"); // no serial
+        AddTty("ttyACM1", "303a", "1001", New);
+
+        Names(Create(null)).Should().Equal("ttyACM1", "ttyACM0");
+        Names(Create(New)).Should().Equal("ttyACM1");
+    }
+
+    [Theory]
+    [InlineData("70:AF:09:DF:54:68", "70:AF:09:DF:54:68")]
+    [InlineData("70:af:09:df:54:68", "70:AF:09:DF:54:68")]
+    [InlineData("70-af-09-df-54-68", "70:AF:09:DF:54:68")]
+    [InlineData("70af09df5468", "70:AF:09:DF:54:68")]
+    [InlineData("", null)]
+    [InlineData("70:AF:09:DF:54", null)]
+    [InlineData("70:AF:09:DF:54:6G", null)]
+    [InlineData("usb-Espressif_x-if00", null)]
+    [InlineData(null, null)]
+    public void MacNormalisation(string? text, string? expected) => StickSelection.NormalizeMac(text).Should().Be(expected);
 }

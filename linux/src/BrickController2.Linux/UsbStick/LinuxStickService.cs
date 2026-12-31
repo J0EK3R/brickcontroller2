@@ -37,6 +37,48 @@ public sealed record StickCapabilities(
     int PhysicalSets = 0);
 
 /// <summary>
+/// One stick in the list of the settings page: identity from sysfs plus what is known about its firmware.
+/// </summary>
+/// <param name="Candidate">Port, by-id name and MAC of the stick.</param>
+/// <param name="State">What was found (see <see cref="StickCandidateState"/>).</param>
+/// <param name="Firmware">Firmware version when it answered.</param>
+/// <param name="Protocol">Protocol version as major.minor when it answered.</param>
+/// <param name="Preferred">True when this is the stick the user chose for advertising.</param>
+public sealed record StickCandidateInfo(StickCandidate Candidate, StickCandidateState State, string? Firmware, string? Protocol, bool Preferred)
+{
+    /// <summary>
+    /// The stable identity of the stick (its MAC), null when the board reports no USB serial number.
+    /// </summary>
+    public string? Mac => StickSelection.NormalizeMac(Candidate.Serial);
+}
+
+/// <summary>
+/// How the stick that carries the advertisements was chosen (so the UI can say it).
+/// </summary>
+public enum StickChoice
+{
+    /// <summary>
+    /// No stick chosen and at most one is plugged in: nothing to decide.
+    /// </summary>
+    Automatic,
+
+    /// <summary>
+    /// The user chose a stick and it is plugged in.
+    /// </summary>
+    Pinned,
+
+    /// <summary>
+    /// The user chose a stick that is not plugged in: the host does not use any other stick.
+    /// </summary>
+    PinnedMissing,
+
+    /// <summary>
+    /// No stick chosen and several are plugged in: the one with the lowest MAC is used.
+    /// </summary>
+    AutomaticMultiple,
+}
+
+/// <summary>
 /// One consistent description of the stick for the web settings, the MCP tool and the status page.
 /// </summary>
 /// <param name="Mode">The setting.</param>
@@ -49,6 +91,10 @@ public sealed record StickCapabilities(
 /// <param name="Capabilities">Limits of the firmware, null while no stick answered.</param>
 /// <param name="Sets">Sets in use (devices and test sets).</param>
 /// <param name="Candidates">Serial devices with the USB identity of the stick that exist now.</param>
+/// <param name="Sticks">The same sticks with what is known about their firmware.</param>
+/// <param name="PreferredId">MAC of the stick chosen for advertising, null when none.</param>
+/// <param name="Choice">How the stick for advertising is chosen.</param>
+/// <param name="ChosenId">MAC of the stick the host would use (the preferred one or the lowest MAC), null when none.</param>
 public sealed record StickStatusSnapshot(
     LinuxUsbAdvertiserMode Mode,
     string State,
@@ -59,7 +105,11 @@ public sealed record StickStatusSnapshot(
     string? DeviceId,
     StickCapabilities? Capabilities,
     IReadOnlyList<StickSetInfo> Sets,
-    IReadOnlyList<StickCandidate> Candidates);
+    IReadOnlyList<StickCandidate> Candidates,
+    IReadOnlyList<StickCandidateInfo>? Sticks = null,
+    string? PreferredId = null,
+    StickChoice Choice = StickChoice.Automatic,
+    string? ChosenId = null);
 
 /// <summary>
 /// What the stick answered to a status request (PONG).
@@ -90,7 +140,15 @@ public sealed class LinuxStickService : IDisposable
     // Default of the longest time a device creation waits for the probe of the stick (device creation is synchronous in BrickController2).
     private static readonly TimeSpan DefaultCreateProbeTimeout = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// Name of the preference that stores the stick chosen for advertising (MAC; empty = none).
+    /// </summary>
+    public const string PreferredIdKey = "UsbStickPreferredId";
+
     private readonly IStickLocator _locator;
+    private readonly IStickDirectory? _directory;
+    private readonly StickProbe? _probe;
+    private readonly Dictionary<string, StickProbeResult> _probed = new(StringComparer.Ordinal);
     private readonly IPreferencesService _preferences;
     private readonly StickTuningStore _tuningStore;
     private readonly ILoggerFactory _loggers;
@@ -130,6 +188,8 @@ public sealed class LinuxStickService : IDisposable
         TimeSpan? createProbeTimeout = null)
     {
         _locator = locator;
+        _directory = locator as IStickDirectory;
+        _probe = _directory is null ? null : new StickProbe(_directory, loggers);
         _preferences = preferences;
         _tuningStore = new StickTuningStore(preferences);
         _loggers = loggers;
@@ -396,6 +456,204 @@ public sealed class LinuxStickService : IDisposable
     }
 
     /// <summary>
+    /// The stick the user chose for advertising (MAC), or null. Only this stick is opened by the advertiser path; read by the locator as well.
+    /// </summary>
+    public string? PreferredId => ReadPreferredId(_preferences);
+
+    /// <summary>
+    /// Reads the stored preferred stick (empty or invalid text = none). Static so the locator of the module can use it before the service exists.
+    /// </summary>
+    /// <param name="preferences">The preferences.</param>
+    public static string? ReadPreferredId(IPreferencesService preferences)
+    {
+        try
+        {
+            return StickSelection.NormalizeMac(preferences.Get(PreferredIdKey, string.Empty));
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidCastException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Chooses the stick BC2 advertises through (or clears the choice) and reconnects. The stick is not required to be plugged in.
+    /// </summary>
+    /// <param name="mac">MAC of the stick (any case), null or empty to clear.</param>
+    /// <exception cref="StickToolException">invalid_argument, sets_in_use or flash_busy.</exception>
+    public async Task SetPreferredAsync(string? mac)
+    {
+        var wanted = string.IsNullOrWhiteSpace(mac) ? null : StickSelection.NormalizeMac(mac)
+            ?? throw new StickToolException("invalid_argument", "The stick must be given as a MAC address such as 70:AF:09:DF:54:68.");
+        if (string.Equals(wanted, PreferredId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (DeviceCount > 0)
+        {
+            throw new StickToolException("sets_in_use", "Devices of the host advertise through the stick: disconnect them first.");
+        }
+
+        if (IsExclusive)
+        {
+            throw new StickToolException("flash_busy", "The stick in use is being flashed.");
+        }
+
+        _preferences.Set(PreferredIdKey, wanted ?? string.Empty);
+        _logger.LogInformation("USB stick chosen for advertising: {Mac}", wanted ?? "none");
+        await ReplaceConnectionAsync().ConfigureAwait(false);
+        await EnsureConnectedAsync(forceProbe: true).ConfigureAwait(false);
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Asks every stick that is not in use who it is (one after the other, never the port of the open connection and never a stick that is
+    /// being flashed) and remembers the answers for <see cref="GetStatus"/>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the probes.</param>
+    public async Task RefreshSticksAsync(CancellationToken cancellationToken = default)
+    {
+        var all = FindCandidates();
+        lock (_lock)
+        {
+            // forget sticks that are gone, so a re-plug is asked again
+            var keys = all.Select(StickKey).ToHashSet(StringComparer.Ordinal);
+            foreach (var stale in _probed.Keys.Where(k => !keys.Contains(k)).ToList())
+            {
+                _probed.Remove(stale);
+            }
+        }
+
+        foreach (var candidate in all)
+        {
+            if (_probe is null || IsExclusive || IsInUse(candidate) || IsFlashing(candidate))
+            {
+                continue;
+            }
+
+            var result = await _probe.ProbeAsync(candidate, cancellationToken).ConfigureAwait(false);
+            RecordProbe(candidate, result);
+        }
+
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// Remembers what is known about a stick (also used by the flasher after it wrote one).
+    /// </summary>
+    /// <param name="candidate">The stick.</param>
+    /// <param name="result">What it answered.</param>
+    internal void RecordProbe(StickCandidate candidate, StickProbeResult result)
+    {
+        lock (_lock)
+        {
+            _probed[StickKey(candidate)] = result;
+        }
+    }
+
+    /// <summary>
+    /// Asks one stick directly (the flasher uses it for the target; it is the only stick the probe opens then).
+    /// </summary>
+    /// <param name="candidate">The stick.</param>
+    /// <param name="cancellationToken">Cancels the probe.</param>
+    internal async Task<StickProbeResult> ProbeCandidateAsync(StickCandidate candidate, CancellationToken cancellationToken = default)
+    {
+        if (IsInUse(candidate))
+        {
+            return InUseResult();
+        }
+
+        var result = _probe is null
+            ? new StickProbeResult(StickCandidateState.NoAnswer)
+            : await _probe.ProbeAsync(candidate, cancellationToken).ConfigureAwait(false);
+        RecordProbe(candidate, result);
+        return result;
+    }
+
+    /// <summary>
+    /// The sticks that exist now, found without opening anything (reserved ones included).
+    /// </summary>
+    internal IReadOnlyList<StickCandidate> ListSticks() => FindCandidates();
+
+    /// <summary>
+    /// Keeps the stick away from the hot plug poll and from device creation until the handle is disposed.
+    /// </summary>
+    /// <param name="candidate">The stick; it needs a MAC.</param>
+    internal IDisposable ReserveStick(StickCandidate candidate)
+        => _directory is not null && candidate.Serial is not null ? _directory.Reserve(candidate.Serial) : new NoReservation();
+
+    /// <summary>
+    /// True when the open connection of the host is on this stick.
+    /// </summary>
+    /// <param name="candidate">The stick.</param>
+    internal bool IsInUse(StickCandidate candidate)
+    {
+        var status = Connection.Status;
+        return status.State == UsbStickState.Connected && string.Equals(status.PortName, candidate.Port, StringComparison.Ordinal);
+    }
+
+    private bool IsFlashing(StickCandidate candidate) => _directory is not null && candidate.Serial is not null && _directory.IsReserved(candidate.Serial);
+
+    private StickProbeResult InUseResult()
+    {
+        var info = Connection.Info;
+        return new StickProbeResult(StickCandidateState.InUse, info?.FirmwareVersion, info is null ? null : $"{info.ProtoMajor}.{info.ProtoMinor}", info?.DeviceId);
+    }
+
+    private static string StickKey(StickCandidate candidate) => StickSelection.NormalizeMac(candidate.Serial) ?? candidate.Port;
+
+    /// <summary>
+    /// The list of the settings page: every stick with its state. The stick in use is described from the open connection, the others from
+    /// the last probe (<see cref="StickCandidateState.Unknown"/> before the first one).
+    /// </summary>
+    private IReadOnlyList<StickCandidateInfo> DescribeSticks(IReadOnlyList<StickCandidate> candidates)
+    {
+        var preferred = PreferredId;
+        var list = new List<StickCandidateInfo>();
+        foreach (var candidate in candidates)
+        {
+            StickProbeResult result;
+            if (IsInUse(candidate))
+            {
+                result = InUseResult();
+            }
+            else if (IsFlashing(candidate))
+            {
+                result = new StickProbeResult(StickCandidateState.Flashing);
+            }
+            else
+            {
+                lock (_lock)
+                {
+                    result = _probed.GetValueOrDefault(StickKey(candidate)) ?? new StickProbeResult(StickCandidateState.Unknown);
+                }
+            }
+
+            var isPreferred = preferred is not null && string.Equals(StickSelection.NormalizeMac(candidate.Serial), preferred, StringComparison.Ordinal);
+            list.Add(new StickCandidateInfo(candidate, result.State, result.Firmware, result.Protocol, isPreferred));
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// How the stick for advertising is chosen right now, and which one that is.
+    /// </summary>
+    private (StickChoice Choice, string? ChosenId) DescribeChoice(IReadOnlyList<StickCandidate> candidates)
+    {
+        var preferred = PreferredId;
+        var present = candidates.Select(c => StickSelection.NormalizeMac(c.Serial)).Where(m => m is not null).ToList();
+        if (preferred is not null)
+        {
+            return present.Contains(preferred) ? (StickChoice.Pinned, preferred) : (StickChoice.PinnedMissing, null);
+        }
+
+        var first = StickSelection.Usable(candidates, null, _ => false).FirstOrDefault();
+        return (candidates.Count > 1 ? StickChoice.AutomaticMultiple : StickChoice.Automatic, StickSelection.NormalizeMac(first?.Serial));
+    }
+
+    /// <summary>
     /// Describes the stick.
     /// </summary>
     public StickStatusSnapshot GetStatus()
@@ -414,6 +672,7 @@ public sealed class LinuxStickService : IDisposable
         }
 
         sets.AddRange(TestAdvertiser.Describe());
+        var (choice, chosenId) = DescribeChoice(candidates);
         return new StickStatusSnapshot(
             Mode,
             StateName(status.State),
@@ -428,7 +687,11 @@ public sealed class LinuxStickService : IDisposable
                     info.MaxSets, info.MinInterval, info.MaxInterval, info.KeepAliveMs, info.MaxDataWithFlags, info.MaxDataNoFlags,
                     info.UsableSets, info.ShaperFlags, info.MaxVirtualSets, info.PhysicalSets),
             sets.OrderBy(s => s.SetId).ToList(),
-            candidates);
+            candidates,
+            DescribeSticks(candidates),
+            PreferredId,
+            choice,
+            chosenId);
     }
 
     /// <summary>
@@ -623,8 +886,8 @@ public sealed class LinuxStickService : IDisposable
     }
 
     private IReadOnlyList<StickCandidate> FindCandidates()
-        => _locator is LinuxStickLocator locator
-            ? locator.FindCandidates()
+        => _directory is not null
+            ? _directory.FindCandidates()
             : _locator.ListCandidatePortNames().Select(p => new StickCandidate(p, null, LinuxStickLocator.StickVid, LinuxStickLocator.StickPid, null)).ToList();
 
     private void StartPolling()
@@ -675,6 +938,16 @@ public sealed class LinuxStickService : IDisposable
         catch (OperationCanceledException)
         {
             // the mode went to Off or the host ends
+        }
+    }
+
+    /// <summary>
+    /// Reservation handle for a locator that cannot reserve (nothing to release).
+    /// </summary>
+    private sealed class NoReservation : IDisposable
+    {
+        public void Dispose()
+        {
         }
     }
 

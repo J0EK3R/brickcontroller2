@@ -16,7 +16,12 @@ public sealed class UsbStickModule : Module
     /// <inheritdoc />
     protected override void Load(ContainerBuilder builder)
     {
-        builder.Register(_ => new LinuxStickLocator()).As<IStickLocator>().AsSelf().SingleInstance();
+        // the locator reads the chosen stick from the preferences on every call, so a change applies without a new locator
+        builder.Register(c =>
+        {
+            var preferences = c.Resolve<IPreferencesService>();
+            return new LinuxStickLocator(preferred: () => LinuxStickService.ReadPreferredId(preferences));
+        }).As<IStickLocator>().As<IStickDirectory>().AsSelf().SingleInstance();
         // explicit factory: the optional constructor parameters (clock, delay) must stay at their defaults
         builder.Register(c => new LinuxStickService(c.Resolve<IStickLocator>(), c.Resolve<IPreferencesService>(), c.Resolve<ILoggerFactory>())).AsSelf().SingleInstance();
         builder.RegisterType<StickAdvertiserSelector>().As<IStickAdvertiserSelector>().SingleInstance();
