@@ -172,6 +172,98 @@ public class ControlToolTests : IDisposable
     }
 
     [Theory]
+    [InlineData(181)]
+    [InlineData(5000)]
+    public async Task Connect_AboveTheDefaultLimitIsRefusedAndNamesTheLimit(int angle)
+    {
+        var device = _h.AddDevice("AA");
+
+        var error = await ControlHarness.Fail(_h.Connect, $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"servo","maxServoAngle":{{angle}}}]}""");
+
+        error.Should().StartWith("ARG:").And.Contain("180").And.Contain("channel 1");
+        device.ConnectCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Connect_TheDefaultLimitStillAcceptsExactly180()
+    {
+        var device = _h.AddDevice("AA");
+
+        var json = await ControlHarness.Run(_h.Connect, $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"servo","maxServoAngle":180}]}""");
+
+        json["channels"]![0]!["maxServoAngle"]!.GetValue<int>().Should().Be(180);
+    }
+
+    [Theory]
+    [InlineData(5000)]
+    [InlineData(360000)]
+    public async Task Connect_AcceptsAnAngleUpToTheLimitOfTheDevice(int angle)
+    {
+        var device = _h.AddDevice("AA");
+        device.MaxServoAngleLimit = 360000;
+
+        var json = await ControlHarness.Run(_h.Connect, $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"servo","maxServoAngle":{{angle}}}]}""");
+
+        json["channels"]![0]!["maxServoAngle"]!.GetValue<int>().Should().Be(angle);
+        device.LastConfigs[0].MaxServoAngle.Should().Be(angle);
+    }
+
+    [Fact]
+    public async Task Connect_AboveTheLimitOfTheDeviceIsRefusedAndNothingIsConnected()
+    {
+        var device = _h.AddDevice("AA");
+        device.MaxServoAngleLimit = 360000;
+
+        var error = await ControlHarness.Fail(_h.Connect, $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"servo","maxServoAngle":360001}]}""");
+
+        error.Should().StartWith("ARG:").And.Contain("360000");
+        device.ConnectCalls.Should().Be(0);
+        _h.Session.GetOwned(device).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Connect_AMotorChannelStillRefusesMaxServoAngleWithALargeLimit()
+    {
+        var device = _h.AddDevice("AA");
+        device.MaxServoAngleLimit = 360000;
+
+        (await ControlHarness.Fail(_h.Connect, $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"motor","maxServoAngle":5000}]}""")).Should().StartWith("ARG:");
+    }
+
+    [Fact]
+    public async Task Connect_TheBaseAngleKeepsItsRangeWithALargeLimit()
+    {
+        var device = _h.AddDevice("AA");
+        device.MaxServoAngleLimit = 360000;
+
+        (await ControlHarness.Fail(_h.Connect, $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"servo","maxServoAngle":5000,"servoBaseAngle":181}]}""")).Should().StartWith("ARG:");
+    }
+
+    [Fact]
+    public async Task Connect_ARepeatedLargeAngleIsIdempotent()
+    {
+        var device = _h.AddDevice("AA");
+        device.MaxServoAngleLimit = 360000;
+        var args = $$"""{"deviceId":"{{device.Id}}","channels":[{"channel":1,"type":"servo","maxServoAngle":5000}]}""";
+        await ControlHarness.Run(_h.Connect, args);
+
+        var second = await ControlHarness.Run(_h.Connect, args);
+
+        second["alreadyConnected"]!.GetValue<bool>().Should().BeTrue();
+        second.ContainsKey("channelsIgnored").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Connect_TheSchemaLeavesTheMaximumToTheDeviceAndDescribesTheRule()
+    {
+        var schema = _h.Connect.CreateInputSchema()["properties"]!["channels"]!["items"]!["properties"]!["maxServoAngle"]!;
+
+        schema["maximum"]!.GetValue<long>().Should().Be(int.MaxValue);
+        schema["description"]!.GetValue<string>().Should().Contain("limit").And.Contain("360000");
+        _h.Connect.Description.Should().Contain("360000");
+    }
+
+    [Theory]
     [InlineData("""{"deviceId":"nope"}""", "unknown_device")]
     [InlineData("""{"deviceId":"SBrick#AA","channels":[{"channel":9}]}""", "ARG:")]
     [InlineData("""{"deviceId":"SBrick#AA","channels":[{"channel":1},{"channel":1}]}""", "ARG:")]

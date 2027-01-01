@@ -45,6 +45,7 @@ tool interface; the single place is `Protocol/McpServerVersion.cs`. It is not a 
 * PATCH: behaviour fix without interface change.
 
 Every change to MCP tools (any mcp* block) bumps the version in the same commit.
+* 1.15.0: `connect_device` accepts `maxServoAngle` up to the limit the device reports for the channel (`Device.GetMaxServoAngleLimit`: 180 for every device except the MKH4.0 with 360000 = 1000 turns); a larger value is refused with an `ARG` error that names the limit and the channel. The schema maximum is `2147483647` because the limit depends on the device. `servoBaseAngle` stays at +/-180. Needs the limit API of the MKH4.0 work (channels with `wip/MKH4.0_MKH6.0`); on a channel without it every device reports 180 and nothing changes.
 * 1.14.2: `connect_device` appends the reason to the `connect_failed` error when the platform knows one (Linux host: every set of the USB stick is in use, with the hint to release a device or use mode Auto; the reason belongs to that connect attempt only); `usb_stick_status.devicesOnKernel` is a live count of the advertisers on the kernel advertiser (it no longer drops to 0 when a stick set is released) and `devicesWithoutSlot` is documented as a count of refused requests.
 * 1.14.1: `usb_stick_flash` accepts images up to 8 MB as `contentBase64` (before, the request limit refused them with HTTP 413); a `path` the service cannot see (sandbox: `/tmp`, `/home`) gives an error that names a folder that works (Linux host).
 * 1.14.0: `usb_stick_status` reports `setsInUse`, `setsTotal`, `full`, `devicesWithoutSlot` and `devicesOnKernel` (Linux host).
@@ -79,7 +80,7 @@ Anyone with the token can move your models while *allow control* is on: enable i
 
 ### Tools
 Errors are tool errors whose text starts with a stable code (`<code>: <text>`).
-* `connect_device {deviceId, channels?, requestInfo?, timeoutMs?}`: connects through the UI thread like a page does (synchronous, max 25 s). Optional channel configuration (`motor` or `servo` with `maxServoAngle`, `servoBaseAngle`).
+* `connect_device {deviceId, channels?, requestInfo?, timeoutMs?}`: connects through the UI thread like a page does (synchronous, max 25 s). Optional channel configuration (`motor` or `servo` with `maxServoAngle`, `servoBaseAngle`). `maxServoAngle` is 1..limit of the channel (180; the MKH4.0 up to 360000 degrees = 1000 turns, a long move: the motor runs on to its target if the link is lost), a larger value gives `ARG` with the limit in the text; `servoBaseAngle` is -180..180.
   Repeated calls on an MCP connection are idempotent. Codes: `control_disabled unknown_device device_in_use connect_failed connect_timeout cancelled ui_unavailable`.
 * `disconnect_device {deviceId, timeoutMs?}`: zeroes all channels, then disconnects. `wasConnected:false` when already disconnected. Codes: `not_owned disconnect_timeout ui_unavailable`.
 * `set_output {deviceId, channel+value | outputs[], ttlMs?}`: value -1..1, **every value is a lease** of `ttlMs` (100..10000, default 1000); the channel returns to 0 by itself
@@ -177,6 +178,7 @@ This is **not an emergency stop** in the safety sense: a lost BLE write, a broke
     Connected through `connect_device`: change stall protection, `get_ble_traffic` shows the matching `F` message. With an active `set_output` lease: `device_busy`; hub connected by the app: `device_in_use`.
 11. Calibration (MKH4 + XL motor with coloured pins): `connect_device` with `channels:[{channel:N,type:"servo",servoBaseAngle:0}]`, move the pins off-centre (`set_output`, then `set_output 0`), `calibrate_output {deviceId, channel:N}` gives `success:true`.
     `disconnect_device`, `connect_device` again with the same servo config: the pins stay exactly where they were at the calibration (new centre). With an active lease: `device_busy`; motor channel: `unsupported`; control switch off: `control_disabled`.
+12. Large servo range (MKH4.0 with XL motor on port A): `connect_device` with `channels:[{channel:0,type:"servo",maxServoAngle:3600}]` (10 turns), `set_output` 0.2 (= 720 degrees), then 0: `get_ble_traffic` shows the matching position telegram; `maxServoAngle:360001` gives `ARG` naming 360000 and nothing is connected; on an MKH6.0 or SBrick `maxServoAngle:181` gives `ARG` naming 180, 180 works; a repeated identical `connect_device` answers `alreadyConnected:true`. Keep the test moves short.
 
 ## Creations and sequences (`Creations/`, serverVersion 1.9.0)
 16 tools manage the stored creations and sequences and test-play a sequence. Registered by `McpControlModule`; code in `Creations/` (tools in `Creations/Tools/`) and `Control/Sequences/`.

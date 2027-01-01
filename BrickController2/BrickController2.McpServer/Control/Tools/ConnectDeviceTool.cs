@@ -48,7 +48,8 @@ public sealed class ConnectDeviceTool : ControlToolBase
 
     /// <inheritdoc />
     public override string Description =>
-        "Connects a device (needs 'allow control'). Optional channel configuration (servo mode, max angle, base angle). Refused with device_in_use when "
+        "Connects a device (needs 'allow control'). Optional channel configuration (servo mode, max angle, base angle). "
+        + "The max angle may go up to the limit of the channel (180 degrees; the MKH4.0 up to 360000 degrees = 1000 turns); a large angle is a long move and the motor runs on to its target if the link is lost. Refused with device_in_use when "
         + "the user has the device open on a page, a creation uses it or the app connected it (navigate home closes the pages so they release the device); a repeated call on an MCP connection is idempotent. "
         + "Synchronous, up to timeoutMs (max 25000; the MKH4 needs a few seconds, a servo channel up to 3 s more). "
         + "A connect_failed error ends with the reason when the platform knows one (Linux host: every set of the USB stick is in use, with the hint what to do).";
@@ -63,7 +64,7 @@ public sealed class ConnectDeviceTool : ControlToolBase
                 ["channel"],
                 ("channel", ControlSchema.Integer("Channel number.", 0, 15)),
                 ("type", Schema.String("Channel type (default motor).", "motor", "servo")),
-                ("maxServoAngle", ControlSchema.Integer("Servo range in degrees (default 90).", 1, 180, 90)),
+                ("maxServoAngle", ControlSchema.Integer("Servo range in degrees (default 90). The largest allowed value is the limit of the channel: 180 for every device except the MKH4.0 (360000 = 1000 turns); a larger value is refused with an ARG error naming the limit.", 1, int.MaxValue, 90)),
                 ("servoBaseAngle", ControlSchema.Integer("Servo base angle in degrees (default 0).", -180, 180, 0))),
             0,
             16)),
@@ -276,9 +277,23 @@ public sealed class ConnectDeviceTool : ControlToolBase
                 : new ChannelSetup(channel, ChannelKind.Motor, ChannelPlan.DefaultMaxServoAngle, 0);
         }
 
-        return device.IsOutputTypeSupported(channel, ChannelOutputType.ServoMotor)
-            ? new ChannelSetup(channel, ChannelKind.Servo, item.GetInt("maxServoAngle", ChannelPlan.DefaultMaxServoAngle, 1, 180), item.GetInt("servoBaseAngle", 0, -180, 180))
-            : throw new McpArgumentException($"Channel {channel} of this device does not support servo mode.");
+        if (!device.IsOutputTypeSupported(channel, ChannelOutputType.ServoMotor))
+        {
+            throw new McpArgumentException($"Channel {channel} of this device does not support servo mode.");
+        }
+
+        return new ChannelSetup(channel, ChannelKind.Servo, ParseMaxServoAngle(item, channel, device), item.GetInt("servoBaseAngle", 0, -180, 180));
+    }
+
+    // The schema cannot know the device, so the upper bound is checked here against the limit the device reports for the
+    // channel (180 unless the device supports a larger range, like the MKH4.0). The base angle keeps its fixed +/-180 range.
+    private static int ParseMaxServoAngle(ControlArgs item, int channel, Device device)
+    {
+        var angle = item.GetInt("maxServoAngle", ChannelPlan.DefaultMaxServoAngle, 1, int.MaxValue);
+        var limit = device.GetMaxServoAngleLimit(channel);
+        return angle > limit
+            ? throw new McpArgumentException($"maxServoAngle {angle} is above the limit of {limit} degrees of channel {channel} of this device.")
+            : angle;
     }
 
     private static bool SamePlan(ChannelPlan a, ChannelPlan b)
