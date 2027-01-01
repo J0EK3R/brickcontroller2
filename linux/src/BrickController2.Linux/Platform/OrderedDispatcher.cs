@@ -13,7 +13,13 @@ namespace BrickController2.Linux.Platform;
 /// order of the notifications is kept (like on the main thread) and an observer that throws or blocks cannot disturb the
 /// code that raised the change.
 /// The dispatcher is plugged into MAUI through the non-public <c>MainThread.SetCustomImplementation</c> hook of
-/// <c>Microsoft.Maui.Essentials</c> (it is the hook the MAUI unit tests use), so the core needs no host specific code.
+/// <c>Microsoft.Maui.Essentials</c>, so the core needs no host specific code.
+/// <para>
+/// Re-entrancy: <c>MainThread.BeginInvokeOnMainThread</c> runs the action inline when it is called on the "main thread".
+/// A <c>PropertyChanged</c> raised by an observer that itself runs on the dispatcher thread is therefore delivered inline
+/// (nested, before that observer returns) instead of being queued behind the pending actions, exactly like on a real
+/// MAUI main thread. Observers must tolerate this nesting.
+/// </para>
 /// </summary>
 public sealed class OrderedDispatcher
 {
@@ -26,8 +32,8 @@ public sealed class OrderedDispatcher
 
     private readonly Channel<Action> _queue = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions { SingleReader = true });
 
-    // managed id of the worker thread (0 until it started); IsMainThread compares against it
-    private int _threadId;
+    // managed id of the worker thread; set in the constructor before the thread starts and never changed, IsMainThread compares against it
+    private readonly int _threadId;
 
     private OrderedDispatcher()
     {
