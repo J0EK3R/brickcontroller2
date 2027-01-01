@@ -43,7 +43,7 @@ public class MKH4ConnectRetryTests
     {
         public Rig(Func<int, FakeLinkScript> scripts)
         {
-            Hub = new FakeMkh4Hub(scripts);
+            Hub = new FakeMkh4Hub(scripts) { Clock = Time };
             Device = new MKH4("Module", "address", Array.Empty<NamedSetting>(), Mock.Of<IDeviceRepository>(), Hub, Time);
             Hub.StateProbe = () => Device.DeviceState;
         }
@@ -300,15 +300,191 @@ public class MKH4ConnectRetryTests
     }
 
     [Fact]
-    public async Task ConnectFailsOnThePlatform_IsAnErrorWithoutRetry()
+    public async Task SlowConnectFailureOnThePlatform_IsAnErrorWithoutRetry()
     {
-        var rig = new Rig(_ => new FakeLinkScript { NoServices = true });
+        // a hub that is not there: the platform needs several seconds (Windows 8 s) before it gives up
+        var rig = new Rig(_ => new FakeLinkScript { NoServices = true, ConnectDuration = TimeSpan.FromSeconds(8) });
 
         var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
 
         result.Should().Be(DeviceConnectionResult.Error);
         rig.Hub.Links.Should().ContainSingle();
-        rig.Time.Elapsed.Should().Be(TimeSpan.Zero);
+        rig.Time.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(8)).And.BeLessThan(TimeSpan.FromSeconds(9), "no pause and no second attempt");
+    }
+
+    /// <summary>
+    /// A connect that fails inside the platform: it takes <paramref name="duration"/> and returns no services
+    /// (or throws), without a disconnect callback. This is how the platforms report a link that is lost early.
+    /// </summary>
+    private static FakeLinkScript EarlyFailure(double seconds = 0.2, bool throws = false)
+        => new() { NoServices = !throws, ThrowOnConnect = throws, ConnectDuration = TimeSpan.FromSeconds(seconds) };
+
+    [Fact]
+    public async Task EarlyConnectFailureWithoutCallback_SecondAttemptSucceeds()
+    {
+        var rig = new Rig(i => i == 0 ? EarlyFailure() : Healthy);
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Ok);
+        rig.Device.DeviceState.Should().Be(DeviceState.Connected);
+        rig.Hub.Links.Should().HaveCount(2);
+        rig.Hub.Links[0].Writes.Should().BeEmpty();
+        rig.Observed.Should().NotContain(o => o.State == DeviceState.Connected, "the UI never sees 'Connected' for the dead attempt");
+        rig.DisconnectCallbacks.Should().Be(0, "the failed attempt was retried, the caller must not hear about it");
+    }
+
+    [Fact]
+    public async Task EarlyConnectFailureTwice_ThirdAttemptSucceeds()
+    {
+        var rig = new Rig(i => i < 2 ? EarlyFailure() : Healthy);
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Ok);
+        rig.Device.DeviceState.Should().Be(DeviceState.Connected);
+        rig.Hub.Links.Should().HaveCount(3);
+        rig.DisconnectCallbacks.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task EarlyConnectFailureOnEveryAttempt_GivesUpAfterThreeAttempts()
+    {
+        var rig = new Rig(_ => EarlyFailure());
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Error);
+        rig.Hub.Links.Should().HaveCount(3, "three attempts in total");
+        rig.Device.DeviceState.Should().Be(DeviceState.Disconnected);
+        rig.Observed.Should().NotContain(o => o.State == DeviceState.Connected);
+        rig.DisconnectCallbacks.Should().Be(0);
+        rig.Time.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "3 x 0.2 s plus two pauses of 0.5 s, far below the 25 s of MCP");
+    }
+
+    [Fact]
+    public async Task EarlyConnectFailureByException_IsRetried()
+    {
+        // the shape of a failed BlueZ connect: the platform call throws instead of returning null
+        var rig = new Rig(i => i == 0 ? EarlyFailure(throws: true) : Healthy);
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Ok);
+        rig.Hub.Links.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ConnectFailureJustBelowTheLimit_IsRetried()
+    {
+        var rig = new Rig(i => i == 0 ? EarlyFailure(2.5) : Healthy);
+
+        (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Ok);
+        rig.Hub.Links.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ConnectFailureJustAboveTheLimit_IsNotRetried()
+    {
+        var rig = new Rig(i => i == 0 ? EarlyFailure(3.5) : Healthy);
+
+        (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Error);
+        rig.Hub.Links.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task EarlyConnectFailureWithBluetoothOff_IsNotRetried()
+    {
+        var rig = new Rig(i => i == 0 ? EarlyFailure() : Healthy);
+        rig.Hub.BluetoothOn = false;
+
+        var result = await rig.RunAsync(rig.ConnectAsync(TestToken));
+
+        result.Should().Be(DeviceConnectionResult.Error);
+        rig.Hub.Links.Should().ContainSingle();
+        rig.Time.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "no pause when Bluetooth is off");
+    }
+
+    [Fact]
+    public async Task CancelDuringThePauseAfterAnEarlyFailure_StopsAtOnce()
+    {
+        var rig = new Rig(_ => new FakeLinkScript { NoServices = true });
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+
+        var connect = rig.ConnectAsync(cts.Token);
+
+        // the clock is NOT moved: the connect is parked in the pause as soon as the first attempt is over
+        await Rig.WaitUntilAsync(() => rig.Time.ActiveTimerCount > 0);
+        cts.Cancel();
+
+        (await Rig.ResultAsync(connect)).Should().Be(DeviceConnectionResult.Canceled);
+        rig.Hub.Links.Should().ContainSingle("no new attempt after the cancel");
+        rig.Device.DeviceState.Should().Be(DeviceState.Disconnected);
+        rig.DisconnectCallbacks.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DisconnectDuringThePauseAfterAnEarlyFailure_MakesNoNewAttempt()
+    {
+        var rig = new Rig(_ => new FakeLinkScript { NoServices = true });
+
+        var connect = rig.ConnectAsync(TestToken);
+        await Rig.WaitUntilAsync(() => rig.Time.ActiveTimerCount > 0);
+
+        await Rig.CompletesAsync(rig.Device.DisconnectAsync());
+
+        (await Rig.ResultAsync(connect)).Should().Be(DeviceConnectionResult.Canceled);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await Task.Delay(50, TestToken);
+        rig.Hub.Links.Should().ContainSingle("a disconnect must not be followed by a new attempt");
+        rig.Device.DeviceState.Should().Be(DeviceState.Disconnected);
+        rig.DisconnectCallbacks.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task LossAfterASuccessfulConnect_IsNotRetried()
+    {
+        var rig = new Rig(_ => Healthy);
+        (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Ok);
+
+        rig.Hub.Links[0].LoseLink();
+        await Rig.WaitUntilAsync(() => rig.DisconnectCallbacks == 1);
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        await Task.Delay(50, TestToken);
+
+        rig.Hub.Links.Should().ContainSingle("a lost established connection is reported, not reconnected");
+    }
+
+    [Fact]
+    public async Task LateDisconnectCallbackOfAnEarlyFailedAttempt_DoesNotKillTheNextAttempt()
+    {
+        var rig = new Rig(i => i == 0 ? EarlyFailure() : Healthy);
+        (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Ok);
+
+        // the platform raises the callback of the dead link after the second attempt is up
+        rig.Hub.Links[0].RaiseLateDisconnectCallback();
+        await Task.Delay(200, TestToken);
+
+        rig.Device.DeviceState.Should().Be(DeviceState.Connected);
+        rig.Hub.Links[1].DisconnectCalls.Should().Be(0);
+        rig.DisconnectCallbacks.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task LateDisconnectCallbackAfterGivingUp_LeavesTheFinalStateAlone()
+    {
+        var rig = new Rig(_ => EarlyFailure());
+        (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Error);
+
+        foreach (var link in rig.Hub.Links)
+        {
+            link.RaiseLateDisconnectCallback();
+        }
+
+        await Task.Delay(200, TestToken);
+
+        rig.Device.DeviceState.Should().Be(DeviceState.Disconnected);
+        rig.DisconnectCallbacks.Should().Be(0);
     }
 
     [Fact]
@@ -505,7 +681,8 @@ public class MKH4ConnectRetryTests
     [Fact]
     public async Task ConnectIsPossibleAgain_AfterAFailedConnect()
     {
-        var rig = new Rig(i => i == 0 ? new FakeLinkScript { NoServices = true } : Healthy);
+        // a slow failure (hub not there) is an error without retry
+        var rig = new Rig(i => i == 0 ? EarlyFailure(8) : Healthy);
 
         (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Error);
         (await rig.RunAsync(rig.ConnectAsync(TestToken))).Should().Be(DeviceConnectionResult.Ok);
