@@ -11,6 +11,7 @@ using BrickController2.UI.Services.Translation;
 using Microsoft.Maui.Graphics;
 using System;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,6 +30,11 @@ namespace BrickController2.UI.ViewModels
         private readonly IPreferencesService _preferences;
 
         private Device? _selectedDevice;
+
+        /// <summary>
+        /// Text typed into the number field and not committed yet (null = nothing pending).
+        /// </summary>
+        private string? _pendingAngleText;
         private bool _initialized;
 
         public ControllerActionPageViewModel(
@@ -107,6 +113,18 @@ namespace BrickController2.UI.ViewModels
                     }
                     NotifyScopeChanges();
                 }
+
+                if (e.PropertyName is nameof(Action.Channel) or nameof(Action.ChannelOutputType))
+                {
+                    // the range of the new channel or output type may be smaller than the stored value
+                    ClampMaxServoAngle();
+                    NotifyServoRangeChanges();
+                }
+
+                if (e.PropertyName == nameof(Action.MaxServoAngle))
+                {
+                    NotifyServoAngleChanges();
+                }
             };
 
             SaveControllerActionCommand = new SafeCommand(async () => await SaveControllerActionAsync(), () => SelectedDevice != null && !_dialogService.IsDialogOpen);
@@ -166,6 +184,77 @@ namespace BrickController2.UI.ViewModels
         public ControllerEvent? ControllerEvent { get; }
         public ControllerAction? ControllerAction { get; }
 
+        /// <summary>
+        /// Largest max servo angle (degrees) the selected device offers for the channel.
+        /// </summary>
+        public int MaxServoAngleLimit
+            => Action.HasChannel ? SelectedDevice?.GetMaxServoAngleLimit(Action.Channel) ?? ServoAngleRange.SliderMaximum : ServoAngleRange.SliderMaximum;
+
+        /// <summary>
+        /// True if the device offers more than the slider range, the number field and the hint are shown then.
+        /// </summary>
+        public bool HasExtendedServoRange => ServoAngleRange.IsExtended(MaxServoAngleLimit);
+
+        /// <summary>
+        /// Slider binding: shows a stored larger value as full scale. The slider must not be bound to
+        /// the action directly, it would coerce a larger value to its maximum and overwrite it.
+        /// </summary>
+        public int MaxServoAngleSliderValue
+        {
+            get { return ServoAngleRange.ToSliderValue(Action.MaxServoAngle); }
+            set
+            {
+                // an echo of the shown value (capped, rounded) must not replace a larger or typed value
+                if (!ServoAngleRange.IsSliderEcho(Action.MaxServoAngle, value))
+                {
+                    Action.MaxServoAngle = value;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Text of the number field. While the user types, the text is only remembered: nothing is parsed and the
+        /// property is not raised, so the field is never rewritten under the cursor. The text is applied by
+        /// <see cref="CommitMaxServoAngleText"/> (Completed / Unfocused of the field and at the start of every command
+        /// that uses the value, because a toolbar tap does not reliably unfocus the field first).
+        /// </summary>
+        public string MaxServoAngleText
+        {
+            get { return _pendingAngleText ?? Action.MaxServoAngle.ToString(CultureInfo.InvariantCulture); }
+            set { _pendingAngleText = value; }
+        }
+
+        /// <summary>
+        /// Applies the typed text (limited to 1..limit), empty or invalid text falls back to the stored value.
+        /// The field is refreshed once afterwards. Does nothing if the user did not type.
+        /// </summary>
+        public void CommitMaxServoAngleText()
+        {
+            if (_pendingAngleText is null)
+            {
+                return;
+            }
+
+            var angle = ServoAngleRange.Commit(_pendingAngleText, Action.MaxServoAngle, MaxServoAngleLimit);
+            _pendingAngleText = null;
+
+            if (angle != Action.MaxServoAngle)
+            {
+                // raises the notifications of the angle properties
+                Action.MaxServoAngle = angle;
+            }
+            else
+            {
+                RaisePropertyChanged(nameof(MaxServoAngleText));
+            }
+        }
+
+        /// <summary>
+        /// The max servo angle as turns, shown next to the number field.
+        /// </summary>
+        public string MaxServoAngleTurnsText
+            => string.Format(CultureInfo.CurrentCulture, Translate("ServoTurns"), ServoAngleRange.FormatTurns(Action.MaxServoAngle, CultureInfo.CurrentCulture));
+
         public Device? SelectedDevice
         {
             get { return _selectedDevice; }
@@ -191,8 +280,10 @@ namespace BrickController2.UI.ViewModels
 
                 ValidateCurrentButtonType();
                 ValidateCurrentChannelSettings();
+                ClampMaxServoAngle();
 
                 RaisePropertyChanged();
+                NotifyServoRangeChanges();
                 RaisePropertyChanged(nameof(AvailableMacros));
                 RaisePropertyChanged(nameof(HasMacros));
                 NotifyScopeChanges();
@@ -271,6 +362,7 @@ namespace BrickController2.UI.ViewModels
         }
         public override void OnDisappearing()
         {
+            CommitMaxServoAngleText();
             _preferences.Set<string>("LastSelectedDeviceId", _selectedDevice!.Id, "com.scn.BrickController2.ControllerActionPage");
 
             base.OnDisappearing();
@@ -289,6 +381,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task SaveControllerActionAsync()
         {
+            CommitMaxServoAngleText();
             if (SelectedDevice == null)
             {
                 await _dialogService.ShowMessageBoxAsync(
@@ -298,6 +391,9 @@ namespace BrickController2.UI.ViewModels
                     DisappearingToken);
                 return;
             }
+
+            // last guard: never store more than the selected device can do
+            ClampMaxServoAngle();
 
             // do validation of the current action
             if (!_playLogic.ValidateControllerAction(Action))
@@ -365,6 +461,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task SelectDeviceAsync()
         {
+            CommitMaxServoAngleText();
             var result = await _dialogService.ShowSelectionDialogAsync(
                 // apply device filter for output channels only
                 Devices.Where(d => d.HasOutputChannel),
@@ -442,6 +539,39 @@ namespace BrickController2.UI.ViewModels
             NotifyScopeChanges();
         }
 
+        /// <summary>
+        /// Reduces the stored max servo angle to the range of the selected device and channel.
+        /// Only done for a servo output (other output types do not use the value) and never raises the value.
+        /// </summary>
+        private void ClampMaxServoAngle()
+        {
+            if (SelectedDevice is null || !Action.HasChannel || Action.ChannelOutputType != ChannelOutputType.ServoMotor)
+            {
+                return;
+            }
+
+            var clamped = ServoAngleRange.ClampToLimit(Action.MaxServoAngle, MaxServoAngleLimit);
+            if (clamped != Action.MaxServoAngle)
+            {
+                Action.MaxServoAngle = clamped;
+            }
+        }
+
+        private void NotifyServoRangeChanges()
+        {
+            RaisePropertyChanged(nameof(MaxServoAngleLimit));
+            RaisePropertyChanged(nameof(HasExtendedServoRange));
+        }
+
+        private void NotifyServoAngleChanges()
+        {
+            // a typed text that was not committed yet is obsolete now
+            _pendingAngleText = null;
+            RaisePropertyChanged(nameof(MaxServoAngleSliderValue));
+            RaisePropertyChanged(nameof(MaxServoAngleText));
+            RaisePropertyChanged(nameof(MaxServoAngleTurnsText));
+        }
+
         private void NotifyScopeChanges()
         {
             RaisePropertyChanged(nameof(SupportsDeviceScope));
@@ -462,6 +592,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task SelectChannelOutputTypeAsync()
         {
+            CommitMaxServoAngleText();
             // do filtering based on device capabilities
             var channelOutputTypes = Enum.GetValues<ChannelOutputType>()
                 .Where(x => SelectedDevice?.IsOutputTypeSupported(Action.Channel, x) ?? true)
@@ -482,6 +613,7 @@ namespace BrickController2.UI.ViewModels
 
         private async Task OpenChannelSetupAsync()
         {
+            CommitMaxServoAngleText();
             if (SelectedDevice == null)
             {
                 return;
