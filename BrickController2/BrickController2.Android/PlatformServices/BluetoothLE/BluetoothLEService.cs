@@ -5,6 +5,7 @@ using Android.Bluetooth;
 using Android.Bluetooth.LE;
 using Android.Content;
 using Android.Content.PM;
+using Microsoft.Extensions.Logging;
 using BrickController2.PlatformServices.BluetoothLE;
 
 namespace BrickController2.Droid.PlatformServices.BluetoothLE
@@ -13,12 +14,14 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
     {
         private readonly Context _context;
         private readonly BluetoothAdapter? _bluetoothAdapter;
+        private readonly ILogger<BluetoothLEDevice> _deviceLogger;
 
         private bool _isScanning = false;
 
-        public BluetoothLEService(Context context)
+        public BluetoothLEService(Context context, ILogger<BluetoothLEDevice> deviceLogger)
         {
             _context = context;
+            _deviceLogger = deviceLogger;
 
             if (context.PackageManager?.HasSystemFeature(PackageManager.FeatureBluetoothLe) ?? false)
             {
@@ -66,7 +69,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                 return null;
             }
 
-            return new BluetoothLEDevice(_context, _bluetoothAdapter, address);
+            return new BluetoothLEDevice(_context, _bluetoothAdapter, address, _deviceLogger);
         }
 
         private async Task<bool> ScanAsync(Action<BrickController2.PlatformServices.BluetoothLE.ScanResult> scanCallback, CancellationToken token)

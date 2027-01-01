@@ -9,6 +9,7 @@ using Android.OS;
 using Android.Runtime;
 using Java.Util;
 using BrickController2.PlatformServices.BluetoothLE;
+using Microsoft.Extensions.Logging;
 
 namespace BrickController2.Droid.PlatformServices.BluetoothLE
 {
@@ -31,11 +32,41 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         private Action<Guid, byte[]>? _onCharacteristicChanged = null;
         private Action<IBluetoothLEDevice>? _onDeviceDisconnected = null;
 
-        public BluetoothLEDevice(Context context, BluetoothAdapter bluetoothAdapter, string address)
+        /// <summary>
+        /// Longest time a cancelled connect keeps its GATT client, untouched, waiting for the first result of the
+        /// Bluetooth stack. A direct connect to an absent peer reports status 133 after about 5 s on Android 8,
+        /// newer versions may take longer. At the bound the client is disconnected and closed; the race of an
+        /// early close exists then only if the link comes up in exactly that moment. On Android versions whose own
+        /// connect timeout is longer than this bound the client therefore falls back to Disconnect + Close here
+        /// (the behaviour before the retirement existed).
+        /// </summary>
+        private static readonly TimeSpan RetiredGattResultTimeout = TimeSpan.FromSeconds(8);
+
+        /// <summary>
+        /// Longest wait for the Disconnected report after a retired client got its link and was disconnected.
+        /// Started when the disconnect is requested.
+        /// </summary>
+        private static readonly TimeSpan RetiredGattDisconnectTimeout = TimeSpan.FromSeconds(2);
+
+        private readonly ILogger<BluetoothLEDevice> _logger;
+
+        /// <summary>
+        /// Compares GATT clients by their Java object (stateless, shared by all devices).
+        /// </summary>
+        private static readonly SameJavaObjectComparer GattComparer = new();
+
+        /// <summary>
+        /// Decides what happens to the GATT client of a cancelled connect (the client is "retired", see
+        /// <see cref="RetiredGattTracker{T}"/>). Only used under <see cref="_lock"/>.
+        /// </summary>
+        private readonly RetiredGattTracker<BluetoothGatt> _retiredGatt = new(GattComparer);
+
+        public BluetoothLEDevice(Context context, BluetoothAdapter bluetoothAdapter, string address, ILogger<BluetoothLEDevice> logger)
         {
             _context = context;
             _bluetoothAdapter = bluetoothAdapter;
             Address = address;
+            _logger = logger;
         }
 
         public string Address { get; }
@@ -105,7 +136,16 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             }
         }
 
-        internal void Disconnect()
+        internal void Disconnect() => Disconnect(retireWhileConnecting: true);
+
+        /// <summary>
+        /// Drops the connection (or the connect attempt) and resets the state. Must be called under <see cref="_lock"/>.
+        /// </summary>
+        /// <param name="retireWhileConnecting">
+        /// True for a cancel by the app: a GATT client that is still connecting is then retired, left untouched
+        /// (see <see cref="RetireGatt"/>). False if the stack itself reported the failure of the attempt.
+        /// </param>
+        private void Disconnect(bool retireWhileConnecting)
         {
 
             _onDeviceDisconnected = null;
@@ -113,30 +153,150 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 
             if (_bluetoothGatt != null)
             {
-                _bluetoothGatt.Disconnect();
-
-                // Android BLE best practice: Refresh the service cache before closing
-                // This prevents stale service information from being cached between reconnections
-                // The refresh() method is a hidden API, so we use reflection to call it
-                try
-                {
-                    var refreshMethod = _bluetoothGatt.Class?.GetMethod("refresh");
-                    refreshMethod?.Invoke(_bluetoothGatt);
-                }
-                catch
-                {
-                    // Silently ignore if refresh fails (not critical, but helpful)
-                }
-
-                _bluetoothGatt.Close();
-                _bluetoothGatt.Dispose();
+                var gatt = _bluetoothGatt;
                 _bluetoothGatt = null;
+
+                if (retireWhileConnecting && State == BluetoothLEDeviceState.Connecting)
+                {
+                    RetireGatt(gatt);
+                }
+                else
+                {
+                    gatt.Disconnect();
+                    CloseGatt(gatt);
+                }
 
                 _bluetoothDevice?.Dispose();
                 _bluetoothDevice = null;
             }
 
             State = BluetoothLEDeviceState.Disconnected;
+        }
+
+        /// <summary>
+        /// Refreshes the service cache, closes (unregisters) and disposes a GATT client. Called once per client.
+        /// </summary>
+        private static void CloseGatt(BluetoothGatt gatt)
+        {
+            // Android BLE best practice: Refresh the service cache before closing
+            // This prevents stale service information from being cached between reconnections
+            // The refresh() method is a hidden API, so we use reflection to call it
+            try
+            {
+                var refreshMethod = gatt.Class?.GetMethod("refresh");
+                refreshMethod?.Invoke(gatt);
+            }
+            catch
+            {
+                // Silently ignore if refresh fails (not critical, but helpful)
+            }
+
+            gatt.Close();
+            gatt.Dispose();
+        }
+
+        /// <summary>
+        /// Cancel of a connect that is not finished: the GATT client is retired. NO native call is made on it
+        /// (neither Disconnect, which cancels the pending open in the stack, nor Close, which unregisters the
+        /// client): if the stack creates the link in the ~0.2 s before it reports it, the client must still be
+        /// registered to receive and then end that link, otherwise the link comes up without an owner, is never
+        /// disconnected and every later connect to the device fails with status 133.
+        /// The client waits in the background for its first result (<see cref="RetiredGattTracker{T}"/> decides
+        /// what follows), bounded by <see cref="RetiredGattResultTimeout"/>. The app side is not delayed:
+        /// the caller sets the state to Disconnected at once.
+        /// The same bound is used for autoConnect: such a connect may stay pending without any result, and the
+        /// bound then ends it; the race exists in theory only if a link comes up exactly at that moment.
+        /// Must be called under <see cref="_lock"/>; returns at once.
+        /// </summary>
+        private void RetireGatt(BluetoothGatt gatt)
+        {
+            _logger.LogDebug("{Address}: connect cancelled, retiring the GATT client without native calls", Address);
+
+            PerformRetiredStep(_retiredGatt.Retire(gatt));
+            StartRetiredGattTimer(gatt, RetiredGattPhase.AwaitingResult, RetiredGattResultTimeout);
+        }
+
+        /// <summary>
+        /// Ends the wait of one phase of a retired client after <paramref name="delay"/>, in the background.
+        /// The tracker ignores the timer if the phase is over by then.
+        /// </summary>
+        private void StartRetiredGattTimer(BluetoothGatt gatt, RetiredGattPhase phase, TimeSpan delay)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(delay).ConfigureAwait(false);
+                lock (_lock)
+                {
+                    var step = _retiredGatt.OnTimeout(gatt, phase);
+                    if (step.Action != RetiredGattAction.None)
+                    {
+                        _logger.LogDebug("{Address}: retired GATT client, no callback in phase {Phase} within {Delay}", Address, phase, delay);
+                    }
+
+                    PerformRetiredStep(step);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Performs the native call that <see cref="RetiredGattTracker{T}"/> asks for. Must be called under <see cref="_lock"/>.
+        /// </summary>
+        private void PerformRetiredStep(RetiredGattStep<BluetoothGatt> step)
+        {
+            switch (step.Action)
+            {
+                case RetiredGattAction.Disconnect:
+                    _logger.LogDebug("{Address}: retired GATT client got its link, disconnecting", Address);
+                    step.Handle!.Disconnect();
+                    StartRetiredGattTimer(step.Handle, RetiredGattPhase.Disconnecting, RetiredGattDisconnectTimeout);
+                    break;
+
+                case RetiredGattAction.DisconnectAndClose:
+                    _logger.LogDebug("{Address}: retired GATT client disconnected and closed", Address);
+                    step.Handle!.Disconnect();
+                    CloseGatt(step.Handle);
+                    break;
+
+                case RetiredGattAction.Close:
+                    _logger.LogDebug("{Address}: retired GATT client closed", Address);
+                    CloseGatt(step.Handle!);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Returns true if <paramref name="gatt"/> is the client of the current connection attempt.
+        /// A callback of any other client (a retired or an already closed one) must not touch the state of
+        /// a new attempt. Must be called under <see cref="_lock"/>, which also covers callbacks that arrive
+        /// before ConnectGatt returned: they wait for the lock and find the client assigned.
+        /// </summary>
+        private bool IsCurrentGatt(BluetoothGatt? gatt)
+            => gatt is null || (_bluetoothGatt is not null && GattComparer.Equals(gatt, _bluetoothGatt));
+
+        /// <summary>
+        /// Compares two BluetoothGatt wrappers by the Java object behind them. Xamarin may hand out a different
+        /// managed wrapper for the same Java instance, so reference equality alone is not reliable; the JNI
+        /// IsSameObject check is (BluetoothGatt does not override Java equals, it is identity anyway).
+        /// </summary>
+        private sealed class SameJavaObjectComparer : IEqualityComparer<BluetoothGatt>
+        {
+            public bool Equals(BluetoothGatt? x, BluetoothGatt? y)
+            {
+                if (ReferenceEquals(x, y))
+                {
+                    return true;
+                }
+
+                // a disposed wrapper has a zero handle and can not be compared
+                if (x is null || y is null || x.Handle == IntPtr.Zero || y.Handle == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                return JNIEnv.IsSameObject(x.Handle, y.Handle);
+            }
+
+            public int GetHashCode(BluetoothGatt obj) => obj.GetHashCode();
         }
 
         public Task DisconnectAsync()
@@ -321,6 +481,17 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
 
         public override void OnConnectionStateChange(BluetoothGatt? gatt, [GeneratedEnum] GattStatus status, [GeneratedEnum] ProfileState newState)
         {
+            // The lock is taken again by the branches below (it is reentrant). A cancel may run between the two
+            // locks, but every branch checks State itself, so a callback that arrives after the cancel does nothing.
+            lock (_lock)
+            {
+                if (!IsCurrentGatt(gatt))
+                {
+                    HandleRetiredGattCallback(gatt, status, newState);
+                    return;
+                }
+            }
+
             switch (newState)
             {
                 case ProfileState.Connecting:
@@ -341,7 +512,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                                     {
                                         if (!_bluetoothGatt.DiscoverServices())
                                         {
-                                            Disconnect();
+                                            Disconnect(retireWhileConnecting: false);
                                             _connectCompletionSource?.TrySetResult(null);
                                         }
                                     }
@@ -350,7 +521,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                         }
                         else
                         {
-                            Disconnect();
+                            Disconnect(retireWhileConnecting: false);
                             _connectCompletionSource?.TrySetResult(null);
                         }
                     }
@@ -367,7 +538,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                         {
                             case BluetoothLEDeviceState.Connecting:
                             case BluetoothLEDeviceState.Discovering:
-                                Disconnect();
+                                Disconnect(retireWhileConnecting: false);
                                 _connectCompletionSource?.TrySetResult(null);
                                 break;
 
@@ -378,7 +549,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                                 // in case of an unexpected disconnection
                                 var onDeviceDisconnected = _onDeviceDisconnected;
 
-                                Disconnect();
+                                Disconnect(retireWhileConnecting: false);
                                 onDeviceDisconnected?.Invoke(this);
                                 break;
 
@@ -391,10 +562,31 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
             }
         }
 
+        /// <summary>
+        /// Handles a connection state callback of a client that is not the current one: a retired client goes
+        /// through the tracker, anything else (already closed) is ignored. Must be called under <see cref="_lock"/>.
+        /// </summary>
+        private void HandleRetiredGattCallback(BluetoothGatt? gatt, GattStatus status, ProfileState newState)
+        {
+            if (gatt is null || (newState != ProfileState.Connected && newState != ProfileState.Disconnected))
+            {
+                return;
+            }
+
+            var step = _retiredGatt.OnCallback(gatt, connected: newState == ProfileState.Connected, success: status == GattStatus.Success);
+            _logger.LogDebug("{Address}: callback {State} (status {Status}) of a retired GATT client, action {Action}", Address, newState, status, step.Action);
+            PerformRetiredStep(step);
+        }
+
         public override void OnServicesDiscovered(BluetoothGatt? gatt, [GeneratedEnum] GattStatus status)
         {
             lock (_lock)
             {
+                if (!IsCurrentGatt(gatt))
+                {
+                    return;
+                }
+
                 if (status == GattStatus.Success && State == BluetoothLEDeviceState.Discovering)
                 {
                     var services = new List<GattService>();
@@ -420,7 +612,7 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
                 }
                 else
                 {
-                    Disconnect();
+                    Disconnect(retireWhileConnecting: false);
                     _connectCompletionSource?.TrySetResult(null);
                 }
             }
@@ -430,6 +622,11 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         {
             lock (_lock)
             {
+                if (!IsCurrentGatt(gatt))
+                {
+                    return;
+                }
+
 #pragma warning disable CA1422 // Validate platform compatibility
                 _readCompletionSource?.TrySetResult(characteristic?.GetValue());
 #pragma warning restore CA1422 // Validate platform compatibility
@@ -440,6 +637,11 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         {
             lock (_lock)
             {
+                if (!IsCurrentGatt(gatt))
+                {
+                    return;
+                }
+
                 _writeCompletionSource?.TrySetResult(status == GattStatus.Success);
             }
         }
@@ -448,6 +650,11 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         {
             lock (_lock)
             {
+                if (!IsCurrentGatt(gatt))
+                {
+                    return;
+                }
+
                 _descriptorWriteCompletionSource?.TrySetResult(status == GattStatus.Success);
             }
         }
@@ -456,6 +663,11 @@ namespace BrickController2.Droid.PlatformServices.BluetoothLE
         {
             lock (_lock)
             {
+                if (!IsCurrentGatt(gatt))
+                {
+                    return;
+                }
+
                 var guid = characteristic?.Uuid?.ToGuid();
 #pragma warning disable CA1422 // Validate platform compatibility
                 var data = characteristic?.GetValue();
