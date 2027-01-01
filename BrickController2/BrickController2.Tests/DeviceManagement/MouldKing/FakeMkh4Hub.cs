@@ -48,6 +48,19 @@ internal sealed record FakeLinkScript
     public bool NoServices { get; init; }
 
     /// <summary>
+    /// The connect call first takes this long on <see cref="FakeMkh4Hub.Clock"/> (null = no wait). Together with
+    /// <see cref="NoServices"/> or <see cref="ThrowOnConnect"/> it models a link that is lost inside the platform
+    /// connect (fast) or a hub that is not there (slow). The platform never reports "connected" nor returns services,
+    /// and raises no disconnect callback (the real platforms swallow it in that phase).
+    /// </summary>
+    public TimeSpan? ConnectDuration { get; init; }
+
+    /// <summary>
+    /// The connect call ends with an exception instead of services (the shape of a failed BlueZ connect).
+    /// </summary>
+    public bool ThrowOnConnect { get; init; }
+
+    /// <summary>
     /// The connect call is connected (callbacks and state are set) but does not return until the test calls
     /// <see cref="FakeMkh4Link.ReleaseConnect"/> or the connect token is cancelled (a slow platform connect).
     /// </summary>
@@ -134,6 +147,16 @@ internal sealed class FakeMkh4Hub : IBluetoothLEService
     }
 
     /// <summary>
+    /// Clock of the connect durations of the scripts (<see cref="FakeLinkScript.ConnectDuration"/>), set by the test.
+    /// </summary>
+    public TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// Answer of IsBluetoothOnAsync.
+    /// </summary>
+    public bool BluetoothOn { get; set; } = true;
+
+    /// <summary>
     /// If true, the platform does not know the device at all.
     /// </summary>
     public bool DeviceUnknown { get; set; }
@@ -188,7 +211,7 @@ internal sealed class FakeMkh4Hub : IBluetoothLEService
 
     public Task<bool> IsBluetoothLEAdvertisingSupportedAsync() => Task.FromResult(false);
 
-    public Task<bool> IsBluetoothOnAsync() => Task.FromResult(true);
+    public Task<bool> IsBluetoothOnAsync() => Task.FromResult(BluetoothOn);
 
     public Task<bool> ScanDevicesAsync(Action<ScanResult> scanCallback, CancellationToken token) => Task.FromResult(true);
 
@@ -328,13 +351,26 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
         CancellationToken token)
     {
         _hub.Observe($"connect:{_index}");
+        _onCharacteristicChanged = onCharacteristicChanged;
+        _onDeviceDisconnected = onDeviceDisconnected;
+
+        // a connect that fails inside the platform: it takes its time, the state never becomes "Connected"
+        // and no callback is raised (the callback is only kept so that a test can raise it late, see RaiseLateDisconnectCallback)
+        if (_script.ConnectDuration is { } duration)
+        {
+            await Task.Delay(duration, _hub.Clock, token).ConfigureAwait(false);
+        }
+
+        if (_script.ThrowOnConnect)
+        {
+            throw new InvalidOperationException("scripted failure of the platform connect");
+        }
+
         if (_script.NoServices)
         {
             return null;
         }
 
-        _onCharacteristicChanged = onCharacteristicChanged;
-        _onDeviceDisconnected = onDeviceDisconnected;
         State = BluetoothLEDeviceState.Connected;
 
         if (_script.HoldConnect)

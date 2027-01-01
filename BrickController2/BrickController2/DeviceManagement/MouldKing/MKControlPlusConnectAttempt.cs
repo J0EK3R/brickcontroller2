@@ -67,6 +67,23 @@ internal sealed class MKControlPlusConnectAttempt : IDisposable
     private bool _linkLost;
 
     /// <summary>
+    /// Time source that measures how long the platform connect call took.
+    /// </summary>
+    private readonly TimeProvider _time;
+
+    /// <summary>
+    /// Timestamp of the start of the platform connect call, null while it has not started.
+    /// Guarded by <see cref="_lock"/>.
+    /// </summary>
+    private long? _connectStartedAt;
+
+    /// <summary>
+    /// How long the platform connect call took if it ended without services and was not cancelled, otherwise null.
+    /// Guarded by <see cref="_lock"/>.
+    /// </summary>
+    private TimeSpan? _failedConnectDuration;
+
+    /// <summary>
     /// Creates an attempt.
     /// </summary>
     /// <param name="callerToken">Token of the caller (user, page, MCP request).</param>
@@ -74,6 +91,7 @@ internal sealed class MKControlPlusConnectAttempt : IDisposable
     /// <param name="time">Time source of the deadline.</param>
     public MKControlPlusConnectAttempt(CancellationToken callerToken, TimeSpan? deadline, TimeProvider time)
     {
+        _time = time;
         if (deadline is { } limit)
         {
             _deadline = new CancellationTokenSource(limit, time);
@@ -105,6 +123,21 @@ internal sealed class MKControlPlusConnectAttempt : IDisposable
     }
 
     /// <summary>
+    /// True if the platform connect call ended without services within <paramref name="limit"/> although nobody
+    /// cancelled it. That is how a link loss inside the platform connect looks like: the platform swallows the
+    /// disconnect callback in that phase (see MKControlPlusGuardedBleDevice), so <see cref="LinkLost"/> stays false.
+    /// A device that is not there or a platform timeout takes longer and does not count.
+    /// </summary>
+    /// <param name="limit">Longest duration of the connect call that still counts as an early failure.</param>
+    public bool ConnectFailedWithin(TimeSpan limit)
+    {
+        lock (_lock)
+        {
+            return _failedConnectDuration is { } duration && duration < limit;
+        }
+    }
+
+    /// <summary>
     /// True once the attempt failed and was given up.
     /// </summary>
     public bool IsRetired
@@ -115,6 +148,35 @@ internal sealed class MKControlPlusConnectAttempt : IDisposable
             {
                 return _phase == Phase.Retired;
             }
+        }
+    }
+
+    /// <summary>
+    /// Notes the start of the platform connect call.
+    /// </summary>
+    public void MarkConnectStarted()
+    {
+        lock (_lock)
+        {
+            _connectStartedAt = _time.GetTimestamp();
+        }
+    }
+
+    /// <summary>
+    /// Notes the end of the platform connect call. Only a call without services that was not cancelled (by the
+    /// caller, the deadline or a link loss) is remembered as a failure, together with its duration.
+    /// </summary>
+    /// <param name="gotServices">True if the platform returned services.</param>
+    public void MarkConnectEnded(bool gotServices)
+    {
+        lock (_lock)
+        {
+            if (gotServices || _linked.IsCancellationRequested || _connectStartedAt is not { } started)
+            {
+                return;
+            }
+
+            _failedConnectDuration = _time.GetElapsedTime(started);
         }
     }
 

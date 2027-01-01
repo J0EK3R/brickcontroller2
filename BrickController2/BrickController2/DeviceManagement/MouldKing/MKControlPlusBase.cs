@@ -126,9 +126,16 @@ internal abstract class MKControlPlusBase : BluetoothDevice
 
     /// <summary>
     /// Max number of connection attempts of one ConnectAsync call (first try plus retries). A retry is only made
-    /// after the link was lost during the connect setup.
+    /// after the link was lost during the connect (see <see cref="ShouldRetryAsync"/>).
     /// </summary>
     private const int CONNECT_MAX_ATTEMPTS = 3;
+
+    /// <summary>
+    /// A platform connect that ends without services within this time counts as a link lost inside the connect
+    /// (the platforms swallow the disconnect callback in that phase) and is retried. A device that is not there
+    /// or a platform timeout takes longer and is not retried.
+    /// </summary>
+    private static readonly TimeSpan CONNECT_EARLY_FAILURE_LIMIT = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// Pause between a lost attempt and the next one. Gives the platform time to release the old connection.
@@ -321,6 +328,11 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     private readonly TimeProvider _time;
 
     /// <summary>
+    /// The platform BLE service, asked whether Bluetooth is on before an early failure is retried.
+    /// </summary>
+    private readonly IBluetoothLEService _platformBle;
+
+    /// <summary>
     /// Position rules of the hub firmware (pre-telegram, no speed message during a move, gap between position messages),
     /// null if the hub does not use them (see <see cref="UsesPositionRules"/>).
     /// </summary>
@@ -388,6 +400,7 @@ internal abstract class MKControlPlusBase : BluetoothDevice
         ChannelCount = channelCount;
         _linkGuard = linkGuard;
         _time = time ?? TimeProvider.System;
+        _platformBle = bleService;
 
         // the rules belong to the last port of the hub (the MKH6.0 firmware rule found on port F)
         if (UsesPositionRules)
@@ -496,8 +509,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// <summary>
     /// Takes over the channel configurations of the creation the same way WirelessProtocolBasedDevice does,
     /// because the base class BluetoothDevice does not pass them on. Then connects, and connects again (up to
-    /// <see cref="CONNECT_MAX_ATTEMPTS"/> attempts, see <see cref="ShouldRetry"/>) if the link was lost during the
-    /// connect setup. A lost attempt never reports "Connected" and never calls <paramref name="onDeviceDisconnected"/>.
+    /// <see cref="CONNECT_MAX_ATTEMPTS"/> attempts, see <see cref="ShouldRetryAsync"/>) if the link was lost during the
+    /// connect or its setup. A lost attempt never reports "Connected" and never calls <paramref name="onDeviceDisconnected"/>.
     /// </summary>
     public override async Task<DeviceConnectionResult> ConnectAsync(
         bool reconnect,
@@ -617,7 +630,7 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                 return DeviceConnectionResult.Canceled;
             }
 
-            if (!ShouldRetry(attempt, attemptNumber, _time.GetElapsedTime(startTime)))
+            if (!await ShouldRetryAsync(attempt, attemptNumber, _time.GetElapsedTime(startTime)).ConfigureAwait(false))
             {
                 // a cancellation by the deadline or by the lost link is an error for the caller, not a cancel
                 return result == DeviceConnectionResult.Canceled ? DeviceConnectionResult.Error : result;
@@ -663,16 +676,33 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     }
 
     /// <summary>
-    /// A new attempt is only made if the link was lost during the connect setup (the hub was there, but dropped
-    /// the link at once), attempts are left and there is still time. If the connect itself fails (hub not there,
-    /// no services) or the hub does not answer on a working link, it is no use to try again at once.
+    /// A new attempt is only made if attempts are left, there is still time and the link was lost: either it was
+    /// reported during the connect setup, or the platform connect ended without services within
+    /// <see cref="CONNECT_EARLY_FAILURE_LIMIT"/> (the platforms swallow the loss inside the connect) while Bluetooth
+    /// is on. A slow failure (hub not there, timeout), a hub that does not answer on a working link and a switched
+    /// off Bluetooth are not retried.
     /// </summary>
     /// <param name="attempt">The attempt that just failed.</param>
     /// <param name="attemptNumber">Number of that attempt, starting at 1.</param>
     /// <param name="elapsed">Time since the first attempt began.</param>
     /// <returns>True if another attempt should be made.</returns>
-    private static bool ShouldRetry(MKControlPlusConnectAttempt attempt, int attemptNumber, TimeSpan elapsed)
-        => attempt.LinkLost && attemptNumber < CONNECT_MAX_ATTEMPTS && elapsed < CONNECT_RETRY_START_LIMIT;
+    private async Task<bool> ShouldRetryAsync(MKControlPlusConnectAttempt attempt, int attemptNumber, TimeSpan elapsed)
+    {
+        if (attemptNumber >= CONNECT_MAX_ATTEMPTS || elapsed >= CONNECT_RETRY_START_LIMIT)
+        {
+            return false;
+        }
+
+        // the loss was reported during the setup
+        if (attempt.LinkLost)
+        {
+            return true;
+        }
+
+        // the loss was swallowed by the platform connect: a fast failure, unless Bluetooth is off
+        return attempt.ConnectFailedWithin(CONNECT_EARLY_FAILURE_LIMIT)
+            && await _platformBle.IsBluetoothOnAsync().ConfigureAwait(false);
+    }
 
     /// <summary>
     /// True if the platform reports the link as gone. A write or a subscription that fails while the device is

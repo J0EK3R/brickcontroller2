@@ -170,7 +170,7 @@ internal sealed class MKControlPlusGuardedBleDevice : IBluetoothLEDevice
     /// <param name="onDeviceDisconnected">Receiver of the disconnect of an established connection.</param>
     /// <param name="token">Cancellation token of the connect call.</param>
     /// <returns>The discovered GATT services, or null if the connect failed.</returns>
-    public Task<IEnumerable<IGattService>?> ConnectAndDiscoverServicesAsync(
+    public async Task<IEnumerable<IGattService>?> ConnectAndDiscoverServicesAsync(
         bool autoConnect,
         Action<Guid, byte[]?> onCharacteristicChanged,
         Action<IBluetoothLEDevice> onDeviceDisconnected,
@@ -179,30 +179,42 @@ internal sealed class MKControlPlusGuardedBleDevice : IBluetoothLEDevice
         var attempt = _guard.Current;
         if (attempt is null)
         {
-            return _inner.ConnectAndDiscoverServicesAsync(autoConnect, onCharacteristicChanged, onDeviceDisconnected, token);
+            return await _inner.ConnectAndDiscoverServicesAsync(autoConnect, onCharacteristicChanged, onDeviceDisconnected, token).ConfigureAwait(false);
         }
 
-        return _inner.ConnectAndDiscoverServicesAsync(
-            autoConnect,
-            (characteristic, data) =>
-            {
-                // only the current attempt may feed the device: a late notification of an older attempt (given up
-                // or still marked as established after a reconnect started) must not fulfil a request of the new one
-                if (!attempt.IsRetired && _guard.IsCurrent(attempt))
+        // the duration of the platform connect tells a fast failure (link lost inside the connect) from a slow one
+        attempt.MarkConnectStarted();
+        IEnumerable<IGattService>? services = null;
+        try
+        {
+            services = await _inner.ConnectAndDiscoverServicesAsync(
+                autoConnect,
+                (characteristic, data) =>
                 {
-                    onCharacteristicChanged(characteristic, data);
-                }
-            },
-            device =>
-            {
-                // during the setup the loss is only recorded, a retired or outdated attempt is ignored,
-                // only the disconnect of the current established connection reaches BluetoothDevice
-                if (attempt.OnPlatformDisconnected() && _guard.IsCurrent(attempt))
+                    // only the current attempt may feed the device: a late notification of an older attempt (given up
+                    // or still marked as established after a reconnect started) must not fulfil a request of the new one
+                    if (!attempt.IsRetired && _guard.IsCurrent(attempt))
+                    {
+                        onCharacteristicChanged(characteristic, data);
+                    }
+                },
+                device =>
                 {
-                    onDeviceDisconnected(device);
-                }
-            },
-            token);
+                    // during the setup the loss is only recorded, a retired or outdated attempt is ignored,
+                    // only the disconnect of the current established connection reaches BluetoothDevice
+                    if (attempt.OnPlatformDisconnected() && _guard.IsCurrent(attempt))
+                    {
+                        onDeviceDisconnected(device);
+                    }
+                },
+                token).ConfigureAwait(false);
+            return services;
+        }
+        finally
+        {
+            // also called when the platform throws (the exception goes on to the caller unchanged)
+            attempt.MarkConnectEnded(services is not null);
+        }
     }
 
     /// <summary>
