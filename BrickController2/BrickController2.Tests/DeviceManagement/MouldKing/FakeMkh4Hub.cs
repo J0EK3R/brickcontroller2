@@ -71,6 +71,12 @@ internal sealed record FakeLinkScript
     public Func<byte[], bool>? RefusePacket { get; init; }
 
     /// <summary>
+    /// Awaited before a packet is accepted, with the token of the write. Lets a test hold a write between two packets;
+    /// like a real write it ends with an <see cref="OperationCanceledException"/> when the token is cancelled.
+    /// </summary>
+    public Func<byte[], CancellationToken, Task>? PacketGate { get; init; }
+
+    /// <summary>
     /// The platform disconnect does not return until the test calls <see cref="FakeMkh4Link.ReleaseDisconnect"/>.
     /// </summary>
     public bool HoldDisconnect { get; init; }
@@ -391,7 +397,20 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
 
     public Task<bool> WriteAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token) => Task.FromResult(false);
 
-    public Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+    public async Task<bool> WriteNoResponseAsync(IGattCharacteristic characteristic, byte[] data, CancellationToken token)
+    {
+        if (_script.PacketGate is { } gate)
+        {
+            await gate(data, token).ConfigureAwait(false);
+        }
+
+        return WriteAccepted(data);
+    }
+
+    /// <summary>
+    /// Accepts or refuses a packet like the link of the module does.
+    /// </summary>
+    private bool WriteAccepted(byte[] data)
     {
         var attemptNumber = Interlocked.Increment(ref _writeAttempts);
         if (_hub.StateProbe?.Invoke() == DeviceState.Connecting)
@@ -407,19 +426,19 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
         // a transient write error on a working link
         if (attemptNumber <= _script.FailFirstWrites)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
         // a refused packet never reaches the module
         if (_script.RefusePacket?.Invoke(data) == true)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
         // like the platforms: nothing is written while the link is not connected
         if (State != BluetoothLEDeviceState.Connected)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
         // every accepted packet in order, to detect torn messages
@@ -431,7 +450,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
         // single ack bytes are not interesting
         if (data.Length == 1 && data[0] == 0x01)
         {
-            return Task.FromResult(true);
+            return true;
         }
 
         // long messages arrive in packets, a message is complete at its closing 'W'
@@ -439,7 +458,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
         _assembly = packet.StartsWith('T') ? packet : _assembly + packet;
         if (!_assembly.EndsWith('W'))
         {
-            return Task.FromResult(true);
+            return true;
         }
 
         var message = _assembly;
@@ -460,7 +479,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
         if (_script.LoseOnFirstWrite && count == 1)
         {
             LoseLink();
-            return Task.FromResult(true);
+            return true;
         }
 
         var answer = AnswerTo(message, message.StartsWith("T041", StringComparison.Ordinal));
@@ -470,7 +489,7 @@ internal sealed class FakeMkh4Link : IBluetoothLEDevice
             _onCharacteristicChanged?.Invoke(NotifyUuid, System.Text.Encoding.ASCII.GetBytes(answer));
         }
 
-        return Task.FromResult(true);
+        return true;
     }
 
     /// <summary>

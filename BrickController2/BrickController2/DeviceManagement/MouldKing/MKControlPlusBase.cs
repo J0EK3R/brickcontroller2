@@ -98,6 +98,14 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     private const int MAX_PACKET_LENGTH = 20;
 
     /// <summary>
+    /// Upper time limit for writing a message after its first packet was started. A cancel of the caller (for example
+    /// the end of the output loop by a disconnect) is only honoured before the first packet: a message that was started is
+    /// written completely, otherwise the next message would follow a torn one and the hub has to resynchronise on it.
+    /// The limit keeps a hanging write from blocking the disconnect.
+    /// </summary>
+    private static readonly TimeSpan MESSAGE_COMPLETION_TIMEOUT = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// How often a request is (re)sent before it is given up. The module answers a request with the matching
     /// response, so the request is repeated until that response arrives.
     /// </summary>
@@ -1417,7 +1425,8 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     /// Writes a complete message, split into packets of at most 20 characters.
     /// </summary>
     /// <param name="message">Complete message text, 'T' ... 'W'.</param>
-    /// <param name="token">Cancels the write (also while waiting for the write lock).</param>
+    /// <param name="token">Cancels the write while waiting for the write lock and before the first packet; a message
+    /// that was started is completed (within <see cref="MESSAGE_COMPLETION_TIMEOUT"/>) even if the token is cancelled.</param>
     /// <returns>True if all packets were written.</returns>
     private async Task<bool> WriteMessageAsync(string message, CancellationToken token)
     {
@@ -1435,10 +1444,14 @@ internal abstract class MKControlPlusBase : BluetoothDevice
                 return false;
             }
 
+            // the cancel of the caller counts before the first packet only (see MESSAGE_COMPLETION_TIMEOUT)
+            token.ThrowIfCancellationRequested();
+            using var completion = new CancellationTokenSource(MESSAGE_COMPLETION_TIMEOUT);
+
             for (int offset = 0; offset < bytes.Length; offset += MAX_PACKET_LENGTH)
             {
                 var chunk = bytes.AsSpan(offset, Math.Min(MAX_PACKET_LENGTH, bytes.Length - offset)).ToArray();
-                if (!await WritePacketAsync(bleDevice, characteristic, chunk, token).ConfigureAwait(false))
+                if (!await WritePacketAsync(bleDevice, characteristic, chunk, completion.Token).ConfigureAwait(false))
                 {
                     TraceWriteFailure(message, offset, bytes.Length);
                     return false;
@@ -2197,8 +2210,9 @@ internal abstract class MKControlPlusBase : BluetoothDevice
     {
         try
         {
-            // the connection may be dying, so do not wait longer than half a second
-            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            // the connection may be dying, so do not wait longer than this; it has to be longer than the time a write
+            // that is still running may hold the write lock (MESSAGE_COMPLETION_TIMEOUT), or the stop would be skipped
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
             await WriteMessageAsync(message, cts.Token).ConfigureAwait(false);
         }
         catch
