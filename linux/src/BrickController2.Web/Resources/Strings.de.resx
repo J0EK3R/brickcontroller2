@@ -1213,8 +1213,11 @@
   <data name="Newest release (use Check for updates first)" xml:space="preserve">
     <value>Neueste Version (zuerst „Nach Updates suchen“ drücken)</value>
   </data>
-  <data name="{0}: BC2 stick image {1}" xml:space="preserve">
-    <value>{0}: BC2-Stick-Abbild {1}</value>
+  <data name="{0}: BC2 stick image - {1}" xml:space="preserve">
+    <value>{0}: BC2-Stick-Abbild - {1}</value>
+  </data>
+  <data name="firmware build {0} (the image does not contain the version number)" xml:space="preserve">
+    <value>Firmware-Stand {0} (die Datei enthält keine Versionsnummer)</value>
   </data>
   <data name="{0}: not a BC2 stick image" xml:space="preserve">
     <value>{0}: kein BC2-Stick-Abbild</value>

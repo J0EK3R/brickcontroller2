@@ -126,7 +126,7 @@
             <div class="progress @(job.State == StickFlashState.Running && job.Phase != StickFlashPhase.Writing ? "busy" : "")"><i style="width:@(job.State == StickFlashState.Done ? 100 : job.Percent)%"></i></div>
             <dl class="kv" style="margin-top:8px">
                 <dt>@L["Stick"]</dt><dd>@job.Target</dd>
-                <dt>@L["Firmware image"]</dt><dd>@UsbStickText.Origin(L, job.ImageOrigin) @(job.ImageVersion is null ? "" : job.ImageVersion)</dd>
+                <dt>@L["Firmware image"]</dt><dd>@UsbStickText.Origin(L, job.ImageOrigin) @UsbStickText.ImageVersion(L, job.ImageOrigin, job.ImageVersion)</dd>
                 <dt>@L["Firmware before"]</dt><dd id="stick-job-old">@(job.OldFirmware ?? L["none"])</dd>
                 @if (job.State == StickFlashState.Done)
                 {

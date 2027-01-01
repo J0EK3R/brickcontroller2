@@ -119,7 +119,7 @@ public partial class UsbStickFirmwarePanel
 
     private string UploadText => _uploadInfo is null
         ? string.Empty
-        : _uploadInfo.IsBc2Image ? L["{0}: BC2 stick image {1}", _uploadName ?? "?", _uploadInfo.BuildVersion ?? "?"] : L["{0}: not a BC2 stick image", _uploadName ?? "?"];
+        : _uploadInfo.IsBc2Image ? L["{0}: BC2 stick image - {1}", _uploadName ?? "?", UsbStickText.ImageVersion(L, StickImageOrigin.File, _uploadInfo.BuildVersion)] : L["{0}: not a BC2 stick image", _uploadName ?? "?"];
 
     /// <summary>
     /// The version the chosen image would install, when it is known.
