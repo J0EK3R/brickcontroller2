@@ -16,7 +16,9 @@ namespace BrickController2.Linux.Tests;
 
 /// <summary>
 /// The MAUI hook is process wide and <c>Install</c> registers one shared dispatcher, so the tests only look at their own
-/// objects and actions (other tests may post to the same dispatcher in parallel) and never uninstall it.
+/// objects and actions (other tests may post to the same dispatcher in parallel) and never uninstall it. Every completion
+/// source runs its continuations asynchronously: otherwise the continuation of a test would run on the dispatcher thread and
+/// the test framework would go on to run the next test there, which would then look like the main thread.
 /// </summary>
 public class OrderedDispatcherTests
 {
@@ -68,36 +70,41 @@ public class OrderedDispatcherTests
     [Fact]
     public async Task NotificationsAreDeliveredInOrderOnTheDispatcherThread()
     {
-        OrderedDispatcher.Install();
-        var probe = new Probe();
-        var names = new List<string>();
-        var threads = new HashSet<int>();
-        var done = new TaskCompletionSource();
-        probe.PropertyChanged += (_, e) =>
+        // leave the current thread: a test runner thread may have been captured by the dispatcher thread
+        await Task.Run(async () =>
         {
+            OrderedDispatcher.Install();
+            var testThread = Environment.CurrentManagedThreadId;
+            var probe = new Probe();
+            var names = new List<string>();
+            var threads = new HashSet<int>();
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            probe.PropertyChanged += (_, e) =>
+            {
+                lock (names)
+                {
+                    names.Add(e.PropertyName!);
+                    threads.Add(Environment.CurrentManagedThreadId);
+                    if (names.Count == 100)
+                    {
+                        done.TrySetResult();
+                    }
+                }
+            };
+
+            for (var i = 0; i < 100; i++)
+            {
+                probe.Raise("P" + i);
+            }
+
+            await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
             lock (names)
             {
-                names.Add(e.PropertyName!);
-                threads.Add(Environment.CurrentManagedThreadId);
-                if (names.Count == 100)
-                {
-                    done.TrySetResult();
-                }
+                names.Should().Equal(Enumerable.Range(0, 100).Select(i => "P" + i));
+                threads.Should().HaveCount(1, "one dispatcher thread delivers everything");
+                threads.Should().NotContain(testThread);
             }
-        };
-
-        for (var i = 0; i < 100; i++)
-        {
-            probe.Raise("P" + i);
-        }
-
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        lock (names)
-        {
-            names.Should().Equal(Enumerable.Range(0, 100).Select(i => "P" + i));
-            threads.Should().HaveCount(1, "one dispatcher thread delivers everything");
-            threads.Should().NotContain(Environment.CurrentManagedThreadId);
-        }
+        });
     }
 
     /// <summary>
@@ -106,30 +113,34 @@ public class OrderedDispatcherTests
     [Fact]
     public async Task ThrowingObserverDoesNotStopLaterDeliveries()
     {
-        OrderedDispatcher.Install();
-        var probe = new Probe();
-        var delivered = new ConcurrentQueue<string>();
-        var done = new TaskCompletionSource();
-        probe.PropertyChanged += (_, e) =>
+        // leave the current thread: a test runner thread may have been captured by the dispatcher thread
+        await Task.Run(async () =>
         {
-            delivered.Enqueue(e.PropertyName!);
-            if (e.PropertyName == "Bad")
+            OrderedDispatcher.Install();
+            var probe = new Probe();
+            var delivered = new ConcurrentQueue<string>();
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            probe.PropertyChanged += (_, e) =>
             {
-                throw new InvalidOperationException("observer failure");
-            }
+                delivered.Enqueue(e.PropertyName!);
+                if (e.PropertyName == "Bad")
+                {
+                    throw new InvalidOperationException("observer failure");
+                }
 
-            if (e.PropertyName == "Last")
-            {
-                done.TrySetResult();
-            }
-        };
+                if (e.PropertyName == "Last")
+                {
+                    done.TrySetResult();
+                }
+            };
 
-        probe.Raise("First");
-        probe.Raise("Bad");
-        probe.Raise("Last");
+            probe.Raise("First");
+            probe.Raise("Bad");
+            probe.Raise("Last");
 
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        delivered.Should().Equal("First", "Bad", "Last");
+            await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            delivered.Should().Equal("First", "Bad", "Last");
+        });
     }
 
     /// <summary>
@@ -138,14 +149,20 @@ public class OrderedDispatcherTests
     [Fact]
     public async Task InvokeOnMainThreadAsyncRunsOnTheDispatcherThread()
     {
-        OrderedDispatcher.Install();
-        var testThread = Environment.CurrentManagedThreadId;
+        // leave the current thread: a test runner thread may have been captured by the dispatcher thread
+        await Task.Run(async () =>
+        {
+            OrderedDispatcher.Install();
+            var testThread = Environment.CurrentManagedThreadId;
+            // asked before the await: MAUI completes the awaited task on the dispatcher thread, so the code after it runs there
+            var testThreadIsMain = MainThread.IsMainThread;
 
-        var ranOn = await MainThread.InvokeOnMainThreadAsync(() => Environment.CurrentManagedThreadId)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+            var ranOn = await MainThread.InvokeOnMainThreadAsync(() => Environment.CurrentManagedThreadId)
+                .WaitAsync(TimeSpan.FromSeconds(10));
 
-        ranOn.Should().NotBe(testThread);
-        MainThread.IsMainThread.Should().BeFalse("the test thread is not the dispatcher thread");
+            ranOn.Should().NotBe(testThread);
+            testThreadIsMain.Should().BeFalse("the test thread is not the dispatcher thread");
+        });
     }
 
     /// <summary>
@@ -154,21 +171,25 @@ public class OrderedDispatcherTests
     [Fact]
     public async Task InvokeOnMainThreadAsyncFromTheDispatcherThreadCompletes()
     {
-        OrderedDispatcher.Install();
-        var probe = new Probe();
-        var result = new TaskCompletionSource<(bool IsMain, int Value)>();
-        probe.PropertyChanged += (_, _) =>
+        // leave the current thread: a test runner thread may have been captured by the dispatcher thread
+        await Task.Run(async () =>
         {
-            // here we are on the dispatcher thread; blocking on the async call would deadlock if it were queued behind us
-            var isMain = MainThread.IsMainThread;
-            var value = MainThread.InvokeOnMainThreadAsync(() => 42).GetAwaiter().GetResult();
-            result.TrySetResult((isMain, value));
-        };
+            OrderedDispatcher.Install();
+            var probe = new Probe();
+            var result = new TaskCompletionSource<(bool IsMain, int Value)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            probe.PropertyChanged += (_, _) =>
+            {
+                // here we are on the dispatcher thread; blocking on the async call would deadlock if it were queued behind us
+                var isMain = MainThread.IsMainThread;
+                var value = MainThread.InvokeOnMainThreadAsync(() => 42).GetAwaiter().GetResult();
+                result.TrySetResult((isMain, value));
+            };
 
-        probe.Raise("X");
+            probe.Raise("X");
 
-        var (isMain, value) = await result.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        isMain.Should().BeTrue();
-        value.Should().Be(42);
+            var (isMain, value) = await result.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            isMain.Should().BeTrue();
+            value.Should().Be(42);
+        });
     }
 }
