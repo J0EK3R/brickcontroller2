@@ -421,6 +421,14 @@ public sealed class ControlTestDevice : Device
     public bool ServoSupported { get; set; } = true;
 
     /// <summary>
+    /// Largest servo angle the fake reports for every channel (180 like every device except the MKH4.0).
+    /// </summary>
+    public int MaxServoAngleLimit { get; set; } = 180;
+
+    /// <inheritdoc />
+    public override int GetMaxServoAngleLimit(int channel) => MaxServoAngleLimit;
+
+    /// <summary>
     /// Runs just before the connect completes (simulates a switch or the server changing while the connect is in flight).
     /// </summary>
     public Action? BeforeConnectCompletes { get; set; }
