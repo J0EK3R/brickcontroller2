@@ -642,6 +642,40 @@ public sealed class StickFlasherTests : IDisposable
         _rig.Service.Connection.Should().NotBeSameAs(before, "the port had to be closed for esptool");
     }
 
+    [Theory]
+    [InlineData(StickFlashState.Done)]
+    [InlineData(StickFlashState.Failed)]
+    public async Task FinishedJobShowsTheStateThatIsFinalAtTheMomentItIsPublished(StickFlashState outcome)
+    {
+        var flasher = Flasher();
+        (await _rig.Service.EnsureConnectedAsync(forceProbe: true)).Should().BeTrue();
+        _esptool.ChipMac = StickRig.FirstMac;
+        if (outcome == StickFlashState.Failed)
+        {
+            // writing began and then esptool failed: no retry, the job fails and the host still has to get its stick back
+            _esptool.WriteScript.Enqueue((["Erasing flash (this may take a while)...", "A fatal error occurred: write failed"], 2));
+        }
+
+        string? stateAtTheEnd = null;
+        var reservedAtTheEnd = true;
+        // looks at the host at the very moment the job turns Done or Failed (a listener runs on the thread that publishes the change)
+        flasher.Changed += (_, _) =>
+        {
+            var job = flasher.GetJob();
+            if (job?.State == outcome && stateAtTheEnd is null)
+            {
+                stateAtTheEnd = _rig.Service.GetStatus().State;
+                reservedAtTheEnd = _rig.StickDirectory.IsReserved(StickRig.FirstMac);
+            }
+        };
+
+        var job = await FinishedAsync(await flasher.StartAsync(Request(target: StickRig.FirstMac, overwrite: false)));
+
+        job.State.Should().Be(outcome, string.Join("|", job.LogTail()));
+        stateAtTheEnd.Should().Be("connected", "the host has its stick back when the job is reported as done");
+        reservedAtTheEnd.Should().BeFalse("the reservation has ended when the job is reported as done");
+    }
+
     [Fact]
     public async Task StickReconnectedAfterTheFlashIsReleasedAgainWithTheModeOff()
     {

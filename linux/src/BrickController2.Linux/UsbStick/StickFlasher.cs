@@ -33,6 +33,11 @@ public sealed class StickFlasher
     private static readonly TimeSpan PrecheckPortLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Longest wait for the host to find its stick again before the end of a job is published.
+    /// </summary>
+    private static readonly TimeSpan ReconnectLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Pause before esptool tries to connect again.
     /// </summary>
     private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(1);
@@ -302,6 +307,9 @@ public sealed class StickFlasher
         var service = _service;
         IDisposable? exclusive = null;
         var restoreConnection = targetInUse || service.PreferredId == mac;
+        // the end of the job (done or failed) is only published after the clean-up below: whoever sees a finished job may
+        // start the next one or look at the host's connection, and both must already be in their final state
+        Action? publishResult = null;
         try
         {
             job.SetPhase(StickFlashPhase.Resolving);
@@ -328,40 +336,70 @@ public sealed class StickFlasher
 
             job.SetPhase(StickFlashPhase.Waiting);
             var newFirmware = await WaitForTargetAsync(job, mac).ConfigureAwait(false);
-            job.Complete(newFirmware);
+            publishResult = () => job.Complete(newFirmware);
             _logger.LogInformation("Stick {Mac} flashed: {Old} -> {New}", mac, job.OldFirmware, newFirmware);
         }
         catch (StickToolException ex)
         {
             job.Log(ex.Message);
-            job.Fail(ex.Code, ex.Message);
+            publishResult = () => job.Fail(ex.Code, ex.Message);
             _logger.LogWarning("Stick flash failed: {Message}", ex.Message);
         }
         catch (Exception ex)
         {
             job.Log(ex.Message);
-            job.Fail("flash_failed", ex.Message);
+            publishResult = () => job.Fail("flash_failed", ex.Message);
             _logger.LogWarning(ex, "Stick flash failed");
         }
         finally
         {
-            reservation.Dispose();
-            exclusive?.Dispose();
-            if (restoreConnection)
+            // every step runs and the result is always published, even when a release throws: a job that stays Running blocks every new flash
+            Release(reservation.Dispose);
+            Release(() => exclusive?.Dispose());
+            try
             {
-                await ReconnectAsync().ConfigureAwait(false);
+                if (restoreConnection)
+                {
+                    await ReconnectAsync().ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                publishResult?.Invoke();
             }
         }
     }
 
     /// <summary>
-    /// Lets the host find its stick again after the job (best effort; a failure is only logged).
+    /// Runs one clean-up step; a failure is only logged so that the remaining steps still run.
     /// </summary>
-    private async Task ReconnectAsync()
+    /// <param name="step">The step.</param>
+    private void Release(Action step)
     {
         try
         {
-            await _service.EnsureConnectedAsync(forceProbe: true).ConfigureAwait(false);
+            step();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Clean-up step after the flash failed");
+        }
+    }
+
+    /// <summary>
+    /// Lets the host find its stick again after the job (best effort; a failure is only logged). The wait is bounded because the end of the
+    /// job is published after it: a probe that never answers must not keep the job running for ever.
+    /// </summary>
+    private async Task ReconnectAsync()
+    {
+        using var limit = new CancellationTokenSource(ReconnectLimit);
+        try
+        {
+            await _service.EnsureConnectedAsync(forceProbe: true, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            _logger.LogWarning("Reconnect after the flash took longer than {Seconds} s and was given up", ReconnectLimit.TotalSeconds);
         }
         catch (Exception ex)
         {
