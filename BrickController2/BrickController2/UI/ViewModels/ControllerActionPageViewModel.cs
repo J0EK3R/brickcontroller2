@@ -202,7 +202,14 @@ namespace BrickController2.UI.ViewModels
         public int MaxServoAngleSliderValue
         {
             get { return ServoAngleRange.ToSliderValue(Action.MaxServoAngle); }
-            set { Action.MaxServoAngle = value; }
+            set
+            {
+                // an echo of the shown value (capped, rounded) must not replace a larger or typed value
+                if (!ServoAngleRange.IsSliderEcho(Action.MaxServoAngle, value))
+                {
+                    Action.MaxServoAngle = value;
+                }
+            }
         }
 
         /// <summary>

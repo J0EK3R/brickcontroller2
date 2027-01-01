@@ -19,6 +19,23 @@ public static class ServoAngleRange
     public const int SliderMaximum = ControllerDefaults.DEFAULT_MAX_SERVO_ANGLE_LIMIT;
 
     /// <summary>
+    /// Step of the slider in degrees (the <c>Step</c> of the sliders in the XAML of both pages).
+    /// </summary>
+    public const int SliderStep = 5;
+
+    /// <summary>
+    /// True if a value written by the slider is only the echo of the value the slider shows for the stored angle anyway.
+    /// The slider shows the stored angle capped to <see cref="SliderMaximum"/> and rounded to <see cref="SliderStep"/>,
+    /// and a native slider may report such a programmatic change back through the two-way binding (for example 3600
+    /// comes back as 180, 93 as 95). Storing the echo would replace a typed value. Only a value that differs from what
+    /// is shown is a real move of the user.
+    /// </summary>
+    /// <param name="stored">Currently stored max servo angle in degrees.</param>
+    /// <param name="written">Value written back by the slider.</param>
+    public static bool IsSliderEcho(int stored, int written)
+        => written == (int)(Math.Round(ToSliderValue(stored) / (double)SliderStep) * SliderStep);
+
+    /// <summary>
     /// True if the device offers more than the slider range for the channel.
     /// </summary>
     /// <param name="limit">Limit of the device in degrees.</param>
