@@ -49,7 +49,7 @@ public sealed class LinuxPlatformModule : Module
     {
         builder.RegisterInstance(_options);
 
-        // the core posts PropertyChanged to the MAUI main thread; this host has none (see OrderedDispatcher)
+        // the core uses the MAUI MainThread; this host has none, so the ordered dispatcher becomes it (see OrderedDispatcher)
         OrderedDispatcher.Install();
         builder.RegisterType<NullInfraredService>().As<IInfraredService>().SingleInstance();
         builder.RegisterType<HostMainThreadService>().As<IMainThreadService>().SingleInstance();
