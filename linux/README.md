@@ -122,9 +122,10 @@ device disconnects, or the host shuts down.
 Power Functions infrared (no IR hardware), sensors, sharing, sequences and macros in the profile
 editor, import/export. MCP/MQTT need the optional extension (see above).
 
-The core raises `PropertyChanged` through a replaceable dispatcher (`NotifyPropertyChangedSource.Dispatch`, default: the MAUI
-main thread). This host installs an ordered background dispatcher (`OrderedDispatcher`), so observers (MCP, MQTT) work; the
-web pages still poll, which is simpler than marshalling every notification into a Blazor circuit.
+The core raises `PropertyChanged` with the MAUI `MainThread`, which a headless host does not have. This host installs an
+ordered background dispatcher (`OrderedDispatcher`) as the `MainThread` implementation (through the non-public MAUI hook
+`MainThread.SetCustomImplementation`, checked by a contract test), so observers (MCP, MQTT) work and the core needs no host
+specific code; the web pages still poll, which is simpler than marshalling every notification into a Blazor circuit.
 
 ## Install on a Raspberry Pi (systemd)
 
