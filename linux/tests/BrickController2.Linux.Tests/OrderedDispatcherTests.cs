@@ -192,4 +192,35 @@ public class OrderedDispatcherTests
             value.Should().Be(42);
         });
     }
+
+    /// <summary>
+    /// A notification raised on the dispatcher thread itself (by an observer) is delivered inline, nested in that observer,
+    /// not queued behind it: this is what MAUI does on its main thread and what the class documentation promises.
+    /// </summary>
+    [Fact]
+    public async Task NotificationRaisedOnTheDispatcherThreadIsDeliveredInline()
+    {
+        // leave the current thread: a test runner thread may have been captured by the dispatcher thread
+        await Task.Run(async () =>
+        {
+            OrderedDispatcher.Install();
+            var outer = new Probe();
+            var inner = new Probe();
+            var events = new ConcurrentQueue<string>();
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            inner.PropertyChanged += (_, _) => events.Enqueue("inner");
+            outer.PropertyChanged += (_, _) =>
+            {
+                events.Enqueue("outer-start");
+                inner.Raise("I");
+                events.Enqueue("outer-end");
+                done.TrySetResult();
+            };
+
+            outer.Raise("O");
+
+            await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            events.Should().Equal("outer-start", "inner", "outer-end");
+        });
+    }
 }
