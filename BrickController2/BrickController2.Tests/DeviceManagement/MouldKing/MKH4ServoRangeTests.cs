@@ -279,3 +279,122 @@ public class MKH4ServoRangeTests
         writes[^1].Should().Be("T002W", "the session end is the last write before the link closes");
     }
 }
+
+/// <summary>
+/// A message that was started is written completely, also if the disconnect cancels the output loop between its packets.
+/// </summary>
+public class MKH4MessageCompletionTests
+{
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(10);
+
+    private static CancellationToken TestToken => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Connects an MKH4 with servo A whose link holds the second packet of a position message until the test allows it.
+    /// </summary>
+    private static async Task<(MKH4 Device, FakeMkh4Hub Hub)> ConnectAsync(Func<byte[], CancellationToken, Task> gate)
+    {
+        var hub = new FakeMkh4Hub(_ => new FakeLinkScript { PacketGate = gate });
+        var time = new ManualTimeProvider();
+        var device = new MKH4("Module", "address", Array.Empty<NamedSetting>(), Mock.Of<IDeviceRepository>(), hub, time);
+        hub.StateProbe = () => device.DeviceState;
+
+        var configs = new[] { new ChannelConfiguration { Channel = 0, ChannelOutputType = ChannelOutputType.ServoMotor, MaxServoAngle = 90 } };
+        var connect = device.ConnectAsync(false, _ => { }, configs, true, false, TestToken);
+        var watch = Stopwatch.StartNew();
+        while (!connect.IsCompleted && watch.Elapsed < WaitLimit)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(1, TestToken);
+        }
+
+        (await connect).Should().Be(DeviceConnectionResult.Ok);
+        return (device, hub);
+    }
+
+    /// <summary>
+    /// True for the second packet of a position message with a real target (the centre moves of the connect are not held).
+    /// </summary>
+    private static bool IsSecondPacketOfTheMove(byte[] packet, string? lastFirstPacket)
+        => lastFirstPacket is not null && lastFirstPacket.StartsWith("T303", StringComparison.Ordinal) && packet[0] != (byte)'T' && packet.Length > 1;
+
+    [Fact]
+    public async Task CancelBetweenTwoPackets_TheMessageIsCompleted_BeforeTheStopAndTheSessionEnd()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var armed = false;
+        string? lastFirst = null;
+
+        var (device, hub) = await ConnectAsync(async (packet, token) =>
+        {
+            if (packet[0] == (byte)'T')
+            {
+                lastFirst = System.Text.Encoding.ASCII.GetString(packet);
+            }
+            else if (armed && IsSecondPacketOfTheMove(packet, lastFirst))
+            {
+                armed = false;
+                held.TrySetResult();
+                // the disconnect cancels the output loop now; a write that honoured that token would be torn
+                await release.Task.WaitAsync(token);
+            }
+        });
+
+        armed = true;
+        device.SetOutput(0, 1f);
+        await held.Task.WaitAsync(WaitLimit, TestToken);
+
+        var disconnect = device.DisconnectAsync();
+        await Task.Delay(200, TestToken); // the loop token is cancelled meanwhile
+        release.SetResult();
+        await disconnect.WaitAsync(WaitLimit, TestToken);
+
+        var writes = hub.Links[0].Writes;
+        var move = writes.ToList().FindLastIndex(w => w.StartsWith("T303", StringComparison.Ordinal));
+        var stop = writes.ToList().FindLastIndex(w => System.Text.RegularExpressions.Regex.IsMatch(w, @"^T144(.0000){4}W$"));
+        writes[move].Should().HaveLength(53, "the started position message is complete");
+        stop.Should().BeGreaterThan(move);
+        writes[^1].Should().Be("T002W");
+
+        // no torn message: every 'T' packet is followed by the rest of its message before the next 'T' packet
+        var packets = hub.Links[0].Packets.Where(p => p.Length > 1).ToList();
+        var sequence = string.Concat(packets);
+        sequence.Should().Contain(writes[move] + writes[stop] + "T002W");
+    }
+
+    [Fact]
+    public async Task AWriteThatHangs_DoesNotBlockTheDisconnectBeyondTheLimit_AndTheStopIsStillSent()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var armed = false;
+        string? lastFirst = null;
+
+        var (device, hub) = await ConnectAsync(async (packet, token) =>
+        {
+            if (packet[0] == (byte)'T')
+            {
+                lastFirst = System.Text.Encoding.ASCII.GetString(packet);
+            }
+            else if (armed && IsSecondPacketOfTheMove(packet, lastFirst))
+            {
+                armed = false;
+                held.TrySetResult();
+                // never answers, only the time limit of the write ends it
+                await Task.Delay(Timeout.Infinite, token);
+            }
+        });
+
+        armed = true;
+        device.SetOutput(0, 1f);
+        await held.Task.WaitAsync(WaitLimit, TestToken);
+
+        var watch = Stopwatch.StartNew();
+        await device.DisconnectAsync().WaitAsync(TimeSpan.FromSeconds(8), TestToken);
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(6));
+        var writes = hub.Links[0].Writes;
+        writes.Should().Contain(w => System.Text.RegularExpressions.Regex.IsMatch(w, @"^T144(.0000){4}W$"));
+        writes[^1].Should().Be("T002W");
+    }
+}

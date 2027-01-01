@@ -114,11 +114,12 @@
                             </StackLayout>
                             <!-- Larger range of devices that offer more than the slider: number field, turns and hint -->
                             <VerticalStackLayout IsVisible="{Binding HasExtendedServoRange}" Margin="0, 0, 0, 5">
-                                <HorizontalStackLayout Spacing="10">
-                                    <Entry Text="{Binding MaxServoAngleText}" Keyboard="Numeric" WidthRequest="110" VerticalOptions="Center" Completed="OnMaxServoAngleEntryFinished" Unfocused="OnMaxServoAngleEntryFinished"/>
-                                    <Label Text="°" VerticalOptions="Center"/>
-                                    <Label Text="{Binding MaxServoAngleTurnsText}" VerticalOptions="Center"/>
-                                </HorizontalStackLayout>
+                                <!-- wraps on a narrow phone, so that a long turns text is not cut off -->
+                                <FlexLayout Wrap="Wrap" AlignItems="Center">
+                                    <Entry Text="{Binding MaxServoAngleText}" Keyboard="Numeric" WidthRequest="90" Margin="0,0,5,0" Completed="OnMaxServoAngleEntryFinished" Unfocused="OnMaxServoAngleEntryFinished"/>
+                                    <Label Text="°" Margin="0,0,10,0"/>
+                                    <Label Text="{Binding MaxServoAngleTurnsText}"/>
+                                </FlexLayout>
                                 <Label Text="{extensions:Translate ServoRangeLongMoveHint}" FontSize="Small" FontAttributes="Bold" TextColor="{DynamicResource PrimaryTextColor}"/>
                             </VerticalStackLayout>
                             <Grid ColumnDefinitions="3*,3*,2*,3*,3*" ColumnSpacing="{OnIdiom 8, Desktop=25}" >
