@@ -14,7 +14,7 @@ namespace BrickController2.Linux.UsbStick;
 /// <param name="Sha256">SHA-256 as lower case hex.</param>
 /// <param name="FlashBytes">Flash size the image header declares, in bytes.</param>
 /// <param name="ProjectName">Project name of the app descriptor of the application, null when the image has none.</param>
-/// <param name="BuildVersion">Version text of that descriptor (a git describe text for development builds), null when none.</param>
+/// <param name="BuildVersion">Version text of that descriptor (a git describe text or a bare commit hash), null when none.</param>
 public sealed record StickImageInfo(int Length, string Sha256, long FlashBytes, string? ProjectName, string? BuildVersion)
 {
     /// <summary>
@@ -23,7 +23,7 @@ public sealed record StickImageInfo(int Length, string Sha256, long FlashBytes, 
     public bool IsBc2Image => string.Equals(ProjectName, StickImageValidator.Bc2ProjectName, StringComparison.Ordinal);
 
     /// <summary>
-    /// The build version as a semantic version when it is a plain <c>x.y.z</c> (an optional leading <c>v</c>); a development build text such as
+    /// The build version as a semantic version when it is a plain <c>x.y.z</c> (an optional leading <c>v</c>); a build text such as
     /// <c>v0.1.0-21-g4342d39</c> is not a version of a release and gives null.
     /// </summary>
     public Version? ReleaseVersion => StickVersions.TryParse(BuildVersion);
@@ -157,7 +157,7 @@ public static class StickVersions
     private static readonly Regex Plain = new(@"^v?(\d+)\.(\d+)\.(\d+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Parses <c>0.4.0</c> or <c>v0.4.0</c>; anything else (development build texts, empty text) gives null.
+    /// Parses <c>0.4.0</c> or <c>v0.4.0</c>; anything else (build texts such as a git description or a hash, empty text) gives null.
     /// </summary>
     /// <param name="text">The text.</param>
     public static Version? TryParse(string? text)

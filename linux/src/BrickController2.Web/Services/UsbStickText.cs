@@ -176,6 +176,32 @@ public static class UsbStickText
     };
 
     /// <summary>
+    /// The version of an image for the screen. An image built from a release tag carries its plain <c>x.y.z</c> (shown without a leading "v").
+    /// Any other image only carries the text of the build (a git description such as <c>v0.1.0-21-g4342d39</c> or just a commit hash such as
+    /// <c>8e1e742</c>, which is what the official release image has), never the firmware version itself, so that text is shown as the
+    /// build and nothing is guessed.
+    /// </summary>
+    /// <param name="L">UI texts.</param>
+    /// <param name="origin">Where the image comes from; the version of a bundled image and of a release is already a plain version.</param>
+    /// <param name="version">Version text of the image (the build version of its app descriptor for an own file), null when unknown.</param>
+    public static string ImageVersion(IStringLocalizer<Strings> L, StickImageOrigin origin, string? version)
+    {
+        if (string.IsNullOrEmpty(version))
+        {
+            return origin == StickImageOrigin.File ? "?" : string.Empty;
+        }
+
+        if (origin != StickImageOrigin.File)
+        {
+            return version;
+        }
+
+        return StickVersions.TryParse(version) is { } plain
+            ? plain.ToString(3)
+            : L["firmware build {0} (the image does not contain the version number)", version];
+    }
+
+    /// <summary>
     /// A readable sentence for an error code of the flasher; the message of the exception itself (English) when the code has no text.
     /// </summary>
     /// <param name="L">UI texts.</param>
