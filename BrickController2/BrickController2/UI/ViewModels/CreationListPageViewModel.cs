@@ -25,6 +25,7 @@ namespace BrickController2.UI.ViewModels
         private readonly IPlayLogic _playLogic;
         private readonly IDialogService _dialogService;
         private readonly IBluetoothPermission _bluetoothPermission;
+        private readonly ILocalNetworkPermission _localNetworkPermission;
         private readonly ICameraPermission _cameraPermission;
         private readonly IReadWriteExternalStoragePermission _readWriteExternalStoragePermission;
 
@@ -33,6 +34,7 @@ namespace BrickController2.UI.ViewModels
         // Permission request fires OnDisappearing somehow (WTF???)
         private bool _isRequestingPermission = false;
         private bool _isBluetoothPermissionRequested = false;
+        private bool _isLocalNetworkPermissionRequested = false;
         //private bool _isLocationPermissionRequested = false;
         private bool _isStoragePermissionRequested = false;
 
@@ -46,6 +48,7 @@ namespace BrickController2.UI.ViewModels
             ISharedFileStorageService sharedFileStorageService,
             ICommandFactory<Creation> commandFactory,
             IBluetoothPermission bluetoothPermission,
+            ILocalNetworkPermission localNetworkPermission,
             ICameraPermission cameraPermission,
             IReadWriteExternalStoragePermission readWriteExternalStoragePermission,
             IItemSyncService syncService)
@@ -58,6 +61,7 @@ namespace BrickController2.UI.ViewModels
             _playLogic = playLogic;
             _dialogService = dialogService;
             _bluetoothPermission = bluetoothPermission;
+            _localNetworkPermission = localNetworkPermission;
             this._cameraPermission = cameraPermission;
             _readWriteExternalStoragePermission = readWriteExternalStoragePermission;
             SharedFileStorageService = sharedFileStorageService;
@@ -165,6 +169,8 @@ namespace BrickController2.UI.ViewModels
                     DisappearingToken.ThrowIfCancellationRequested();
                 }
 
+                await RequestLocalNetworkPermissionAsync();
+
                 if (bluetoothPermissionStatus != PermissionStatus.Granted)
                 {
                     await _dialogService.ShowMessageBoxAsync(
@@ -197,6 +203,32 @@ namespace BrickController2.UI.ViewModels
             catch (OperationCanceledException)
             {
             }
+        }
+
+        /// <summary>
+        /// Asks once per page for the local network permission (Android 17+, needed by the MCP server, the MQTT client
+        /// and the camera view). The answer is ignored on purpose: a refusal only affects the LAN features and must
+        /// neither hide Bluetooth devices nor stop the remaining permission requests.
+        /// </summary>
+        private async Task RequestLocalNetworkPermissionAsync()
+        {
+            if (_isLocalNetworkPermissionRequested || await _localNetworkPermission.CheckStatusAsync() == PermissionStatus.Granted)
+            {
+                return;
+            }
+
+            _isRequestingPermission = true;
+            try
+            {
+                await _localNetworkPermission.RequestAsync();
+                _isLocalNetworkPermissionRequested = true;
+            }
+            finally
+            {
+                _isRequestingPermission = false;
+            }
+
+            DisappearingToken.ThrowIfCancellationRequested();
         }
 
         private async Task ScanCreationAsync()

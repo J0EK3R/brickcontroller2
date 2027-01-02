@@ -34,6 +34,7 @@ namespace BrickController2.Droid.PlatformServices.DI
             builder.RegisterType<ReadWriteExternalStoragePermission>().As<IReadWriteExternalStoragePermission>().InstancePerDependency();
             builder.RegisterType<BluetoothPermission>().As<IBluetoothPermission>().InstancePerDependency();
             builder.RegisterType<CameraPermission>().As<ICameraPermission>().InstancePerDependency();
+            builder.RegisterType<LocalNetworkPermission>().As<ILocalNetworkPermission>().InstancePerDependency();
             builder.RegisterType<MKPlatformService>().As<IMKPlatformService>().SingleInstance();
             builder.RegisterType<CaDAPlatformService>().As<ICaDAPlatformService>().SingleInstance();
             builder.RegisterType<JieStarPlatformService>().As<IJieStarPlatformService>().SingleInstance();
