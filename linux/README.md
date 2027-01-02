@@ -22,7 +22,7 @@ Windows and Visual Studio builds are not affected.
 ```sh
 dotnet build linux/BrickController2.Linux.slnx -c Release
 linux/scripts/run-tests.sh                       # host tests + the existing core tests
-dotnet linux/src/BrickController2.Host/bin/Release/net10.0/BrickController2.Host.dll --simulate --data-dir /tmp/bc2 --url http://127.0.0.1:8790
+dotnet linux/src/BrickController2.Host/bin/Release/net11.0/BrickController2.Host.dll --simulate --data-dir /tmp/bc2 --url http://127.0.0.1:8790
 ```
 
 `--simulate` replaces Bluetooth by a simulated stack with one GATT device (an SBrick) and two advertising devices

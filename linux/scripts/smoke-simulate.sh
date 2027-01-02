@@ -19,7 +19,7 @@ mkdir -p "$shots"
 dotnet=${DOTNET:-dotnet}
 port=${BC2_SMOKE_PORT:-8791}
 python=${PLAYWRIGHT_PYTHON:-python3}
-dll="$root/linux/src/BrickController2.Host/bin/Release/net10.0/BrickController2.Host.dll"
+dll="$root/linux/src/BrickController2.Host/bin/Release/net11.0/BrickController2.Host.dll"
 data=""
 pid=""
 

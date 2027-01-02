@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 shots=${1:-/tmp/bc2-stick-shots}
 python=${PLAYWRIGHT_PYTHON:-python3}
-dll="$root/linux/src/BrickController2.Host/bin/Release/net10.0/BrickController2.Host.dll"
+dll="$root/linux/src/BrickController2.Host/bin/Release/net11.0/BrickController2.Host.dll"
 
 cd "$root/linux/tests/ui"
 "$python" m13_stick_firmware.py "$dll" "$shots"
