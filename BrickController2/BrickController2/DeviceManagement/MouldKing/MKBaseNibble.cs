@@ -32,6 +32,10 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     /// <summary>
     /// base telegram
     /// </summary>
+    /// <remarks>
+    /// This array is also the lock object for all access to the telegram: the MK4 instances share one telegram
+    /// (and one advertising handler), but each instance has its own _outputLock, which would not exclude them.
+    /// </remarks>
     protected readonly byte[] _telegram_Base;
 
     /// <summary>
@@ -98,12 +102,42 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
         // store the incoming value in the stored values array
         _storedValues[channelNo] = value;
 
-        lock (_outputLock)
+        lock (_telegram_Base)
         {
             // call the channel specific set function
             bool valueChanged = SetChannelOutput(channelNo, value);
 
             // check for change
+            if (valueChanged)
+            {
+                _bluetoothAdvertisingDeviceHandler.NotifyDataChanged();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets several output values at once. All channels are applied under one lock, so the output loop
+    /// cannot read a half-updated telegram, and the output loop is notified only once.
+    /// </summary>
+    /// <param name="outputs">The channel outputs to set.</param>
+    public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+    {
+        // validate first, so an illegal channel does not leave a partly applied batch behind
+        foreach (var output in outputs)
+        {
+            CheckChannel(output.Channel);
+        }
+
+        lock (_telegram_Base)
+        {
+            bool valueChanged = false;
+            foreach (var output in outputs)
+            {
+                float value = CutOutputValue(output.Value);
+                _storedValues[output.Channel] = value;
+                valueChanged |= SetChannelOutput(output.Channel, value);
+            }
+
             if (valueChanged)
             {
                 _bluetoothAdvertisingDeviceHandler.NotifyDataChanged();
@@ -147,7 +181,7 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
     /// the value remained unchanged.</returns>
     protected bool SetChannelValue(int byteOffset, bool isLowerNibble, byte setValue_nibble)
     {
-        lock (_outputLock)
+        lock (_telegram_Base)
         {
             byte originValue_byte = _telegram_Base[byteOffset];
 
@@ -227,7 +261,11 @@ internal abstract class MKBaseNibble : BluetoothAdvertisingDevice
         }
         else
         {
-            return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
+            // read under the output lock, so a batch in SetOutputs is never seen half applied
+            lock (_telegram_Base)
+            {
+                return _mkPlatformService.TryGetRfPayload(_telegram_Base, out payload);
+            }
         }
     }
     

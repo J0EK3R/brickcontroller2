@@ -67,6 +67,26 @@ internal class MK_DIY : BluetoothDevice
         }
     }
 
+    /// <summary>
+    /// Sets several output values at once. All channels are applied under the output lock, so the output loop
+    /// cannot send a half applied batch.
+    /// </summary>
+    /// <param name="outputs">The channel outputs to set.</param>
+    public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+    {
+        // validate first, so an illegal channel does not leave a partly applied batch behind
+        foreach (var output in outputs)
+        {
+            CheckChannel(output.Channel);
+        }
+
+        // the lock is reentrant, so the default implementation can call SetOutput for every channel
+        lock (_outputLock)
+        {
+            base.SetOutputs(outputs);
+        }
+    }
+
     protected override Task<bool> ValidateServicesAsync(IEnumerable<IGattService>? services, CancellationToken token)
     {
         var service_AE3A = services?.FirstOrDefault(s => s.Uuid == SERVICE_UUID_AE3A_UNKNOWN_SERVICE);

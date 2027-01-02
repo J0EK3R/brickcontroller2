@@ -26,6 +26,14 @@ public class OutputValuesGroup<TValue> where TValue : struct, IEquatable<TValue>
         _values = new TValue[channelCount];
     }
 
+    /// <summary>
+    /// The lock protecting the values of this group. Hold it while setting several values with <see cref="SetOutput"/>
+    /// to apply them as one batch: <see cref="TryGetValues(out ReadOnlySpan{TValue})"/> and
+    /// <see cref="TryGetChanges"/> cannot take a snapshot in the middle of the batch.
+    /// The lock is reentrant, so <see cref="SetOutput"/> can be called while holding it.
+    /// </summary>
+    public Lock SyncRoot => _outputLock;
+
     public bool SetOutput(int channel, TValue value)
     {
         lock (_outputLock)

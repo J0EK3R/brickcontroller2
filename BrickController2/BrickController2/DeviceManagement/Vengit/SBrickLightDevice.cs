@@ -82,6 +82,24 @@ internal class SBrickLightDevice : BluetoothDevice
         }
     }
 
+    /// <summary>
+    /// Sets several output values at once. All channels are applied while holding the locks of both light banks,
+    /// so the output loop cannot send a half applied batch.
+    /// </summary>
+    /// <param name="outputs">The channel outputs to set.</param>
+    public override void SetOutputs(ReadOnlySpan<ChannelOutput> outputs)
+    {
+        // both banks are locked in a fixed order, so a batch is never split between two telegrams of one bank
+        // (the lock is reentrant, so the default implementation can call SetOutput for every channel)
+        lock (_bankOutputs0.SyncRoot)
+        {
+            lock (_bankOutputs1.SyncRoot)
+            {
+                base.SetOutputs(outputs);
+            }
+        }
+    }
+
     public RgbColor GetDefaultChannelColor(int channel)
     {
         var port = channel % LIGHT_PORTS_COUNT;
