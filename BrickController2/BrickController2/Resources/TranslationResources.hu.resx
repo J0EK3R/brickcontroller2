@@ -546,6 +546,12 @@
   <data name="ServoAngle" xml:space="preserve">
     <value>Szervó tart.</value>
   </data>
+  <data name="ServoRangeLongMoveHint" xml:space="preserve">
+    <value>A nagy szögek sok fordulatot jelentenek (1000 fordulat: kb. 8 perc XL motorral). Kapcsolatvesztés esetén a motor a célig tovább forog, és nem állítható meg.</value>
+  </data>
+  <data name="ServoTurns" xml:space="preserve">
+    <value>{0} fordulat</value>
+  </data>
   <data name="Help" xml:space="preserve">
     <value>Súgó</value>
   </data>

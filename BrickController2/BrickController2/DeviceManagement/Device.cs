@@ -127,6 +127,14 @@ namespace BrickController2.DeviceManagement
 
         public virtual bool CanAutoCalibrateOutput(int channel) => false;
         public virtual bool CanChangeMaxServoAngle(int channel) => false;
+
+        /// <summary>
+        /// Largest max servo angle (degrees) that can be configured for the channel.
+        /// The UI offers more than the default only for devices that override this.
+        /// </summary>
+        /// <param name="channel">Channel index.</param>
+        /// <returns>Limit in degrees, at least the default of 180.</returns>
+        public virtual int GetMaxServoAngleLimit(int channel) => ControllerDefaults.DEFAULT_MAX_SERVO_ANGLE_LIMIT;
         public virtual Task<(bool Success, float BaseServoAngle)> AutoCalibrateOutputAsync(int channel, CancellationToken token)
         {
             return Task.FromResult((true, 0F));
@@ -162,8 +170,18 @@ namespace BrickController2.DeviceManagement
                 }
 
                 await _deviceRepository.UpdateDeviceAsync(DeviceType, Address, CurrentSettings);
+
+                // let the device apply the new settings (e.g. send them to a connected module)
+                await OnDeviceSettingsUpdatedAsync();
             }
         }
+
+        /// <summary>
+        /// Called after the device settings were updated and stored. It runs while the device lock is held.
+        /// The default implementation does nothing, devices override it to apply the new settings.
+        /// </summary>
+        protected virtual Task OnDeviceSettingsUpdatedAsync() => Task.CompletedTask;
+
         public bool HasSettings => _settings.Values.Any();
         public IReadOnlyCollection<NamedSetting> CurrentSettings => _settings.Values;
 

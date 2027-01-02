@@ -100,19 +100,37 @@ public abstract class BluetoothDeviceManagerBase : IBluetoothLEDeviceManager
 
     private bool TryGetDeviceInfoByService(FoundDevice template, ScanResult scanResult, out FoundDevice device)
     {
+        // 0x02: 16 bits Service UUID type
+        if (scanResult.TryGetData(ADTYPE_INCOMPLETE_SERVICE_16BIT, out var incomplete16BitServiceData))
+        {
+            if (TryGetDeviceByServiceUiid_16BIT(template, scanResult, incomplete16BitServiceData, out device))
+            {
+                return true;
+            }
+        }
+
+        // 0x03: 16 bits Service UUID type
+        if (scanResult.TryGetData(ADTYPE_COMPLETE_SERVICE_16BIT, out var complete16BitServiceData))
+        {
+            if (TryGetDeviceByServiceUiid_16BIT(template, scanResult, complete16BitServiceData, out device))
+            {
+                return true;
+            }
+        }
+
         // 0x06: 128 bits Service UUID type
         if (scanResult.TryGetData(ADTYPE_INCOMPLETE_SERVICE_128BIT, out var incompleteServiceData))
         {
-            if (TryGetDeviceByServiceUiid(template, scanResult, incompleteServiceData, out device))
+            if (TryGetDeviceByServiceUiid_128BIT(template, scanResult, incompleteServiceData, out device))
             {
                 return true;
             }
         }
         
         // 0x07: 128 bits Service UUID type
-        if (scanResult.TryGetData(ADTYPE_COMPLETE_SERVICE_128BIT, out var completeServiceData))
+        if (scanResult.TryGetData(ADTYPE_COMPLETE_SERVICE_128BIT, out var complete128BitServiceData))
         {
-            if (TryGetDeviceByServiceUiid(template, scanResult, completeServiceData, out device))
+            if (TryGetDeviceByServiceUiid_128BIT(template, scanResult, complete128BitServiceData, out device))
             {
                 return true;
             }
@@ -123,7 +141,43 @@ public abstract class BluetoothDeviceManagerBase : IBluetoothLEDeviceManager
         return false;
     }
 
-    private bool TryGetDeviceByServiceUiid(FoundDevice template, ScanResult scanResult, ReadOnlySpan<byte> serviceData, out FoundDevice device)
+    /// <summary>
+    /// Walks through a list of 16-bit service UUIDs (2 bytes each, little endian) of an advertisement
+    /// and returns the first one that identifies a known device.
+    /// </summary>
+    /// <param name="template">Device template filled from the scan result.</param>
+    /// <param name="scanResult">The scan result the data belongs to.</param>
+    /// <param name="serviceData">Raw AD structure payload: a sequence of 16-bit UUIDs.</param>
+    /// <param name="device">The recognized device, or default if none matched.</param>
+    /// <returns>True if a device was recognized.</returns>
+    private bool TryGetDeviceByServiceUiid_16BIT(FoundDevice template, ScanResult scanResult, ReadOnlySpan<byte> serviceData, out FoundDevice device)
+    {
+        // go through all service UUIDs if needed
+        while (serviceData.Length >= 2)
+        {
+            var serviceGuid = BluetoothLowEnergy.GetGuid_16BIT(serviceData[..2]);
+            if (TryGetDeviceByServiceUiid(template, serviceGuid, out device))
+            {
+                return true;
+            }
+
+            serviceData = serviceData[2..];
+        }
+
+        device = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Walks through a list of 128-bit service UUIDs (16 bytes each, little endian) of an advertisement
+    /// and returns the first one that identifies a known device.
+    /// </summary>
+    /// <param name="template">Device template filled from the scan result.</param>
+    /// <param name="scanResult">The scan result the data belongs to.</param>
+    /// <param name="serviceData">Raw AD structure payload: a sequence of 128-bit UUIDs.</param>
+    /// <param name="device">The recognized device, or default if none matched.</param>
+    /// <returns>True if a device was recognized.</returns>
+    private bool TryGetDeviceByServiceUiid_128BIT(FoundDevice template, ScanResult scanResult, ReadOnlySpan<byte> serviceData, out FoundDevice device)
     {
         // go through all service UUIDs if needed
         while (serviceData.Length >= 16)
