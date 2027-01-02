@@ -44,9 +44,25 @@ namespace BrickController2.DeviceManagement
         protected readonly IBluetoothLEService _bleService;
 
         /// <summary>
-        /// timespan to wait after each output loop
+        /// minimum spacing between two updates when no advertiser device is available
+        /// (same as the default of <see cref="IBluetoothLEAdvertiserDevice.MinUpdateInterval"/>)
         /// </summary>
-        private readonly TimeSpan _cyclicLoopWaitTimeSpan = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan DefaultMinUpdateInterval = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// Time the last telegram is kept on air after the flush on stop. A set sends an advertising event only every
+        /// 100 - 150 ms (about 136 ms measured on a phone, single gaps up to 400 ms), so the time has to cover
+        /// at least two to three events to give the telegram a good chance to be sent before the advertising is stopped.
+        /// </summary>
+        private static readonly TimeSpan FlushHoldTimeSpan = TimeSpan.FromMilliseconds(350);
+
+        /// <summary>
+        /// Upper limit for the whole flush on stop (update call, wait for a free advertising set and hold). It has to be
+        /// clearly longer than <see cref="FlushHoldTimeSpan"/>: when the advertising sets are shared between devices the
+        /// telegram first waits for its turn on a set (a few dwell times of about 120 ms) and then stays there for the hold.
+        /// Stopping never takes longer because of it; the advertiser then still gets its own, bounded stop.
+        /// </summary>
+        private static readonly TimeSpan FlushTimeout = TimeSpan.FromMilliseconds(1000);
 
         /// <summary>
         /// timespan after TryGetTelegram is called from output loop to refresh data
@@ -89,6 +105,18 @@ namespace BrickController2.DeviceManagement
         /// CancellationToken to stop the output task
         /// </summary>
         private CancellationTokenSource? _outputTaskTokenSource;
+
+        /// <summary>
+        /// The telegram that was handed to the advertiser last, used to find out whether a change is still pending on stop
+        /// </summary>
+        private volatile byte[]? _lastSentData;
+
+        /// <summary>
+        /// <see cref="Stopwatch.GetTimestamp"/> of the moment <see cref="_lastSentData"/> was handed to the advertiser as a
+        /// changed telegram (a repeated, identical telegram does not move it). Only used for advertisers that cannot tell
+        /// on their own how long the telegram has been on air.
+        /// </summary>
+        private long _lastChangeTimestamp;
 
         /// <summary>
         /// BluetoothLEAdvertiserDevice created in ConnectAsync
@@ -301,6 +329,7 @@ namespace BrickController2.DeviceManagement
                        _tryGetTelegram(true, out byte[] currentData))
                     {
                         await _bleAdvertiserDevice.StartAdvertiseAsync(AdvertisingInterval, TxPowerLevel, _manufacturerId, currentData);
+                        RememberSentData(currentData);
 
                         _waitForNewData = new(false);
                         startupCompletionSource.TrySetResult(true);
@@ -348,12 +377,114 @@ namespace BrickController2.DeviceManagement
                 _waitForNewData = null;
 
                 _outputTask = null;
+
+                // the loop has ended, so no update call is in flight any more
+                await FlushPendingDataAsync();
             }
 
             if (_bleAdvertiserDevice != null)
             {
                 await _bleAdvertiserDevice.StopAdvertiseAsync();
             }
+        }
+
+        /// <summary>
+        /// Sends a change that is still pending when the output loop was stopped and keeps it on air for a short time.
+        /// Without this the neutral telegram written on disconnect would never leave the device, because the loop
+        /// is cancelled before it picks the change up and the receiver would have to rely on its own timeout.
+        /// The flush is bounded by <see cref="FlushTimeout"/> and never throws, so the disconnect path cannot be blocked
+        /// or broken by it.
+        /// </summary>
+        private async Task FlushPendingDataAsync()
+        {
+            IBluetoothLEAdvertiserDevice? advertiserDevice = _bleAdvertiserDevice;
+            if (advertiserDevice == null)
+            {
+                return;
+            }
+
+            try
+            {
+                await FlushCoreAsync(advertiserDevice).WaitAsync(FlushTimeout).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // a failing or hanging update must not prevent the advertising from being stopped
+            }
+        }
+
+        /// <summary>
+        /// Brings the current telegram on its way (if it differs from the last sent one) and then waits until it has been
+        /// on air for <see cref="FlushHoldTimeSpan"/>, so it can be sent before the advertising is stopped.
+        /// The wait is needed even when the output loop already sent the telegram (usual on disconnect: the loop sends the
+        /// neutral telegram just before it is cancelled), so only the update is skipped when nothing is pending.
+        /// </summary>
+        private async Task FlushCoreAsync(IBluetoothLEAdvertiserDevice advertiserDevice)
+        {
+            // the connect telegram is not wanted when the device is going away: ask for the normal (neutral) telegram
+            if (!_tryGetTelegram(false, out byte[] currentData))
+            {
+                return;
+            }
+
+            // a pending change (also the switch from the connect telegram to the normal one) is sent first
+            if (!(_lastSentData?.AsSpan().SequenceEqual(currentData) ?? false))
+            {
+                await advertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData).ConfigureAwait(false);
+                RememberSentData(currentData);
+            }
+
+            TimeSpan hold = GetRemainingHold(advertiserDevice);
+            if (hold > TimeSpan.Zero)
+            {
+                // the advertiser knows when the telegram is really on air (it may have to wait for a shared advertising set first)
+                await advertiserDevice.KeepOnAirAsync(hold).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Stores the telegram handed to the advertiser and, if it is a change, the time of the handover.
+        /// The output loop and the flush may call it at nearly the same time without a common lock; the worst case is a
+        /// hold that is off by one write (the timestamp is written before the data), which is harmless.
+        /// </summary>
+        private void RememberSentData(byte[] data)
+        {
+            if (!(_lastSentData?.AsSpan().SequenceEqual(data) ?? false))
+            {
+                Volatile.Write(ref _lastChangeTimestamp, Stopwatch.GetTimestamp());
+            }
+
+            _lastSentData = data;
+        }
+
+        /// <summary>
+        /// Time the last telegram still has to stay on air before the advertising may be stopped.
+        /// An advertiser that tracks the real time on air (<see cref="IBluetoothLEAdvertiserDevice.TracksTimeOnAir"/>)
+        /// always gets the full hold and completes it at once if the telegram has been on air long enough; the time since
+        /// the handover is no proof there, because the telegram may have waited for a shared advertising set.
+        /// For all others the handover is the moment the telegram goes on air, so the time already passed is deducted
+        /// and a telegram sent minutes ago does not delay the disconnect.
+        /// </summary>
+        private TimeSpan GetRemainingHold(IBluetoothLEAdvertiserDevice advertiserDevice)
+        {
+            if (advertiserDevice.TracksTimeOnAir)
+            {
+                return FlushHoldTimeSpan;
+            }
+
+            TimeSpan sinceChange = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastChangeTimestamp));
+            return FlushHoldTimeSpan - sinceChange;
+        }
+
+        /// <summary>
+        /// Gets the minimum spacing between two updates from the advertiser device.
+        /// Negative values of a misbehaving implementation are treated as zero.
+        /// </summary>
+        /// <returns>the minimum update interval, never negative</returns>
+        private TimeSpan GetMinUpdateInterval()
+        {
+            TimeSpan interval = _bleAdvertiserDevice?.MinUpdateInterval ?? DefaultMinUpdateInterval;
+            return interval > TimeSpan.Zero ? interval : TimeSpan.Zero;
         }
 
         /// <summary>
@@ -368,15 +499,24 @@ namespace BrickController2.DeviceManagement
 
             while (!token.IsCancellationRequested)
             {
+                // measure how long this round takes so the pacing below only waits for the remaining time
+                long roundStart = Stopwatch.GetTimestamp();
+
                 if (_bleAdvertiserDevice != null &&
                     newDataSignalled && // different data is needed
                     _tryGetTelegram(inConnectMode, out byte[] currentData))
                 {
                     await _bleAdvertiserDevice.UpdateAdvertisedDataAsync(_manufacturerId, currentData);
+                    RememberSentData(currentData);
                     inConnectModePrevious = inConnectMode;
                 }
 
-                await Task.Delay(_cyclicLoopWaitTimeSpan, token).ConfigureAwait(false); // prevent loop without sleep
+                // prevent loop without sleep: keep the minimum spacing the platform asks for between two updates
+                TimeSpan remainingPause = GetMinUpdateInterval() - Stopwatch.GetElapsedTime(roundStart);
+                if (remainingPause > TimeSpan.Zero)
+                {
+                    await Task.Delay(remainingPause, token).ConfigureAwait(false);
+                }
 
                 // wait till _newData is signalled or _cyclicDataRefreshTimeSpan has passed
                 newDataSignalled = _waitForNewData?.WaitOne(_cyclicDataRefreshTimeSpan) ?? false;

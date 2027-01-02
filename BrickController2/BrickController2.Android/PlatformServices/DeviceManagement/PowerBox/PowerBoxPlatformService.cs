@@ -1,11 +1,13 @@
 ﻿using BrickController2.DeviceManagement.PowerBox;
+using BrickController2.PlatformServices.BluetoothLE;
 using BrickController2.Protocols;
 
 namespace BrickController2.Droid.PlatformServices.DeviceManagement.PowerBox;
 
 public class PowerBoxPlatformService : IPowerBoxPlatformService
 {
-    private const int HeaderOffset = 15;
+    // Android advertising sets are non-connectable, so the PDU carries no Flags field
+    private const int HeaderOffset = AdvertisingHeaderOffset.WithoutFlags;
     private const int PayloadLength = 18;
 
     public bool TryGetRfPayload(byte[] rawData, out byte[] rfPayload)
