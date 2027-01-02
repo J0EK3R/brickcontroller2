@@ -339,15 +339,17 @@ internal class PfxBrickDevice : BluetoothMacroBasedDevice
         return true;
     }
 
+    protected override void ResetOutputs()
+    {
+        _motorOutputs.Initialize();
+        _lightOutputs.Initialize();
+        _macroFileIds.Clear();
+    }
+
     protected override async Task ProcessOutputsAsync(CancellationToken token)
     {
         try
         {
-            // reset outputs
-            _motorOutputs.Initialize();
-            _lightOutputs.Initialize();
-            _macroFileIds.Clear();
-
             while (!token.IsCancellationRequested)
             {
                 bool changed = false;
