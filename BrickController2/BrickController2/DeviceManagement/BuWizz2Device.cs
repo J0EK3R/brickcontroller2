@@ -36,7 +36,7 @@ namespace BrickController2.DeviceManagement
                 choices: [.. Enum.GetValues<BuWizz2OutputLevels>().Select(MacroChoice.Create)]),
         ];
 
-        private readonly OutputValuesGroup<int> _outputGroup = new(4);
+        private readonly OutputValuesGroup<int> _outputGroup = new(4, resendUntilCommitted: true);
 
         private DateTime _batteryMeasurementTimestamp;
         private byte _batteryVoltageRaw;
@@ -220,6 +220,11 @@ namespace BrickController2.DeviceManagement
                         if (await SendOutputValuesAsync(values[0], values[1], values[2], values[3], token).ConfigureAwait(false))
                         {
                             _outputGroup.Commit();
+                        }
+                        else
+                        {
+                            // the values stay pending, retry them but do not spin on a failing link
+                            await Task.Delay(10, token).ConfigureAwait(false);
                         }
                     }
                     else

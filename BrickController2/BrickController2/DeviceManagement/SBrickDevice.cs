@@ -114,6 +114,10 @@ namespace BrickController2.DeviceManagement
                     _sendAttemptsLeft = MAX_SEND_ATTEMPTS;
                 }
 
+                // the values (and directions) that have been written successfully, none yet
+                int[]? lastSentValues = null;
+                int[]? lastSentDirections = null;
+
                 while (!token.IsCancellationRequested)
                 {
                     int sendAttemptsLeft;
@@ -133,9 +137,22 @@ namespace BrickController2.DeviceManagement
                         sendAttemptsLeft = _sendAttemptsLeft;
                         _sendAttemptsLeft = sendAttemptsLeft > 0 ? sendAttemptsLeft - 1 : 0;
                     }
-                    if (nonZeroOutput || sendAttemptsLeft > 0)
+                    // values that have not arrived yet are sent again, even after the send attempts are used up
+                    var pending = lastSentValues is null || !v.SequenceEqual(lastSentValues) || !dir.SequenceEqual(lastSentDirections!);
+
+                    if (nonZeroOutput || sendAttemptsLeft > 0 || pending)
                     {
-                        await SendOutputValuesAsync(v, dir, token).ConfigureAwait(false);
+                        if (await SendOutputValuesAsync(v, dir, token).ConfigureAwait(false))
+                        {
+                            // remember the snapshot that was sent, not the live values that may have changed meanwhile
+                            lastSentValues = v;
+                            lastSentDirections = dir;
+                        }
+                        else
+                        {
+                            // do not spin on a failing link
+                            await Task.Delay(10, token).ConfigureAwait(false);
+                        }
                     }
                     else
                     {
