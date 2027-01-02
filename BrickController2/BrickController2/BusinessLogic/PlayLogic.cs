@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using BrickController2.CreationManagement;
 using BrickController2.DeviceManagement;
 using BrickController2.PlatformServices.InputDevice;
@@ -24,6 +25,11 @@ namespace BrickController2.BusinessLogic
         private readonly IDictionary<(string ControllerId, string EventCode, string DeviceId, int Channel), bool> _axisTriggerStates = new Dictionary<(string, string, string, int), bool>();
         private readonly IDictionary<(string DeviceId, int Channel), IDictionary<(InputDeviceEventType EventType, string EventCode), float>> _axisOutputValues = new Dictionary<(string, int), IDictionary<(InputDeviceEventType, string), float>>();
 
+        // Serializes input event processing with StopAllOutputs: both read and reset the latched state above.
+        // Lock order: this lock, then the locks of SequencePlayer/MacroPlayer/devices. Those never call back into PlayLogic.
+        private readonly object _stateLock = new();
+        private IDisposable? _registration;
+
         public PlayLogic(
             ICreationManager creationManager,
             IDeviceManager deviceManager,
@@ -36,7 +42,18 @@ namespace BrickController2.BusinessLogic
             _sequencePlayer = sequencePlayer;
         }
 
-        public ControllerProfile? ActiveProfile { get; set; }
+        public ControllerProfile? ActiveProfile
+        {
+            get;
+            set
+            {
+                field = value;
+                // tell ActivePlayLogics observers that another profile is played
+                ActivePlayLogics.NotifyChanged();
+            }
+        }
+
+        public Creation? Creation { get; set; }
 
         public CreationValidationResult ValidateCreation(Creation creation)
         {
@@ -93,19 +110,112 @@ namespace BrickController2.BusinessLogic
 
         public void StartPlay()
         {
-            _axisTriggerStates.Clear();
+            lock (_stateLock)
+            {
+                _axisTriggerStates.Clear();
+            }
+
             _sequencePlayer.StartPlayer();
             _macroPlayer.Start();
+
+            // from now on ActivePlayLogics.StopAllOutputs() reaches this playback
+            var previous = Interlocked.Exchange(ref _registration, ActivePlayLogics.Register(this));
+            previous?.Dispose();
         }
 
         public void StopPlay()
         {
-            _axisTriggerStates.Clear();
+            Interlocked.Exchange(ref _registration, null)?.Dispose();
+
+            lock (_stateLock)
+            {
+                _axisTriggerStates.Clear();
+            }
+
             _sequencePlayer.StopPlayer();
             _ = _macroPlayer.StopAsync();
         }
 
+        public void StopAllOutputs()
+        {
+            lock (_stateLock)
+            {
+                // forget the latched state, otherwise a toggle button would turn the motor "off" on its next press
+                // and an accelerator would resume from the old speed
+                _axisTriggerStates.Clear();
+                _previousOutputs.Clear();
+                _previousAxisOutputs.Clear();
+                _axisOutputValues.Clear();
+                _disabledOutputForAxises.Clear();
+
+                _sequencePlayer.StopAllSequences();
+                _ = _macroPlayer.StopAsync();
+                ZeroProfileOutputs();
+            }
+        }
+
         public void ProcessGameControllerEvent(InputDeviceEventArgs e)
+        {
+            lock (_stateLock)
+            {
+                ProcessGameControllerEventLocked(e);
+            }
+        }
+
+        // Writes zero to every channel the active profile drives (macro actions have no output value).
+        private void ZeroProfileOutputs()
+        {
+            var profile = ActiveProfile;
+            if (profile == null)
+            {
+                return;
+            }
+
+            // The profile is not synchronized: another thread may edit it while it is read. Reading is retried a few times and
+            // keeps what was found, so at worst the outputs that were not read yet are not zeroed (best effort).
+            var outputs = new HashSet<(string DeviceId, int Channel)>();
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    CollectOutputs(profile, outputs);
+                    break;
+                }
+                catch (Exception)
+                {
+                    // the collection changed while it was copied: try again
+                }
+            }
+
+            foreach (var (deviceId, channel) in outputs)
+            {
+                try
+                {
+                    _deviceManager.GetDeviceById(deviceId)?.SetOutput(channel, 0);
+                }
+                catch (Exception)
+                {
+                    // best effort: one failing device must not keep the others running
+                }
+            }
+        }
+
+        // Adds the (device, channel) of every non-macro action of the profile; works on snapshots of the collections.
+        private static void CollectOutputs(ControllerProfile profile, HashSet<(string DeviceId, int Channel)> outputs)
+        {
+            foreach (var controllerEvent in profile.ControllerEvents.ToArray())
+            {
+                foreach (var controllerAction in controllerEvent.ControllerActions.ToArray())
+                {
+                    if (!controllerAction.UsesMacro && controllerAction.HasChannel)
+                    {
+                        outputs.Add((controllerAction.DeviceId, controllerAction.Channel));
+                    }
+                }
+            }
+        }
+
+        private void ProcessGameControllerEventLocked(InputDeviceEventArgs e)
         {
             if (ActiveProfile == null)
             {
