@@ -1,12 +1,10 @@
 using BrickController2.DeviceManagement;
-using Microsoft.Maui.Controls.Xaml;
 
 namespace BrickController2.UI.Controls.Devices;
 
 /// <summary>
 /// Channel selector view of the MKH4.0 module: four channel buttons whose letters come from the default MouldKing set.
 /// </summary>
-[XamlCompilation(XamlCompilationOptions.Compile)]
 public partial class MKH4ChannelSelectorView : DeviceChannelSelectorViewBase, IDeviceChannelSelectorView
 {
     /// <summary>
