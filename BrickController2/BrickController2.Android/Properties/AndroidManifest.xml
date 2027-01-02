@@ -5,6 +5,8 @@
 	<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 	<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
 	<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+	<!-- Android 17+: runtime permission for LAN TCP (MCP server, MQTT, camera view); ignored by older systems -->
+	<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
 	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
 	<uses-permission android:name="android.permission.TRANSMIT_IR" />
