@@ -336,4 +336,57 @@ public class OutputValuesGroupTests
         // Assert
         act.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void CopyValues_ReturnsCurrentUncommittedValues()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(2);
+        group.Initialize();
+        group.SetOutput(1, 7);
+
+        // Act
+        var destination = new int[2];
+        group.CopyValues(destination);
+
+        // Assert
+        destination.Should().Equal(0, 7);
+    }
+
+    [Fact]
+    public void CopyValues_DestinationTooShort_Throws()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(3);
+        var destination = new int[2];
+
+        // Act
+        var act = () => group.CopyValues(destination);
+
+        // Assert
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void CopyValues_DoesNotConsumeSendAttempts()
+    {
+        // Arrange
+        var group = new OutputValuesGroup<int>(2);
+        group.Initialize();
+        group.SetOutput(0, 3);
+        var destination = new int[2];
+
+        // Act
+        for (int i = 0; i < 20; i++)
+        {
+            group.CopyValues(destination);
+        }
+
+        // Assert: all five attempts are still available, then none
+        for (int i = 0; i < 5; i++)
+        {
+            group.TryGetValues(out _).Should().BeTrue();
+        }
+        group.TryGetValues(out _).Should().BeFalse();
+    }
 }

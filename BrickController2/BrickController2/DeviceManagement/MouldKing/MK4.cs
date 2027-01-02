@@ -20,13 +20,13 @@ internal class MK4 : MKBaseNibble, IDeviceType<MK4>
     private static readonly byte[] Telegram_Connect = [0xad, APPID, APPID, 0x80, 0x80, 0x80, 0x4f, 0x52];
 
     /// <summary>
-    /// Base Telegram for MK4.0
+    /// Base Telegram for MK4.0 with the output values (3 instances with 4 channels) it is built from
     /// -> this telegram handles all three MK4.0 devices
     /// * channels 0..3 for Device1 start at offset 3 and are analog channels
     /// * channels 0..3 for Device2 start at offset 5 and are analog channels
     /// * channels 0..3 for Device3 start at offset 7 and are analog channels
     /// </summary>
-    private static readonly SharedTelegram Telegram_Base = new([0x7d, APPID, APPID, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x82]);
+    private static readonly SharedTelegram Telegram_Base = new([0x7d, APPID, APPID, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x82], 3 * 4);
 
     /// <summary>
     /// after this timespan and all channel's values equal to zero the connect telegram is sent
@@ -70,11 +70,11 @@ internal class MK4 : MKBaseNibble, IDeviceType<MK4>
     {
         base.InitDevice();
 
-        // Reset the base telegram to its initial state for all channels and all instances to the default value of 0x88.
+        // Reset the output values for all channels and all instances to the neutral nibble 0x08.
         // Because the 3 instances of the MK4.0 device are using the same static Telegram_Base, we need to reset the values for all channels of all instances.
-        for (int index = 3; index <= 8; index++)
+        for (int slot = 0; slot < 3 * 4; slot++)
         {
-            _telegram_Base[index] = 0x88;
+            _outputValues.SetOutput(slot, 0x08);
         }
     }
 
